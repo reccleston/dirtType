@@ -1,8 +1,8 @@
 // dirtType: what's the ground like here, and what's coming up?
 
-import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay } from './osm.js';
+import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay, graph } from './osm.js';
 import { onSoilArrived } from './soil.js';
-import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js';
+import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js'; // traceAhead: only to build a test ride
 import { assessPath, assessPoint, assessWaysInView, timeline, evaluate } from './assess.js';
 import { attachSearch } from './search.js';
 import { initRoutePanel } from './routeui.js';
@@ -16,16 +16,16 @@ import { drawStrip } from './strip.js';
 import { haversine, fmtDist } from './geo.js';
 
 const $ = (id) => document.getElementById(id);
-const AHEAD = 2000; // meters to look ahead
+const AHEAD = 2000; // meters to look ahead along a loaded route
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v10 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v11 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
   source: null, live: false, sim: false,
   fix: null, prevFix: null, traveled: 0,
-  match: null, route: null,
+  match: null, route: null, simRoute: null, // simRoute: the path of a test ride started from a map tap
   chunks: [], chunksAt: 0, refreshing: false, refreshPending: false, lastRefreshPt: null, lastRefreshT: 0,
   here: null, history: [],
   follow: true, picking: false, inspectPt: null,
@@ -109,8 +109,9 @@ function onFix(fix) {
     // Test ride: distance comes straight from the replay, so scrubbing back and forth works.
     if (fix.along < state.traveled - 1) trimHistory(fix.along);
     state.traveled = fix.along;
-    if (state.route && state.source?.points === state.route.points) {
-      state.route.lastIndex = Math.max(0, state.source.cum.findIndex((c) => c > fix.along) - 1);
+    const r = state.route || state.simRoute;
+    if (r && state.source?.points === r.points) {
+      r.lastIndex = Math.max(0, state.source.cum.findIndex((c) => c > fix.along) - 1);
     }
   } else if (state.prevFix) {
     const d = haversine(state.prevFix, fix);
@@ -127,8 +128,9 @@ function onFix(fix) {
   ensureArea(fix, 2500).then(() => mapMsg(null)).catch(() => mapMsg("Couldn't load trail map (offline?)"));
 
   // Which trail am I on?
-  if (state.route) {
-    const m = state.route.locate(fix);
+  const route = state.route || state.simRoute;
+  if (route) {
+    const m = route.locate(fix);
     state.match = m && m.dist < 80 ? m : null;
   } else {
     const heading = fix.speed > 1 && fix.heading != null ? fix.heading : null;
@@ -147,19 +149,20 @@ async function refreshAhead() {
   const fix = state.fix;
   const traveledAt = state.traveled;
   try {
+    // Only a loaded route says where you're going. Without one, just the ground where you are:
+    // no guessing which way you'll turn.
     let path = null;
-    if (state.route && state.match) path = state.route.ahead(state.match.along, AHEAD);
-    else if (state.match) path = traceAhead(state.match, AHEAD);
+    const route = state.route || state.simRoute;
+    if (route && state.match) path = route.ahead(state.match.along, AHEAD);
 
     let chunks;
     if (path && path.cum[path.cum.length - 1] > 20) {
       chunks = await assessPath(path, { time: now(), asOf: state.asOf, speed: fix.speed, mode: state.mode });
     } else {
-      // Not on a mapped trail: assess the ground right here.
-      const nw = nearestWay(fix, 40);
-      const tags = nw?.way.tags ?? { highway: 'path' };
-      const a = await assessPoint(fix, { tags, time: now(), asOf: state.asOf });
-      chunks = [{ ...a, d0: 0, d1: 50, ele: null, tags, mapLoading: !nw && mapLoadingAt(fix), points: [fix] }];
+      // No route (or off it): assess the ground right here, on the way you're matched to.
+      const tags = (!route && state.match && graph.ways.get(state.match.wayId)?.tags) || nearestWay(fix, 40)?.way.tags || null;
+      const a = await assessPoint(fix, { tags: tags ?? { highway: 'path' }, time: now(), asOf: state.asOf });
+      chunks = [{ ...a, d0: 0, d1: 50, here: true, ele: null, tags: tags ?? { highway: 'path' }, mapLoading: !tags && mapLoadingAt(fix), points: [fix] }];
     }
     state.chunks = chunks;
     state.chunksAt = traveledAt;
@@ -186,13 +189,13 @@ function shiftedChunks() {
 
 /** The fused "right here" estimate: model prior + reports + vibration */
 /**
- * How likely you are to actually be on the way you were matched to (live GPS, no planned route).
+ * How likely you are to actually be on the way you were matched to (when assessing just the spot you are on).
  * The nearest mapped way can be a street 20 m away while you're standing in an unmapped dirt lot.
  * Smoothed over a few fixes so one jumpy GPS reading doesn't flip the answer.
  */
 function onWayNow(base) {
   const fix = state.fix;
-  if (state.route || !fix || base.mapLoading) { state.onWay = null; return null; }
+  if (!base.here || !fix || base.mapLoading) { state.onWay = null; return null; } // routes handle this in assessPath
   const any = onAnyWay(fix, fix.accuracy, 100);
   if (!any) { state.onWay = null; return null; }
   const p = any.p, dist = any.dist, tags = any.tags;
@@ -460,7 +463,8 @@ function renderNow(chunks) {
   } else note.classList.add('hidden');
 
   drawStrip($('strip'), { chunks, history: state.history, traveled: state.traveled });
-  $('stripMeta').textContent = chunks.length > 1 ? `${fmtDist(chunks[chunks.length - 1].d1)} ahead` : 'not on a mapped trail';
+  $('stripMeta').textContent = chunks.length > 1 ? `${fmtDist(chunks[chunks.length - 1].d1)} ahead`
+    : state.route || state.simRoute ? 'off the route' : 'load a route (GPX or A→B) to see what\'s ahead';
 }
 
 function drawAhead() {
@@ -569,6 +573,7 @@ function stopAll() {
 }
 
 function resetRide() {
+  state.simRoute = null;
   state.traveled = 0; state.history = []; state.match = null; state.chunks = []; state.fix = null; state.prevFix = null;
   state.lastRefreshPt = null; state.simCfg.patchUntil = -1;
   state.vibe.analyzer.reset();
@@ -681,6 +686,7 @@ async function startAutoRide(p, label = 'that spot') {
   if (path.cum.at(-1) < 200) { mapMsg(null); toast('That trail is too short to ride. Try another spot'); return; }
   mapMsg(null);
   startReplay(path.points, `${fmtDist(path.cum.at(-1))} test ride`);
+  if (!state.route) state.simRoute = new RouteFollower(path.points); // a test ride knows its own path
 }
 
 function startReplay(points, label) {
@@ -741,15 +747,17 @@ $('gpxFile').onchange = async (e) => {
   const { name, points } = parseGpx(await file.text());
   if (points.length < 2) { toast('No track points in that file'); return; }
   setRoute(name, points);
+  routeUI.showRoute(name, points); // the whole route, start to finish
   e.target.value = '';
 };
-function setRoute(name, points) {
+function setRoute(name, points, { quiet = false } = {}) {
   state.route = new RouteFollower(points);
   state.route.name = name;
   drawRoute();
-  map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+  if (!quiet) map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
   $('btnReplayRoute').disabled = false; $('btnClearRoute').disabled = false;
-  toast(`Route loaded: ${name} (${fmtDist(state.route.length)})`);
+  if (!quiet) toast(`Route loaded: ${name} (${fmtDist(state.route.length)})`);
+  if (state.live) { state.lastRefreshT = 0; if (state.fix) onFix(state.fix); }
   ensureArea(points[0], 2000).catch(() => {});
 }
 function drawRoute() {
@@ -766,8 +774,10 @@ $('btnReplayRoute').onclick = () => {
   for (let i = 0; i < state.route.points.length; i += Math.max(1, Math.floor(state.route.points.length / 10))) ensureArea(state.route.points[i], 1500, { background: true }).catch(() => {});
   startReplay(state.route.points, state.route.name);
 };
-$('btnClearRoute').onclick = () => {
+$('btnClearRoute').onclick = () => clearRoute();
+function clearRoute() {
   state.route = null; routeLayer.clearLayers();
+  if (state.live) { state.chunks = []; state.lastRefreshT = 0; aheadLayer.clearLayers(); if (state.fix) onFix(state.fix); }
   $('btnReplayRoute').disabled = true; $('btnClearRoute').disabled = true;
 };
 
@@ -883,6 +893,12 @@ const routeUI = initRoutePanel({
   map, toast, mapMsg, getBias: bias,
   getMyPosition: () => state.fix,
   popupHtml,
+  // The analyzed route (A→B or GPX) is also the one live GPS looks ahead along
+  onRoute: (route, gpxName) => {
+    if (!route) { if (state.route) clearRoute(); return; }
+    if (gpxName && state.route?.points === route.points) return;
+    setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true });
+  },
   onShow: (open) => {
     $('btnAB').classList.toggle('on', open);
     if (open && window.innerWidth < 900) $('tools').classList.add('hidden');

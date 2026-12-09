@@ -28,7 +28,7 @@ To keep it on your home screen, tap Share → *Add to Home Screen*.
 1. Mount the phone and tap **▶ Start**. Allow Location. The screen stays awake while tracking, because Safari pauses GPS when the screen locks.
 2. Optional: tap **〰 Vibe** and allow Motion. For the first ~20 s of riding it learns your normal vibration. After that, ground that feels softer or harsher than usual moves the estimate. When it agrees with the map, certainty goes up.
 3. The top card shows the condition here and how sure it is. The bars show the probability of each condition; dashed lines mark the map-only estimate.
-4. The **Trail ahead** strip shows the next 2 km: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m".
+4. With a route loaded (a GPX file or A→B), the **Trail ahead** strip shows the next 2 km of it: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m". Without a route, the app shows only the ground where you are; it doesn't guess which way you'll go.
 5. Tap **✎ Report** to log what the ground is really like (any of the types, including Road, or **❄ Icy/frozen**). Reports override predictions nearby for about a day, and wetter weather extends that.
 
 ## Search and A→B
@@ -52,7 +52,7 @@ The test tools are in the right-hand panel (⚙︎ on the phone):
 - **Demo route: calmer than!** replays the project's test route (`samples/calmer-than.gpx`): a 28 km loop around the Middlesex Fells and Mystic Lakes, MA, mixing streets, greenways, lakeside paths and dirt fire roads. **Ride from a map tap** follows the trail nearest to wherever you tap. **Load GPX route** rides any GPX file.
 - During a test ride a bar under the map shows ⏸/▶, a **0–100% route slider**, and ✕ to end the ride. Touch or drag anywhere on the bar at any time, even mid-ride: the ride pauses and the rider jumps to that point. The label shows the percent and distance (e.g. "42% · 11.7 km"). The strip, "now" card and look-ahead update as you slide, and going back erases the trail you hadn't ridden yet. Tap ▶ to carry on riding from there. The ride also pauses at the end of the route.
 - Popups show the OpenStreetMap tags behind each guess (`OSM: highway=… · surface=…`), so you can see why a stretch was called Road or dirt. A wrong surface usually means a wrong or missing OSM tag, which you can fix on openstreetmap.org.
-- **Load GPX route** follows a planned route and looks ahead along it. **Replay route** rides it.
+- **Load GPX route** opens **Route terrain**: the whole route analyzed start to finish (breakdown by condition, every stretch, ice, and the next 24 h), the same view as A→B. The loaded route, or an analyzed A→B route, is also what live GPS looks ahead along. **Replay route** rides it.
 - **Simulated vibration** includes a slider for "real ground vs prediction" and a hidden mud patch, so you can watch vibration correct the map.
 - **As of** shows conditions at a past date (up to about 85 days back).
 - **Color all trails in view** colors every trail on screen.
@@ -70,7 +70,7 @@ The test tools are in the right-hand panel (⚙︎ on the phone):
 | `js/soil.js` | USDA Soil Data Access lookups |
 | `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
-| `js/lookahead.js` | Snaps you to a trail and traces where it goes next |
+| `js/lookahead.js` | Snaps you to a trail or to a loaded route |
 | `js/assess.js` | Runs the model over trail stretches |
 | `js/tracker.js` | Live GPS, replay, GPX |
 | `js/strip.js` | The terrain strip |

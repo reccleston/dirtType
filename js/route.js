@@ -73,6 +73,24 @@ export async function planRoute(a, b, profileKey, signal) {
   };
 }
 
+/** A route from a GPX file, timed at the chosen travel speed. Surfaces come from the mapped ways it follows. */
+export function gpxRoute(name, points, profileKey) {
+  const prof = PROFILES[profileKey] || PROFILES.mtb;
+  const speed = profileKey === 'line' ? PROFILES.hike.speed : prof.speed;
+  const cum = cumulative(points);
+  const total = cum[cum.length - 1];
+  let ascent = null;
+  if (points.every((p) => p.ele != null)) {
+    ascent = 0;
+    for (let i = 1; i < points.length; i++) ascent += Math.max(0, points[i].ele - points[i - 1].ele);
+  }
+  return {
+    points, cum, length: total, ascent, duration: total / speed,
+    etaAt: (d) => d / speed,
+    profile: profileKey, profileLabel: `${name} · ${prof.label}`, gpx: true,
+  };
+}
+
 function straightLine(a, b, prof, key) {
   const total = haversine(a, b);
   const n = Math.max(2, Math.ceil(total / 25));

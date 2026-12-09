@@ -1,7 +1,7 @@
 // A→B panel: pick two points anywhere, get a route, and see how the terrain changes along it
 // and over the next 24 hours.
 
-import { planRoute, PROFILES } from './route.js';
+import { planRoute, gpxRoute, PROFILES } from './route.js';
 import { assessPath, evaluate } from './assess.js';
 import { ensureArea } from './osm.js';
 import { attachSearch } from './search.js';
@@ -14,8 +14,8 @@ import { fmtDist } from './geo.js';
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
 
-export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow }) {
-  const st = { A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
+export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow, onRoute }) {
+  const st = { gpx: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
   const layer = L.layerGroup().addTo(map);
   let hoverMarker = null;
 
@@ -33,6 +33,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   }
 
   function setPoint(which, place, { silent = false } = {}) {
+    if (st.gpx) { st.gpx = null; $('rpTitle').textContent = 'A → B terrain'; $(which === 'A' ? 'inB' : 'inA').value = ''; } // picking A or B leaves the GPX route
     st[which] = place;
     $(which === 'A' ? 'inA' : 'inB').value = place.name;
     if (st.markers[which]) st.markers[which].setLatLng([place.lat, place.lon]);
@@ -90,18 +91,29 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   $('rpGo').onclick = () => analyze();
 
   async function analyze() {
-    if (!st.A || !st.B) { toast('Set both A and B first'); return; }
+    if (!st.gpx && (!st.A || !st.B)) { toast('Set both A and B first'); return; }
     st.ctrl?.abort();
     st.ctrl = new AbortController();
     const profile = $('rpProfile').value;
     const depart = $('rpDepart').value ? new Date($('rpDepart').value).getTime() : Date.now();
     const start = Math.floor(depart / 3600e3) * 3600e3;
     const asOf = depart < Date.now() - 5 * 864e5 ? new Date(depart) : null;
-    status('Finding a route…');
+    status(st.gpx ? 'Loading the trail map along the route…' : 'Finding a route…');
     $('rpResults').classList.add('hidden');
     $('rpGo').disabled = true;
     try {
-      const route = await planRoute(st.A, st.B, profile, st.ctrl.signal);
+      let route;
+      if (st.gpx) {
+        route = gpxRoute(st.gpx.name, st.gpx.points, profile);
+        // Trail map along the whole route, one ~3 km tile area at a time
+        const step = Math.max(1, Math.floor(route.points.length / Math.max(1, Math.ceil(route.length / 2500))));
+        const todo = [];
+        for (let i = 0; i < route.points.length; i += step) todo.push(route.points[i]);
+        todo.push(route.points[route.points.length - 1]);
+        let done = 0;
+        await Promise.all(todo.map((p) => ensureArea(p, 1500).catch(() => {}).then(() => status(`Loading the trail map along the route… ${++done}/${todo.length}`))));
+        if (st.ctrl.signal.aborted) return;
+      } else route = await planRoute(st.A, st.B, profile, st.ctrl.signal);
       if (route.length > 400000) throw new Error('That route is over 400 km. Try two closer points');
       layer.clearLayers();
       L.polyline(route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 4, opacity: 0.5, dashArray: '6 6' }).addTo(layer);
@@ -117,6 +129,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         hours: HOURS, timelineStart: start, onProgress: status, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
       });
       st.res = { route, chunks, start, depart, profile };
+      onRoute?.(route, st.gpx?.name);
       st.departRow = Math.round((depart - start) / 3600e3);
       const noWx = chunks.filter((c) => !c.wxSeries).reduce((s, c) => s + (c.d1 - c.d0), 0);
       status(noWx > 0
@@ -350,12 +363,23 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     layer.clearLayers();
     for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
     $('inA').value = ''; $('inB').value = '';
-    st.res = null;
+    st.res = null; st.gpx = null; $('rpTitle').textContent = 'A → B terrain';
     $('rpResults').classList.add('hidden');
+    onRoute?.(null);
     showHover(null);
   };
 
-  return { open, close, setPoint, handleMapClick, isOpen: () => !$('routePanel').classList.contains('hidden') };
+  /** Analyze a whole uploaded route (GPX) instead of an A→B route */
+  function showRoute(name, points) {
+    for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
+    st.gpx = { name, points };
+    $('rpTitle').textContent = 'Route terrain';
+    $('inA').value = `Start of ${name}`; $('inB').value = `End of ${name}`;
+    open();
+    analyze();
+  }
+
+  return { open, close, setPoint, showRoute, handleMapClick, isOpen: () => !$('routePanel').classList.contains('hidden') };
 }
 
 const severity = (i) => (i === ROAD_INDEX ? 0 : i);

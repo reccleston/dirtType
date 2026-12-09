@@ -123,6 +123,16 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Look ahead only along a loaded route; whole-route view for GPX (2026-12-09)
+
+- **Decision (user):** no guessed route. Without a route the app used to trace ahead 2 km along whatever street was straightest at each junction, drawn as a dotted line. On city streets it was mostly wrong and made "Same conditions for the next 2.0 km" meaningless. The user wants just two things: terrain ahead along the route they're actually on, and terrain along the whole of an uploaded route.
+- **Now:**
+  - **No route:** only the ground where you are (the way you're matched to, with the off-the-mapped-way check). The strip says "load a route (GPX or A→B) to see what's ahead".
+  - **Load GPX route** opens the route panel as **Route terrain** and analyzes the whole GPX start to finish: breakdown, every stretch, ice card and 24 h heatmap. It's timed at the chosen travel speed (`gpxRoute` in `route.js`), with ascent from the GPX elevations. The trail map loads along the route first, about every 2.5 km.
+  - The GPX, or any analyzed A→B route, becomes the route live GPS looks ahead along (`onRoute`). Clear in the panel removes it.
+  - "Ride from a map tap" test rides still build a path with `traceAhead`. That path is the ride's own route (`state.simRoute`), not a guess.
+- **Tested:** calmer-than uploaded → full analysis (28 km, ↑ 260 m, Road 61%, Tacky 24%, Soft 9%, Firm 6%, 38 stretches). Live fixes along a street with no route → one "here" estimate, no line ahead, no ahead note. Demo replay still shows 2 km ahead.
+
 ## Off the mapped way: open ground instead of the nearest road (2026-12-09)
 
 - **First real-world test (walk, live GPS, vibration off):** in an unmapped dirt lot ~10–30 m from a residential street, the app still said **Road**, dropping only from 97% to ~80%. **Cause:** without a planned route, the position snapped to the nearest mapped way within 45 m and took that way's surface, whatever the distance. Nothing asked "am I actually on it?". Note: the test location is deliberately not recorded here (this log is public).
