@@ -1,0 +1,172 @@
+# dirtType: project log
+
+Running record of decisions, findings and gotchas. Newest entries at the bottom of each section.
+
+## Goal
+
+See what terrain you're biking or hiking on right now, and what's coming up. For example, notice when soft dirt is turning into mud. Must run on an iPhone on the trail, and be testable on the Mac.
+
+## Decisions (2026-12-07)
+
+| Decision | Choice | Why |
+|---|---|---|
+| Platform | Web app (PWA), plain ES modules, no build step | One codebase for iPhone Safari and the Mac. Nothing to compile, easy to serve. |
+| Phone | iPhone (iOS Safari) | User's device |
+| Region | United States | Lets us use the USDA soil survey (SSURGO) |
+| Signals | OSM trail tags, weather and soil moisture, soil type, slope, phone vibration, user reports | The user chose all of them |
+| Vibration | Optional. It sharpens the estimate but is never required | The user asked for it to work with and without vibration. |
+| Map | Leaflet 1.9 from unpkg, with OSM and OpenTopoMap tiles | Light, no API key |
+| Search (v2) | Photon (komoot), with a Nominatim fallback, and typed "lat, lon" | Free, CORS, good type-ahead |
+| A→B routing (v2) | BRouter (brouter.de) profiles mtb, hiking-mountain, fastbike, trekking, car-fast, plus our own straight line | Returns per-segment OSM tags, elevation and timing in one call |
+| Road type + ice flag (v3) | "Road" is its own ground type, and ice/frozen is a separate hazard flag on top of any type, drawn as blue stripes | The user felt Road is its own trail type. Frozen dirt is firm, and a road can be icy, so "how muddy" and "how icy" are separate questions |
+| Road weather (v2) | Hour-by-hour surface-temperature and ice model (`js/roadwx.js`) | The user wants to see roads freezing at some points of the day |
+
+## Data sources (all free, no key, browser CORS checked 2026-12-07)
+
+- **Open-Meteo forecast**: `api.open-meteo.com/v1/forecast`. Hourly precipitation, `soil_moisture_0_to_1cm`, `soil_moisture_1_to_3cm`, `soil_temperature_0cm`, `temperature_2m`, `et0_fao_evapotranspiration`. Supports `past_days` and `start_date`/`end_date` for recent past dates (2026-10-01 worked). The grid is a few km, so cache by about 0.05°.
+- **Open-Meteo elevation**: `api.open-meteo.com/v1/elevation?latitude=a,b&longitude=c,d`. Batch up to 100 points.
+- **USDA Soil Data Access**: `POST https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest` with JSON `{"format":"JSON+COLUMNNAME","query":...}`. Use `SDA_Get_Mukey_from_intersection_with_WktWgs84('point(lon lat)')`, joined to component and chorizon at `hzdept_r=0`, for clay/sand/silt %, hydrologic group and drainage class. CORS is `*` and the preflight passes. Example at Duthie Hill: Alderwood gravelly sandy loam, hydrologic group B, 8% clay.
+- **Open-Meteo road fields (v2)**: `cloud_cover`, `wind_speed_10m`, `shortwave_radiation`, `dew_point_2m`, `snowfall`, `snow_depth`, `weather_code`. The response's `elevation` is the grid cell height, used for the lapse-rate correction. Now `forecast_days=3`.
+- **Photon**: `https://photon.komoot.io/api/?q=&limit=&lat=&lon=` (lat/lon bias). CORS is `*`. It returns duplicates (city as a node and as a boundary), which we dedupe.
+- **Nominatim**: `https://nominatim.openstreetmap.org/search?format=jsonv2`. CORS is `*`. Backup only, limited to 1 request/s.
+- **BRouter**: `https://brouter.de/brouter?lonlats=lon,lat|lon,lat&profile=…&alternativeidx=0&format=geojson`. CORS is `*`. `properties.messages` is a table (header row first) with `WayTags` such as "highway=path surface=dirt" for the stretch ending at each lon/lat (micro-degrees). `properties.times` holds seconds per coordinate. Coordinates include elevation.
+- **Overpass (OSM)**: `https://overpass-api.de/api/interpreter`. CORS is `*`. It returned **406 with no User-Agent** from curl, which browsers don't hit. Duthie Hill trails carry `surface=dirt`, `mtb:scale`, `mtb:scale:imba`.
+
+## Condition model (v1)
+
+- Conditions run along a ladder: firm (0), tacky (1), soft (2), muddy (3), sloppy (4), plus a separate **frozen** state.
+- The model's prior is a score on that ladder from these inputs. **Susceptibility** comes from the surface tag and soil clay %, and the hydrologic group. **Wetness** comes from Open-Meteo soil moisture plus an antecedent precipitation index whose decay is set by how well the soil drains and by evapotranspiration. **Slope** from elevation adjusts it: flat ground pools water and steep ground sheds it. The spread (sigma) grows when data is missing.
+- Evidence is fused Bayesian-style, as a discrete distribution over the ladder:
+  - **Vibration**: accelerometer RMS per unit speed, compared with the rider's running baseline for the session. Damped means softer, harsher means firmer or rougher. It has less weight in hike mode.
+  - **Reports**: tap a condition. Each report weighs by distance (about 150 m) and age (decaying faster in dry weather).
+- Confidence is the probability of the most likely condition. Each prediction lists its reasons ("why").
+
+## Ground types and the ice flag (v3, 2026-12-07)
+
+- **Types**: Firm, Tacky, Soft, Muddy, Sloppy (the dirt wetness ladder, 0–4) plus **Road** (index 5, gray `#8e9196`).
+  - Pavement gets `roadProb` 0.97 when tagged and 0.8 for untagged roads. The rest of the probability goes on the dirt ladder.
+  - Gravel and compacted surfaces stay on the dirt ladder, since they can soften.
+  - The old "Frozen/Icy" level is gone.
+- **Ice flag** `{risk, kind, why}` (`prior().hazard`, plus "Icy" reports through `fuseHazard`). It's shown when risk ≥ 0.3 (`HAZARD_MIN`).
+  - Pavement and non-natural surfaces use the road-ice model directly.
+  - Dirt uses frozen soil (0.7, or 0.9 below −2 °C), snow cover, or frost and black ice × 0.6.
+  - Frozen dirt is pinned to the Firm end of the ladder, because the water is locked up as ice.
+  - Ice kinds added: `frozenGround` and `reported`.
+- **Reports**:
+  - The sheet now has Firm…Sloppy, **Road**, and **❄ Icy/frozen**.
+  - A Road report blends straight toward Road (a mixture update), so it wins even where the map has no road.
+  - Icy reports raise the hazard and fade over about 8 h.
+  - Old v1 reports with level 5 (Frozen) migrate to `'icy'` (`v: 2`).
+- **Visuals**:
+  - Stripes (`drawIceStripes`, lines where x + y is a multiple of 6 px so they continue across cells) on the strip and heatmap.
+  - A dotted pale-blue line over map segments.
+  - A ❄ corner on the badge, and a striped "❄ Black ice · 85%" pill under the ground type.
+  - Striped hour cells in popups, and "❄ icy" in route stretches, breakdown and summary.
+- Vibration is ignored on paved surfaces (it tells dirt conditions apart, not pavement).
+- The OSM label "Road (surface untagged)" became "Surface untagged", because the type already says Road.
+- Layout fix: grid children use `min-width: 0`. A long road name had made the top card 398 px wide on a 375 px phone.
+
+## Road weather and ice model (v2, `js/roadwx.js`)
+
+- Ice needs a surface at or below 0 °C **and** water on it.
+- **Surface temperature** starts from air temperature, corrected to the point's elevation (lapse rate 6.5 °C/km from the grid cell's elevation).
+  - Night: a clear, calm sky cools it further, by up to −3 °C on pavement and −2.5 °C on dirt, scaled by (1 − cloud) and 1/(1 + wind/15), minus 0.4 °C. Bridges lose another 1.5 °C.
+  - Day: sun warms it by shortwave/1000 × 10 °C on pavement (5 °C on dirt), reduced by shade.
+- **Shade** comes from which way the ground faces: elevation 60 m north versus south of a point, so ground rising southward faces north. It's sampled at up to 60 places per route and keeps the surface colder and wetter.
+- **Water** comes from a decaying rain index (τ = 3 h on pavement, 6 h on dirt, doubled when cold and lengthened by shade), snowfall, freezing-rain codes 56/57/66/67, or frost (surface at or below the dew point).
+- **Ice kinds**: freezing rain, snow or slush, black ice, frost, near freezing, cold and dry.
+  - On **paved** roads, snow on the ground only counts after fresh snowfall (roads get plowed). Otherwise the hazard is "snowmelt refreezing": snow on the ground, a melt in the last 12 h, and the surface at or below 0 °C.
+  - Tunnels and covered ways never ice.
+- **In the condition model**, paved and other non-natural surfaces take frozen probability from ice risk ≥ 0.3. Dirt uses frozen soil (elevation- and shade-corrected) plus snow cover. The label is now "Frozen/Icy".
+- **Synthetic checks:**
+  - Clear, calm night, air +1.5 °C, after rain → black ice (surface −1.3 °C); a bridge reaches −2.8 °C.
+  - Same night but cloudy and windy → near freezing (+1.1 °C).
+  - Sun → no ice.
+  - Dry, humid, clear night at −1 °C → frost.
+
+## Gotchas / notes
+
+- On iOS, `DeviceMotionEvent.requestPermission()` must be called from a user tap and needs HTTPS.
+- Safari pauses geolocation when the screen locks, so the app uses the Wake Lock API to keep the screen on.
+- Testing on the phone needs HTTPS from the Mac (`serve.mjs` with a self-signed certificate). With a self-signed certificate the service worker may not register, so offline install needs a trusted certificate such as mkcert or a tunnel.
+
+- **Overpass rate limits.** Sending ~20 parallel 2 km tile requests got 429s, and overpass-api.de also returned 502s that day. The fix: 4 km tiles, nearest first, one request at a time, mirror fallback that remembers the last working mirror, and a 30 s timeout. The working mirror on 2026-12-07 was overpass.private.coffee. maps.mail.ru timed out.
+- **Tile size.** A 4 km tile is too big for localStorage (~5 MB cap), so tiles are stored compacted (only the tags we use) in IndexedDB (`js/store.js`) for 14 days.
+- **Vibration baseline is relative.** It compares against your own median for the ride. A long stretch of uniformly wet ground slowly becomes "usual", so vibration is best at catching changes. The map, soil and weather prior carries the absolute level.
+- **Vibration tuning (v1).** Bike: sigma 0.7, weight 0.7, rising by +0.05 per consecutive agreeing second up to 0.95. Hike: sigma 1.2, weight 0.45, up to 0.75. Log-ratio to ladder scale is 2.2.
+- **Reports.** A fresh report within 30 m is near-decisive (weight 0.97, sigma 0.45). The weight then fades with distance (120 m) and age (24 h, or 48 h if wet). Rain since a "dry" report weakens it.
+- **Untagged singletrack.** Plenty of it in OSM has no `surface` tag ("Trail (surface untagged)"). Then soil and weather carry the estimate, with a wider sigma.
+- **Firewall prompt.** `serve.mjs` binds HTTPS to 0.0.0.0, so macOS asks whether node may accept incoming connections. The phone needs that allowed.
+
+- **Open-Meteo rate limit (v2).** One route used about 600 elevation points, which hit the free limit (429) and left part of the route with no weather, so it showed a false "Firm". The fixes: BRouter elevation is used instead of the elevation API, north/south shade sampling is capped at about 60 pairs, weather calls retry with backoff, and the route panel warns when any stretch has no weather. **Missing weather must never look like a clear forecast.**
+- **USDA soil (SDA) can be slow**: about 11 s per query at times on 2026-12-07, at most 4 at once. Long routes may take a while the first time; after that, soil is cached forever.
+- **Overpass mirrors.** private.coffee sometimes returns 200 with a body that isn't JSON. mail.ru works but takes 10–20 s. We now only "prefer" a mirror that answered in under 6 s. Tap popups wait at most 6 s for the trail map.
+
+- **Streets read as Soft (found on chill-as, 2026-12-07).** Route stretches without way IDs (GPX, straight lines) were matched to the *nearest* OSM way. In cities, sidewalks are mapped as separate `highway=footway` lines a few meters from the street, and an untagged footway was treated as dirt ("Trail, surface untagged"), so whole streets came out Soft. **Fix:**
+  1. `bestWayFor()` in `lookahead.js` matches each stretch to a way that runs the **same direction** (up to +15 m penalty for a crossing street). It adds a **class penalty** by mode. For bikes: sidewalk, crossing or untagged footway +12, tagged footway +6, untagged path +4, steps +25, cycleway −2. For hiking: roads +3. Live GPS matching (`matchPosition`) uses the same class penalty, and tapping the map prefers the street too.
+  2. Each way now has a **`pavedProb`**, which becomes the Road probability. Explicitly paved: 0.97. Untagged residential and other roads: 0.88. Service roads: 0.8. `footway=sidewalk` or crossing: 0.92. Untagged cycleway: 0.75. Untagged footway: 0.5. Untagged path: 0.12. Untagged track: 0.05. `lit=yes` or good smoothness raises it to at least 0.75 or 0.8.
+  3. Dirt or gravel paths and tracks named "… Road" (Fells fire roads such as Brooks Road and Ram's Head Road) are labeled **"Dirt fire road"**, so the name doesn't suggest pavement.
+  4. The OSM cache is now `osm3:` and keeps `footway`, `cycleway`, `lit` and `segregated`. If Overpass fails, the old `osm2:` tile is used until a refetch works.
+- **What's left on chill-as is real dirt.** The rest of the non-Road stretches are 0–2 m from mapped dirt or gravel ways: park paths and fire roads, an unpaved lakeside path 7–24 m from a parkway, and gravel greenways. If one of these really is paved, the OSM tag is wrong. Popups now show the tags.
+
+## Test route (from 2026-12-07)
+
+`samples/chill-as.gpx`, "chill as!": 732 points with elevation, no times. A 26 km loop mixing streets, sidewalks, greenways, paths and dirt fire roads. This is the main demo (`Demo route` button, `?demo`). **The GPX is kept private:** it is git-ignored and not on the hosted site, where the Demo route button asks you to pick a GPX file instead.
+
+- **Claude artifact is not an option (checked 2026-12-09).** Artifact pages run under a CSP and sandbox that block fetch/XHR to other hosts (Open-Meteo, Overpass, USDA SDA, BRouter, Photon), remote images (map tiles), geolocation, motion sensors and service workers. No page capability replaces them. The app would have no GPS, map, weather or trail data there. Fix the phone problems with real HTTPS hosting instead (static host: GitHub Pages / Netlify / Cloudflare Pages).
+
+## Test results (2026-12-07, desktop browser, Duthie Hill demo)
+
+- Without vibration: prior only. The "why" list showed surface, soil (Alderwood gravelly sandy loam), rain and soil moisture.
+- Vibration agreeing with the map raised certainty from about 71% to 82% (Tacky).
+- Ground 2 levels wetter than predicted (simulated): the estimate switched to Soft within ~2 s, then went back once conditions matched again.
+- A "Muddy" report where you stand moved Tacky 43% to Muddy 57%.
+- On the 375 px phone layout, the controls bar was cut off. Fixed with a grid and shorter labels.
+
+## Test results v2 (2026-12-07)
+
+- Search "Boulder, Colorado" listed the city, then CU Boulder. Enter picks the first result. Duplicates are now removed.
+- Boulder → Nederland, CO by road bike: 27 km, climb about 909 m, about 3 h. The lower 11 km came out Firm. Above 11 km (higher, with 8 cm of snow beside the road): black ice from snowmelt refreezing 9 pm–6 am, and again from 6 pm, clear through the day.
+  - The heatmap showed the ice band starting at 11 km and the highest section staying frozen about an hour longer.
+  - Tapping the 10 am row → "you'd miss the icy hours" and 100% Firm.
+- A Duthie Hill mountain-bike route (5.7 km) and a straight line (2.4 km) both worked. The straight line correctly crossed open ground, two named roads and the Braveheart trail.
+- The Nederland "Check ground" popup showed Frozen/Icy 70%, with soil about −1.6 °C, 7 cm of snow, surface about −7 °C, and the 24-hour bar.
+- On the phone layout, the A→B sheet and search bar fit, with no console errors. The live demo ride still works.
+
+## Test results v3 (2026-12-07)
+
+- Model checks:
+  - Dry asphalt → Road 97%. An untagged road → Road 80%.
+  - A wet clear night at 1 °C → Road 97% + ❄ black ice 85%.
+  - Frozen dirt → Firm 72% + ❄ frozen ground 90%.
+  - Wet dirt → Soft.
+  - An "Icy" report on mild dirt → Tacky + ❄ reported 85%.
+  - A "Road" report on a path → Road 90%.
+- Boulder → Nederland: 100% Road, with "❄ icy" on 15 km of the trip (11–27 km). The heatmap shows stripes over gray overnight and clear by day. Summary: "worst: Road ❄ + ice".
+- Live demo near Nederland: Peak-to-Peak Highway → **Road 97%** with a ❄ "Black ice" pill (snowmelt refreezing). FS 355D dirt track → **Firm 73%** with ❄ "Frozen ground 90%" (soil −2.3 °C).
+- On the phone layout there's no horizontal overflow, the report sheet shows the 6 types plus Icy/frozen, and there are no console errors.
+
+## Test results v4 (2026-12-07, chill-as route, 100 m stretches, bike)
+
+- Before: Road 15.4 km, Soft 7.8, Tacky 2.9, Firm 0.2. Streets such as several main streets were matched to sidewalks next to them.
+- After: Road 15.5, Soft 7.5, Tacky 3.0, Firm 0.2. Main streets now match the street itself and read **Road**. Every non-Road stretch now sits on a mapped dirt or gravel way. The totals barely moved because the old matches mostly landed on sidewalks that also read dirt, while the new matching catches the streets themselves.
+- Scrubbing: dragging the rider back from 788 m to 652 m trimmed history to 652 m. Jumping to 9.4 km re-planned the look-ahead there. At 12 km the card read **Soft · Brooks Road · Dirt fire road**, and the popup showed `OSM: highway=path · surface=dirt`. No console errors.
+
+## Ideas / next
+
+- Test on a real iPhone ride: tune vibration for a handlebar mount versus a pocket.
+- Offline pre-download of an area (trails, soil, tiles) before a ride.
+- Learn per-trail corrections from reports, such as "this trail is always wetter than predicted".
+- Canopy and aspect (north-facing slopes stay wet longer) and the NLCD tree canopy layer.
+- Native iOS wrapper if screen-off tracking is needed.
+- Road ice: add the NLCD tree canopy layer for shade, and check the model against real road weather stations (RWIS / MesoWest have road surface temperatures).
+- Show the ice and time-of-day outlook on the live "now" card too, for example "this road ices after 9 pm".
+- Compare BRouter alternatives (`alternativeidx` 1–3) to choose the driest or least icy option.
+
+## Progress
+
+- 2026-12-07: Project started. APIs verified.
+- 2026-12-07: v1 built and tested in a desktop browser, covering the map, live GPS, model, look-ahead strip, vibration (real and simulated), reports, GPX replay, as-of date, trail painting, PWA shell and HTTPS dev server. Not yet tried on a physical iPhone.
+- 2026-12-07: v2 added address and city search, the A→B terrain analysis (BRouter or straight line, with condition breakdown, stretches, a strip, and a 24 h time × distance heatmap where you tap an hour to leave), the hourly road-ice model with elevation, shade and bridge effects, and 24 h hour bars in popups. Tested in the browser at desktop and phone sizes.
+- 2026-12-07: v3 makes Road its own ground type and turns Frozen/Icy into a hazard flag (stripes) that can sit on any type, with Road and Icy reports, report migration, and a fix for the phone layout overflowing.
+- 2026-12-07: v4 adds direction- and class-aware way matching plus paved odds, so streets no longer read as Soft because of nearby sidewalks. It also adds OSM tags in popups, a draggable rider for scrubbing test rides (pause, resume, end bar), and makes chill-as the main test route. SW cache is now v4.

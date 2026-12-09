@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14110e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="dirtType">
+  <title>dirtType</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app">
+    <section id="now" class="card">
+      <div class="now-top">
+        <div id="badge" class="badge">—</div>
+        <div class="now-text">
+          <div id="nowLabel" class="now-label">Start GPS or a test ride</div>
+          <div id="nowSub" class="now-sub">Or tap any trail on the map to check it</div>
+        </div>
+        <div class="conf">
+          <div id="confPct" class="conf-pct"></div>
+          <div class="conf-cap">sure</div>
+        </div>
+      </div>
+      <div id="hazard" class="hazard hidden"></div>
+      <div id="dist" class="dist" aria-label="Probability of each condition"></div>
+      <div id="vibeLine" class="vibe-line hidden"></div>
+      <div id="aheadNote" class="ahead-note hidden"></div>
+      <details id="why">
+        <summary>Why?</summary>
+        <ul id="whyList"></ul>
+      </details>
+    </section>
+
+    <main id="mapWrap">
+      <div id="map"></div>
+      <div id="searchBar">
+        <div class="sr-wrap">
+          <input id="q" type="search" placeholder="Search a city, address or place" autocomplete="off" enterkeyhint="search">
+          <div id="qResults" class="sr-list hidden"></div>
+        </div>
+        <button id="btnAB" title="Compare terrain between two points">A→B</button>
+      </div>
+      <div id="mapMsg" class="map-msg hidden"></div>
+      <button id="recenter" class="fab hidden" title="Follow my position">◎</button>
+      <div id="simBar" class="sim-bar hidden">
+        <button id="simPause" title="Pause or resume the test ride">⏸</button>
+        <span id="simPos">0 m</span>
+        <span class="sim-hint">drag the rider to scrub</span>
+        <button id="simEnd" title="End the test ride">✕</button>
+      </div>
+    </main>
+
+    <section id="stripWrap" class="card">
+      <div class="strip-head"><span>Trail ahead</span><span id="stripMeta"></span></div>
+      <canvas id="strip"></canvas>
+      <div id="legend" class="legend"></div>
+    </section>
+
+    <nav id="controls">
+      <button id="btnGo" class="primary" title="Start live GPS">▶ Start</button>
+      <button id="btnMode" title="Activity">🚵 Bike</button>
+      <button id="btnVibe" title="Use vibration sensing">〰 Vibe off</button>
+      <button id="btnReport">✎ Report</button>
+      <button id="btnTools" title="Test tools and settings">⚙︎</button>
+    </nav>
+
+    <aside id="tools" class="card hidden">
+      <h3>Test it here</h3>
+      <div class="row">
+        <button id="btnDemo">Demo route: chill as!</button>
+        <button id="btnDemo2">Demo trail: Duthie Hill, WA</button>
+        <button id="btnPick">Ride from a map tap</button>
+      </div>
+      <div class="row">
+        <label class="file">Load GPX route<input id="gpxFile" type="file"></label>
+        <button id="btnReplayRoute" disabled>Replay route</button>
+        <button id="btnClearRoute" disabled>Clear route</button>
+      </div>
+      <div class="row">
+        <label>Replay speed
+          <select id="speedup"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select>×
+        </label>
+        <button id="btnStopSim" disabled>Stop</button>
+      </div>
+      <h4>Simulated vibration</h4>
+      <div class="row">
+        <label><input id="simVibe" type="checkbox" checked> Simulate the phone's motion sensor</label>
+      </div>
+      <div class="row">
+        <label class="grow">Real ground vs prediction
+          <input id="truthOffset" type="range" min="-2" max="2" step="0.5" value="0">
+          <span id="truthOffsetVal">matches</span>
+        </label>
+      </div>
+      <div class="row">
+        <button id="btnMudPatch">Hit a hidden mud patch (next 250 m)</button>
+      </div>
+      <p class="hint">Vibration nudges the estimate toward what the ground actually feels like. Shift the slider or add a mud patch to watch it correct the map's prediction.</p>
+      <h4>Conditions</h4>
+      <div class="row">
+        <label>As of <input id="asOf" type="datetime-local"></label>
+        <button id="btnNow">Now</button>
+      </div>
+      <div class="row">
+        <button id="btnPaint">Color all trails in view</button>
+        <button id="btnUnpaint">Clear</button>
+      </div>
+      <h4>Your reports</h4>
+      <div class="row">
+        <span id="reportCount"></span>
+        <button id="btnExport">Export</button>
+        <button id="btnClearReports">Delete all</button>
+      </div>
+      <h4>Map</h4>
+      <div class="row">
+        <button id="btnLayer">Switch to topo map</button>
+      </div>
+    </aside>
+  </div>
+
+  <aside id="routePanel" class="card hidden">
+    <div class="rp-head">
+      <h3>A → B terrain</h3>
+      <div><button id="rpClear" title="Clear A and B">Clear</button> <button id="rpClose" title="Close">✕</button></div>
+    </div>
+    <div class="ab">
+      <div class="ab-rows">
+        <div class="ab-row">
+          <span class="ab-dot a">A</span>
+          <div class="sr-wrap"><input id="inA" placeholder="Start: search, or pick on map" autocomplete="off"><div id="resA" class="sr-list hidden"></div></div>
+          <button id="meA" title="Use my location">◎</button>
+          <button id="pickA" title="Pick on the map">📍</button>
+        </div>
+        <div class="ab-row">
+          <span class="ab-dot b">B</span>
+          <div class="sr-wrap"><input id="inB" placeholder="End: search, or pick on map" autocomplete="off"><div id="resB" class="sr-list hidden"></div></div>
+          <button id="pickB" title="Pick on the map">📍</button>
+        </div>
+      </div>
+      <button id="swapAB" title="Swap A and B">⇅</button>
+    </div>
+    <div class="row">
+      <label>Travel <select id="rpProfile"></select></label>
+      <label>Leave <input id="rpDepart" type="datetime-local"></label>
+    </div>
+    <button id="rpGo" class="primary wide">Analyze terrain</button>
+    <div id="rpStatus" class="hint hidden"></div>
+    <div id="rpResults" class="hidden">
+      <div id="rpSummary" class="rp-summary"></div>
+      <div id="rpBreakdown"></div>
+      <div id="rpIce" class="ice-card hidden"></div>
+      <div class="strip-head"><span>Along the route, when you get there</span><span id="rpStripMeta"></span></div>
+      <canvas id="rpStrip" class="rp-strip"></canvas>
+      <div class="strip-head"><span>Every point, next 24 h (white line = you)</span><span>tap an hour to leave then</span></div>
+      <canvas id="rpHeat" class="rp-heat"></canvas>
+      <div id="rpHover" class="hint rp-hover"></div>
+      <h4>Stretches</h4>
+      <ol id="rpSegments" class="segments"></ol>
+    </div>
+  </aside>
+
+  <dialog id="reportSheet">
+    <form method="dialog">
+      <h3>What's the ground like here?</h3>
+      <div id="reportButtons" class="report-grid"></div>
+      <button value="cancel" class="cancel">Cancel</button>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

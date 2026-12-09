@@ -1,0 +1,147 @@
+// Runs the model over stretches of trail: the path ahead, a tapped point, a route, or every trail in view.
+
+import { graph, surfaceInfo, wayPoints } from './osm.js';
+import { getSoil } from './soil.js';
+import { getWeather } from './weather.js';
+import { getElevations } from './elevation.js';
+import { bestWayFor } from './lookahead.js';
+import { pointAt, haversine, bearing } from './geo.js';
+import { prior, priorDist, fuse, summarize, fuseHazard } from './model.js';
+import { reportEvidence } from './reports.js';
+
+export const CHUNK = 50; // meters
+
+/**
+ * Assess a single point.
+ * ctx: { elevation, shade, bridge }. If elevation is missing it's looked up.
+ */
+export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null }) {
+  const surface = surfaceInfo(tags);
+  const [soil, wxSeries, elev] = await Promise.all([
+    getSoil(p),
+    getWeather(p, asOf).catch(() => null),
+    ctx?.elevation !== undefined ? Promise.resolve([ctx.elevation]) : getElevations([p]),
+  ]);
+  const c = { ...(ctx || {}), elevation: elev[0] };
+  const a = { p, surface, soil, wxSeries, slopePct, ctx: c, evidence };
+  return Object.assign(a, evaluate(a, time));
+}
+
+/** Run the model for an assessed spot at time t (cheap: no network). */
+export function evaluate(a, time) {
+  const pr = prior({ surface: a.surface, soil: a.soil, wxSeries: a.wxSeries, time, slopePct: a.slopePct, ctx: a.ctx });
+  const reports = reportEvidence(a.p, time, {
+    wetness: pr.factors.wetness ?? 0.3,
+    rainSince: (t0) => a.wxSeries?.rainBetween(t0, time) ?? 0,
+  });
+  const pd = priorDist(pr);
+  const summary = summarize(fuse(pd, [...reports, ...(a.evidence || [])]));
+  summary.hazard = fuseHazard(pr.hazard, reports);
+  const priorSummary = summarize(pd);
+  priorSummary.hazard = pr.hazard;
+  return { prior: pr, reports, summary, priorSummary, time };
+}
+
+/** Hour-by-hour predictions for an assessed spot */
+export function timeline(a, t0, hours = 24) {
+  const start = Math.floor(t0 / 3600e3) * 3600e3;
+  return Array.from({ length: hours }, (_, h) => {
+    const t = start + h * 3600e3;
+    const e = evaluate(a, t);
+    const night = a.wxSeries ? a.wxSeries.hour(a.wxSeries.index(t)).sw < 20 : false;
+    return { t, summary: e.summary, ice: e.prior.ice, hazard: e.summary.hazard, night };
+  });
+}
+
+/**
+ * Split a path into chunks and assess each.
+ * path: { points, wayIds|null, cum }
+ * opts: { time, asOf, speed (m/s), chunk (m), tagsAt(d)→tags, etaAt(d)→seconds, aspect (bool), hours, onProgress }
+ */
+export async function assessPath(path, opts) {
+  const { time, asOf, speed = 0, aspect = true } = opts;
+  const total = path.cum[path.cum.length - 1];
+  const size = opts.chunk ?? CHUNK;
+  const n = Math.max(1, Math.ceil(total / size));
+  const bounds = Array.from({ length: n + 1 }, (_, i) => Math.min(total, i * size));
+  const bPts = bounds.map((d) => pointAt(path.points, path.cum, d));
+  const mids = Array.from({ length: n }, (_, i) => pointAt(path.points, path.cum, (bounds[i] + bounds[i + 1]) / 2));
+
+  // Elevation at chunk edges (slope). Routes from BRouter already carry elevation, so use that.
+  const hasEle = path.points.every((p) => p.ele != null);
+  const elev = hasEle ? bounds.map((d) => eleAt(path, d)) : await getElevations(bPts);
+  // Which way the ground faces: elevation 60 m north and south, sampled at up to ~60 places (API limits).
+  const dLat = 60 / 111000;
+  const every = Math.max(1, Math.ceil(n / 60));
+  const sampleIdx = aspect ? Array.from({ length: Math.ceil(n / every) }, (_, k) => Math.min(n - 1, k * every + (every >> 1))) : [];
+  const nsElev = sampleIdx.length
+    ? await getElevations(sampleIdx.flatMap((i) => [{ lat: mids[i].lat + dLat, lon: mids[i].lon }, { lat: mids[i].lat - dLat, lon: mids[i].lon }]))
+    : [];
+  opts.onProgress?.('Checking soil and weather…');
+
+  let done = 0;
+  const chunks = await Promise.all(
+    Array.from({ length: n }, async (_, i) => {
+      const d0 = bounds[i], d1 = bounds[i + 1], dm = (d0 + d1) / 2;
+      const mid = mids[i];
+      let tags = opts.tagsAt?.(dm);
+      if (!tags && path.wayIds) {
+        const seg = Math.max(0, path.cum.findIndex((c) => c >= dm) - 1);
+        tags = graph.ways.get(path.wayIds[Math.min(seg, path.wayIds.length - 1)])?.tags;
+      }
+      if (!tags) {
+        const pa = pointAt(path.points, path.cum, Math.max(0, dm - 20)), pb = pointAt(path.points, path.cum, Math.min(total, dm + 20));
+        tags = bestWayFor(mid, haversine(pa, pb) > 5 ? bearing(pa, pb) : null, 25, opts.mode)?.way.tags;
+      }
+      tags = tags ?? { highway: 'path' };
+      const len = d1 - d0;
+      const slopePct = elev[i] != null && elev[i + 1] != null && len > 10 ? ((elev[i + 1] - elev[i]) / len) * 100 : null;
+      let shade = 0;
+      if (sampleIdx.length) {
+        const k = Math.min(sampleIdx.length - 1, Math.floor(i / every));
+        const eN = nsElev[2 * k], eS = nsElev[2 * k + 1];
+        // Ground rising to the south faces north and gets little winter sun.
+        if (eN != null && eS != null) shade = Math.max(0, Math.min(0.8, ((eS - eN) / 120) * 3));
+      }
+      const etaS = opts.etaAt ? opts.etaAt(dm) : speed > 0.5 ? d0 / speed : 0;
+      const eleMid = elev[i] != null && elev[i + 1] != null ? (elev[i] + elev[i + 1]) / 2 : elev[i];
+      const a = await assessPoint(mid, { tags, slopePct, time: time + etaS * 1000, asOf, ctx: { elevation: eleMid, shade } });
+      if (opts.hours) a.timeline = timeline(a, opts.timelineStart ?? time, opts.hours);
+      if (++done % 20 === 0) opts.onProgress?.(`Checking soil and weather… ${Math.round((done / n) * 100)}%`);
+      return Object.assign(a, { d0, d1, ele: eleMid, eta: etaS, tags, points: sliceBetween(path, d0, d1) });
+    }),
+  );
+  return chunks;
+}
+
+function eleAt(path, d) {
+  const i = Math.max(1, path.cum.findIndex((c) => c >= d));
+  const a = path.points[i - 1], b = path.points[Math.min(i, path.points.length - 1)];
+  const seg = path.cum[i] - path.cum[i - 1] || 1;
+  const t = Math.max(0, Math.min(1, (d - path.cum[i - 1]) / seg));
+  return a.ele + t * (b.ele - a.ele);
+}
+
+function sliceBetween(path, d0, d1) {
+  const out = [pointAt(path.points, path.cum, d0)];
+  for (let i = 0; i < path.points.length; i++) if (path.cum[i] > d0 && path.cum[i] < d1) out.push(path.points[i]);
+  out.push(pointAt(path.points, path.cum, d1));
+  return out;
+}
+
+/** Assess every trail way inside bounds (for the "paint trails" overview). */
+export async function assessWaysInView(bounds, { time, asOf, limit = 600 }) {
+  const ways = [];
+  for (const way of graph.ways.values()) {
+    if (!/^(path|track|footway|bridleway|cycleway)$/.test(way.tags.highway)) continue;
+    const pts = wayPoints(way);
+    if (pts.some((p) => bounds.contains([p.lat, p.lon]))) ways.push({ way, pts });
+    if (ways.length >= limit) break;
+  }
+  const mids = ways.map(({ pts }) => pts[Math.floor(pts.length / 2)]);
+  const elev = await getElevations(mids);
+  return Promise.all(ways.map(async ({ way, pts }, i) => {
+    const a = await assessPoint(mids[i], { tags: way.tags, time, asOf, ctx: { elevation: elev[i] } });
+    return Object.assign(a, { way, pts, tags: way.tags });
+  }));
+}

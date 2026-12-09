@@ -1,0 +1,6 @@
+.cert/
+.DS_Store
+.claude/
+# Personal routes stay on this Mac (not published)
+routes/
+samples/*.gpx

@@ -1,0 +1,825 @@
+// dirtType: what's the ground like here, and what's coming up?
+
+import { ensureArea } from './osm.js';
+import { matchPosition, traceAhead, nearestWay, bestWayFor, RouteFollower } from './lookahead.js';
+import { assessPath, assessPoint, assessWaysInView, timeline } from './assess.js';
+import { attachSearch } from './search.js';
+import { initRoutePanel } from './routeui.js';
+import { cellColor } from './heatmap.js';
+import { riskWindows, fmtWindow, fmtHour, ICE_KINDS } from './roadwx.js';
+import { ALL, ROAD_INDEX, ICE, priorDist, fuse, summarize, fuseHazard, hasHazard } from './model.js';
+import { MotionSensor, VibrationAnalyzer, simulatedRms } from './vibration.js';
+import { addReport, loadReports, clearReports, exportReports } from './reports.js';
+import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
+import { drawStrip } from './strip.js';
+import { haversine, fmtDist, nearestOnPolyline } from './geo.js';
+
+const $ = (id) => document.getElementById(id);
+const AHEAD = 2000; // meters to look ahead
+const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
+const DEMO = { lat: 47.5778, lon: -121.9735, name: 'Duthie Hill, WA' };
+const DEMO_ROUTE = 'samples/chill-as.gpx';
+
+const state = {
+  mode: localStorage.getItem('dirttype:mode') || 'bike',
+  source: null, live: false, sim: false,
+  fix: null, prevFix: null, traveled: 0,
+  match: null, route: null,
+  chunks: [], chunksAt: 0, refreshing: false, refreshPending: false, lastRefreshPt: null, lastRefreshT: 0,
+  here: null, history: [],
+  follow: true, picking: false, inspectPt: null,
+  asOf: null,
+  vibe: { enabled: false, real: null, lastRms: null, lastT: 0, analyzer: new VibrationAnalyzer() },
+  simCfg: { offset: 0, patchUntil: -1 },
+  wakeLock: null,
+};
+const now = () => state.asOf?.getTime() ?? Date.now();
+
+// ---------- Map ----------
+// Keep popups clear of the search bar at the top of the map
+L.Popup.prototype.options.autoPanPaddingTopLeft = L.point(10, 70);
+L.Popup.prototype.options.maxWidth = 320;
+const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([39.5, -98.5], 4);
+L.control.zoom({ position: 'topright' }).addTo(map);
+const baseLayers = {
+  street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© OpenStreetMap contributors',
+  }),
+  topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    maxZoom: 17, attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
+  }),
+};
+let layerName = localStorage.getItem('dirttype:layer') || 'street';
+baseLayers[layerName].addTo(map);
+
+const paintLayer = L.layerGroup().addTo(map);
+const routeLayer = L.layerGroup().addTo(map);
+const historyLayer = L.layerGroup().addTo(map);
+const aheadLayer = L.layerGroup().addTo(map);
+const reportLayer = L.layerGroup().addTo(map);
+let youMarker = null;
+
+function youIcon(heading) {
+  const rot = heading ?? 0;
+  const arrow = heading != null ? `<path d="M11 1 L16 12 L11 9.5 L6 12 Z" fill="#fff" transform="rotate(${rot} 11 11)"/>` : '';
+  return L.divIcon({
+    className: '',
+    iconSize: [22, 22],
+    html: `<svg class="you-icon" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="#e08b3c" stroke="#fff" stroke-width="2.5"/>${arrow}</svg>`,
+  });
+}
+
+map.on('dragstart', () => {
+  if (state.live || state.sim) { state.follow = false; $('recenter').classList.remove('hidden'); }
+});
+$('recenter').onclick = () => {
+  state.follow = true; $('recenter').classList.add('hidden');
+  if (state.fix) map.setView([state.fix.lat, state.fix.lon], Math.max(map.getZoom(), 16));
+};
+map.on('click', (e) => {
+  const p = { lat: e.latlng.lat, lon: e.latlng.lng };
+  if (routeUI?.handleMapClick(p)) return;
+  if (state.picking) { state.picking = false; mapMsg(null); startAutoRide(p); }
+  else inspect(p);
+});
+
+// ---------- Legend and report buttons ----------
+$('legend').innerHTML = ALL.map((l) => `<span><i style="background:${l.color}"></i>${l.label}</span>`).join('') +
+  `<span><i class="ice-swatch"></i>❄︎ ${ICE.label} (flag)</span>`;
+$('reportButtons').innerHTML = ALL.map((l, i) =>
+  `<button value="${i}" style="background:${l.color}">${l.label}<small>${l.desc.split('.')[0]}</small></button>`).join('') +
+  `<button value="icy" class="report-icy">❄︎ Icy / frozen<small>Ice, frost or frozen ground here</small></button>`;
+$('dist').innerHTML = ALL.map((l) =>
+  `<div class="bar" title="${l.label}"><div class="ghost" style="height:0"></div><div class="fill" style="background:${l.color};height:0"></div><div class="lbl">${l.label}</div></div>`).join('');
+
+// ---------- Position pipeline ----------
+function onFix(fix) {
+  if (fix.along != null) {
+    // Test ride: distance comes straight from the replay, so scrubbing back and forth works.
+    if (fix.along < state.traveled - 1) trimHistory(fix.along);
+    state.traveled = fix.along;
+    if (state.route && state.source?.points === state.route.points) {
+      state.route.lastIndex = Math.max(0, state.source.cum.findIndex((c) => c > fix.along) - 1);
+    }
+  } else if (state.prevFix) {
+    const d = haversine(state.prevFix, fix);
+    if (d < 300) state.traveled += d;
+  }
+  state.prevFix = state.fix;
+  state.fix = fix;
+
+  if (!youMarker) makeYouMarker(fix);
+  else if (!scrub.dragging) { youMarker.setLatLng([fix.lat, fix.lon]); youMarker.setIcon(youIcon(fix.speed > 0.8 ? fix.heading : null)); }
+  setRiderDraggable(state.sim);
+  renderSimBar();
+  if (state.follow && !scrub.dragging) map.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 16), { animate: false });
+
+  ensureArea(fix, 2500).then(() => mapMsg(null)).catch(() => mapMsg("Couldn't load trail map (offline?)"));
+
+  // Which trail am I on?
+  if (state.route) {
+    const m = state.route.locate(fix);
+    state.match = m && m.dist < 80 ? m : null;
+  } else {
+    const heading = fix.speed > 1 && fix.heading != null ? fix.heading : null;
+    state.match = matchPosition(fix, heading, state.match, 45, state.mode);
+  }
+
+  const moved = state.lastRefreshPt ? haversine(state.lastRefreshPt, fix) : Infinity;
+  if (moved > 25 || Date.now() - state.lastRefreshT > 15000) refreshAhead();
+  updateHere();
+}
+
+/** Recompute the path ahead and its predictions. */
+async function refreshAhead() {
+  if (state.refreshing) { state.refreshPending = true; return; }
+  state.refreshing = true;
+  const fix = state.fix;
+  const traveledAt = state.traveled;
+  try {
+    let path = null;
+    if (state.route && state.match) path = state.route.ahead(state.match.along, AHEAD);
+    else if (state.match) path = traceAhead(state.match, AHEAD);
+
+    let chunks;
+    if (path && path.cum[path.cum.length - 1] > 20) {
+      chunks = await assessPath(path, { time: now(), asOf: state.asOf, speed: fix.speed, mode: state.mode });
+    } else {
+      // Not on a mapped trail: assess the ground right here.
+      const tags = nearestWay(fix, 40)?.way.tags ?? { highway: 'path' };
+      const a = await assessPoint(fix, { tags, time: now(), asOf: state.asOf });
+      chunks = [{ ...a, d0: 0, d1: 50, ele: null, tags, points: [fix] }];
+    }
+    state.chunks = chunks;
+    state.chunksAt = traveledAt;
+    state.lastRefreshPt = fix;
+    state.lastRefreshT = Date.now();
+    drawAhead();
+    updateHere();
+  } catch (e) {
+    console.error(e);
+    mapMsg('Prediction failed: ' + e.message);
+  } finally {
+    state.refreshing = false;
+    if (state.refreshPending) { state.refreshPending = false; refreshAhead(); }
+  }
+}
+
+/** Chunks with distances measured from where you are now */
+function shiftedChunks() {
+  const off = state.traveled - state.chunksAt;
+  return state.chunks
+    .filter((c) => c.d1 - off > 0)
+    .map((c) => ({ ...c, d0: Math.max(0, c.d0 - off), d1: c.d1 - off }));
+}
+
+/** The fused "right here" estimate: model prior + reports + vibration */
+function updateHere() {
+  const chunks = shiftedChunks();
+  const base = chunks[0];
+  if (!base) return;
+  const priorMean = base.prior.mean;
+
+  // Vibration evidence (optional)
+  let vibEv = null;
+  if (state.vibe.enabled && state.fix && !state.fix.scrub && !base.surface.paved) { // vibration tells dirt apart, not pavement
+    let rms = null;
+    if (state.fix.simulated && $('simVibe').checked) {
+      const patch = state.traveled < state.simCfg.patchUntil ? 2 : 0;
+      const truth = Math.max(0, Math.min(4, priorMean + state.simCfg.offset + patch));
+      rms = simulatedRms({ truePosition: truth, roughness: base.surface.roughness, speed: state.fix.speed, mode: state.mode });
+    } else if (!state.fix.simulated && Date.now() - state.vibe.lastT < 3000) {
+      rms = state.vibe.lastRms;
+    }
+    if (rms != null) {
+      vibEv = state.vibe.analyzer.add({ rms, speed: state.fix.speed, priorMean, roughness: base.surface.roughness, mode: state.mode });
+    }
+  }
+
+  const pd = priorDist(base.prior);
+  const withReports = fuse(pd, base.reports);
+  const post = fuse(withReports, vibEv ? [vibEv] : []);
+  const summary = summarize(post);
+  summary.hazard = fuseHazard(base.prior.hazard, base.reports);
+  state.here = { base, summary, priorSummary: summarize(pd), vibEv };
+
+  // History (for the strip and the map trail)
+  if (state.fix) {
+    const last = state.history[state.history.length - 1];
+    if (!last || state.traveled - last.traveled > 5) {
+      state.history.push({ traveled: state.traveled, lat: state.fix.lat, lon: state.fix.lon, color: summary.level.color, confidence: summary.confidence, hazard: summary.hazard.risk });
+      if (last && state.traveled - last.traveled < 300) { // a big scrub jump leaves a gap, not a straight line
+        const seg = [[last.lat, last.lon], [state.fix.lat, state.fix.lon]];
+        const entry = state.history[state.history.length - 1];
+        entry.lines = [L.polyline(seg, { color: summary.level.color, weight: 5, opacity: 0.9 }).addTo(historyLayer)];
+        if (hasHazard(summary.hazard)) entry.lines.push(L.polyline(seg, iceLineStyle(3)).addTo(historyLayer));
+      }
+      if (state.history.length > 5000) state.history.shift();
+    }
+  }
+  renderNow(chunks);
+}
+
+// ---------- Scrubbing a test ride ----------
+const scrub = { dragging: false, wasPlaying: false, lastSeek: 0, pending: null, timer: null };
+
+function makeYouMarker(fix) {
+  youMarker = L.marker([fix.lat, fix.lon], { icon: youIcon(fix.heading), zIndexOffset: 1000, draggable: true, autoPan: true }).addTo(map);
+  youMarker.dragging.disable();
+  youMarker.on('dragstart', () => {
+    const src = state.source;
+    if (!(src instanceof ReplaySource)) return;
+    scrub.dragging = true;
+    scrub.wasPlaying = !src.paused;
+    src.pause();
+    state.follow = false; $('recenter').classList.remove('hidden');
+  });
+  youMarker.on('drag', (e) => {
+    const src = state.source;
+    if (!(src instanceof ReplaySource)) return;
+    const m = nearestOnPolyline(src.points, src.cum, { lat: e.latlng.lat, lon: e.latlng.lng });
+    if (!m) return;
+    youMarker.setLatLng([m.point.lat, m.point.lon]); // stay on the route
+    scrubTo(m.along);
+  });
+  youMarker.on('dragend', () => {
+    scrub.dragging = false;
+    flushScrub();
+    if (scrub.wasPlaying) state.source?.resume?.();
+    renderSimBar();
+  });
+}
+
+// Seek at most every 120 ms while dragging; always land on the final spot.
+function scrubTo(d) {
+  scrub.pending = d;
+  const wait = 120 - (Date.now() - scrub.lastSeek);
+  if (wait <= 0) flushScrub();
+  else if (!scrub.timer) scrub.timer = setTimeout(flushScrub, wait);
+}
+function flushScrub() {
+  clearTimeout(scrub.timer); scrub.timer = null;
+  if (scrub.pending == null || !(state.source instanceof ReplaySource)) return;
+  const d = scrub.pending; scrub.pending = null;
+  scrub.lastSeek = Date.now();
+  state.source.seek(d);
+}
+
+function setRiderDraggable(on) {
+  if (!youMarker) return;
+  if (on && !youMarker.dragging.enabled()) youMarker.dragging.enable();
+  if (!on && youMarker.dragging.enabled()) youMarker.dragging.disable();
+  youMarker.getElement()?.classList.toggle('you-drag', on);
+}
+
+/** Going backwards: drop the trail you "haven't ridden yet" from history and the map. */
+function trimHistory(d) {
+  while (state.history.length && state.history[state.history.length - 1].traveled > d) {
+    for (const l of state.history.pop().lines || []) historyLayer.removeLayer(l);
+  }
+  state.vibe.analyzer.reset();
+}
+
+function renderSimBar() {
+  const src = state.source;
+  const on = state.sim && src instanceof ReplaySource;
+  $('simBar').classList.toggle('hidden', !on);
+  if (!on) return;
+  $('simPause').textContent = src.paused ? '▶' : '⏸';
+  $('simPos').textContent = `${fmtDist(src.along)} / ${fmtDist(src.length)}`;
+}
+$('simPause').onclick = () => {
+  const src = state.source;
+  if (!(src instanceof ReplaySource)) return;
+  if (src.paused) { src.start(); state.follow = true; $('recenter').classList.add('hidden'); } else src.pause();
+  renderSimBar();
+};
+$('simEnd').onclick = () => { stopAll(); toast('Test ride ended'); };
+
+// ---------- Rendering ----------
+function renderNow(chunks) {
+  const h = state.here;
+  if (!h) return;
+  const { summary, priorSummary, base, vibEv } = h;
+  const lvl = summary.level;
+  $('badge').style.background = lvl.color;
+  $('badge').textContent = SHORT[summary.best];
+  $('badge').classList.toggle('icy', hasHazard(summary.hazard));
+  $('badge').classList.toggle('long', SHORT[summary.best].length > 3);
+  // Ice flag pill, separate from the ground type
+  const hz = $('hazard');
+  if (hasHazard(summary.hazard)) {
+    hz.innerHTML = `❄︎ <b>${ICE_KINDS[summary.hazard.kind]?.label || 'Ice'}</b> · ${Math.round(summary.hazard.risk * 100)}%` +
+      (summary.hazard.why?.length ? ` <span>${esc(summary.hazard.why.filter((w) => !/^Surface/.test(w)).slice(0, 2).join(', '))}</span>` : '');
+    hz.classList.remove('hidden');
+  } else hz.classList.add('hidden');
+  $('nowLabel').textContent = lvl.label;
+  const bits = [base.surface.name, base.surface.label, !base.surface.paved && base.soil?.texture].filter(Boolean);
+  $('nowSub').textContent = bits.join(' · ') || lvl.desc;
+  $('confPct').textContent = Math.round(summary.confidence * 100) + '%';
+
+  const bars = $('dist').children;
+  for (let i = 0; i < bars.length; i++) {
+    bars[i].querySelector('.fill').style.height = `${summary.dist[i] * 100}%`;
+    const showGhost = vibEv || base.reports.length;
+    { const g = bars[i].querySelector('.ghost'); const v = showGhost ? priorSummary.dist[i] * 100 : 0; g.style.height = v + '%'; g.style.display = v > 2 ? '' : 'none'; }
+  }
+
+  // Vibration line
+  const vl = $('vibeLine');
+  if (state.vibe.enabled) {
+    vl.classList.remove('hidden');
+    const cur = state.vibe.analyzer.current;
+    if (vibEv) {
+      const gain = Math.round((summary.confidence - summarize(fuse(priorDist(base.prior), base.reports)).confidence) * 100);
+      vl.innerHTML = `〰 Vibration: <b>${vibEv.note}</b> (${vibEv.ratio.toFixed(2)}× your usual)` +
+        (gain ? ` · ${gain > 0 ? '+' : ''}${gain}% certainty` : '') + ' · dashed line = map-only estimate';
+    } else if (cur?.warming) {
+      vl.innerHTML = `〰 Vibration: learning your baseline… (${cur.n}/20 s of riding)`;
+    } else if (state.live && state.vibe.real === false) {
+      vl.innerHTML = '〰 Vibration: no motion sensor on this device';
+    } else {
+      vl.innerHTML = '〰 Vibration: waiting for movement';
+    }
+  } else vl.classList.add('hidden');
+
+  // Why
+  const why = [...base.prior.reasons];
+  if (base.reports.length) why.push(`${base.reports.length} recent report(s) nearby`);
+  if (vibEv) why.push(`Vibration: ${vibEv.note}`);
+  if (base.soil?.name) why.push(`Soil map unit: ${base.soil.name}`);
+  if (state.asOf) why.push(`Showing conditions as of ${state.asOf.toLocaleString()}`);
+  $('whyList').innerHTML = why.map((r) => `<li>${esc(r)}</li>`).join('');
+
+  // What's coming
+  const note = $('aheadNote');
+  // A change worth flagging lasts at least 100 m, or is a big jump (e.g. a short mud hole).
+  const change = chunks.find((c, i) => {
+    if (c.d0 <= 30 || c.summary.best === summary.best || c.summary.confidence < 0.35) return false;
+    const next = chunks[i + 1];
+    const lasts = next && next.summary.best === c.summary.best;
+    const big = c.summary.best !== ROAD_INDEX && summary.best !== ROAD_INDEX && Math.abs(c.summary.best - summary.best) >= 2;
+    return lasts || big;
+  });
+  // Ice ahead matters more than a change of ground, so it goes first.
+  const iceAhead = !hasHazard(summary.hazard) && chunks.find((c) => c.d0 > 30 && hasHazard(c.summary.hazard));
+  if (iceAhead) {
+    let end = iceAhead.d1;
+    for (const c of chunks) if (c.d0 >= iceAhead.d0 && hasHazard(c.summary.hazard)) end = c.d1; else if (c.d0 > iceAhead.d0) break;
+    const k = ICE_KINDS[iceAhead.summary.hazard.kind]?.label || 'Ice';
+    note.innerHTML = `❄︎ <b>${k}</b> in ${fmtDist(iceAhead.d0)} for ~${fmtDist(end - iceAhead.d0)}` +
+      (iceAhead.surface.bridge ? ' · bridge' : '') + ` · on ${esc(iceAhead.summary.level.label.toLowerCase())}`;
+    note.classList.remove('hidden');
+  } else if (change) {
+    let end = change.d1;
+    for (const c of chunks) if (c.d0 >= change.d0 && c.summary.best === change.summary.best) end = c.d1; else if (c.d0 > change.d0) break;
+    const why2 = change.prior.reasons.find((r) => /flat|steep|clay|loam|silt|sand|gravel|rock/i.test(r));
+    note.innerHTML = `<b style="color:${change.summary.level.color}">⬤</b> <b>${change.summary.level.label}</b> in ${fmtDist(change.d0)}` +
+      ` for ~${fmtDist(end - change.d0)}` + (why2 ? ` · ${esc(why2)}` : '');
+    note.classList.remove('hidden');
+  } else if (chunks.length > 1) {
+    note.textContent = `Same conditions for the next ${fmtDist(chunks[chunks.length - 1].d1)}`;
+    note.classList.remove('hidden');
+  } else note.classList.add('hidden');
+
+  drawStrip($('strip'), { chunks, history: state.history, traveled: state.traveled });
+  $('stripMeta').textContent = chunks.length > 1 ? `${fmtDist(chunks[chunks.length - 1].d1)} ahead` : 'not on a mapped trail';
+}
+
+function drawAhead() {
+  aheadLayer.clearLayers();
+  for (const c of state.chunks) {
+    const ll = c.points.map((p) => [p.lat, p.lon]);
+    L.polyline(ll, { color: '#000', weight: 10, opacity: 0.35 }).addTo(aheadLayer);
+    L.polyline(ll, { color: c.summary.level.color, weight: 6, opacity: 0.95 })
+      .bindPopup(() => popupHtml(c))
+      .addTo(aheadLayer);
+    if (hasHazard(c.summary.hazard)) L.polyline(ll, iceLineStyle(4)).bindPopup(() => popupHtml(c)).addTo(aheadLayer);
+  }
+}
+
+/** Ice flag on map lines: a pale blue dotted line drawn on top of the ground color */
+function iceLineStyle(weight = 4) {
+  return { color: ICE.color, weight, opacity: 1, dashArray: '1 8', lineCap: 'round' };
+}
+
+function popupHtml(a) {
+  const s = a.summary;
+  const hz = s.hazard && hasHazard(s.hazard)
+    ? `<div class="pop-ice">❄︎ <b>${ICE_KINDS[s.hazard.kind]?.label || 'Ice'}</b> · ${Math.round(s.hazard.risk * 100)}%</div>` : '';
+  return `<b style="color:${s.level.color}">${s.level.label}</b> · ${Math.round(s.confidence * 100)}% sure<br>` + hz +
+    `${esc([a.surface.name, a.surface.label].filter(Boolean).join(' · '))}` +
+    (a.surface.difficulty ? ` · difficulty ${esc(a.surface.difficulty)}` : '') + '<br>' +
+    `<small>${a.prior.reasons.slice(1).map(esc).join('<br>')}</small>` +
+    tagsHtml(a.tags) +
+    (a.soil?.name ? `<br><small>Soil: ${esc(a.soil.name)}</small>` : '') +
+    (a.reports.length ? `<br><small>${a.reports.length} report(s) nearby</small>` : '') +
+    (a.timeline ? hoursHtml(a.timeline) : '');
+}
+
+/** The raw OpenStreetMap tags behind the guess, so a wrong call can be traced (and fixed on OSM). */
+function tagsHtml(tags) {
+  if (!tags) return '';
+  const keys = ['highway', 'footway', 'surface', 'tracktype', 'smoothness', 'lit', 'bridge', 'tunnel'];
+  const kv = keys.filter((k) => tags[k]).map((k) => `${k}=${tags[k]}`);
+  if (!tags.surface && tags.highway !== 'none') kv.push('surface not mapped');
+  return kv.length ? `<br><small class="osm-tags">OSM: ${esc(kv.join(' · '))}</small>` : '';
+}
+
+const STRIPES = 'repeating-linear-gradient(135deg, rgba(190,225,255,.95) 0 2px, transparent 2px 5px)';
+
+/** 24 small colored cells, one per hour, plus when ice is likely */
+function hoursHtml(tl) {
+  const cells = tl.map((h) => {
+    const icy = hasHazard(h.hazard);
+    const bg = icy ? `${STRIPES}, ${cellColor(h)}` : cellColor(h);
+    return `<i style="background:${bg}${h.night ? ';opacity:.85' : ''}" title="${fmtHour(h.t)}: ${h.summary.level.label}` +
+      `${icy ? ' · ' + (ICE_KINDS[h.hazard.kind]?.label || 'Ice') : ''}${h.ice ? ' · surface ≈ ' + h.ice.ts.toFixed(1) + ' °C' : ''}"></i>`;
+  }).join('');
+  const wins = riskWindows(tl.map((h) => ({ ...h.hazard, t: h.t })), 0.3);
+  const minTs = Math.min(...tl.map((h) => h.ice?.ts ?? 99));
+  const note = wins.length
+    ? `❄︎ ${ICE_KINDS[wins[0].kind].label}: ${wins.length === 1 && wins[0].end - wins[0].start >= 23 * 3600e3 ? 'all of the next 24 h' : wins.map(fmtWindow).join(', ')}`
+    : minTs < 3 ? `No ice expected. Coldest surface ≈ ${minTs.toFixed(1)} °C` : '';
+  return `<div class="hours"><div class="hours-bar">${cells}</div>` +
+    `<div class="hours-lbl"><span>${fmtHour(tl[0].t)}</span><span>next 24 h</span><span>${fmtHour(tl[tl.length - 1].t)}</span></div>` +
+    (note ? `<div class="hours-note">${note}</div>` : '') + '</div>';
+}
+
+async function inspect(p) {
+  state.inspectPt = p;
+  const pop = L.popup().setLatLng([p.lat, p.lon]).setContent('Checking the ground…').openOn(map);
+  try {
+    // Don't keep the popup waiting on a slow trail-map server: give it 6 s, then use what we have.
+    await Promise.race([ensureArea(p, 300).catch(() => {}), new Promise((r) => setTimeout(r, 6000))]);
+    const nw = bestWayFor(p, null, 40, state.mode);
+    const tags = nw?.way.tags ?? { highway: 'path' };
+    const a = await assessPoint(p, { tags, time: now(), asOf: state.asOf });
+    a.tags = tags;
+    a.timeline = timeline(a, now(), 24);
+    pop.setContent((nw ? '' : '<small>No mapped trail here, so this is the general ground.</small><br>') + popupHtml(a));
+  } catch (e) {
+    pop.setContent('Could not check here: ' + esc(e.message));
+  }
+}
+
+// ---------- Live GPS ----------
+$('btnGo').onclick = async () => {
+  if (state.live) { stopAll(); return; }
+  stopAll();
+  resetRide();
+  state.live = true;
+  $('btnGo').textContent = '■ Stop';
+  $('btnGo').classList.remove('primary');
+  state.follow = true;
+  state.source = new LiveSource(onFix, (err) => {
+    toast(err.code === 1 ? 'Location permission denied. Allow it in Settings › Safari › Location.' : 'GPS: ' + err.message);
+  });
+  state.source.start();
+  mapMsg('Waiting for GPS…');
+  keepAwake(true);
+};
+
+function stopAll() {
+  state.source?.stop();
+  state.source = null;
+  state.live = false; state.sim = false;
+  setRiderDraggable(false);
+  renderSimBar();
+  $('btnGo').textContent = '▶ Start';
+  $('btnGo').classList.add('primary');
+  $('btnStopSim').disabled = true;
+  keepAwake(false);
+}
+
+function resetRide() {
+  state.traveled = 0; state.history = []; state.match = null; state.chunks = []; state.fix = null; state.prevFix = null;
+  state.lastRefreshPt = null; state.simCfg.patchUntil = -1;
+  state.vibe.analyzer.reset();
+  historyLayer.clearLayers(); aheadLayer.clearLayers();
+}
+
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) state.wakeLock = await navigator.wakeLock.request('screen');
+    else { await state.wakeLock?.release(); state.wakeLock = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && (state.live || state.sim)) keepAwake(true);
+});
+
+// ---------- Mode and vibration ----------
+function renderMode() {
+  $('btnMode').textContent = state.mode === 'bike' ? '🚵 Bike' : '🥾 Hike';
+}
+renderMode();
+$('btnMode').onclick = () => {
+  state.mode = state.mode === 'bike' ? 'hike' : 'bike';
+  localStorage.setItem('dirttype:mode', state.mode);
+  state.vibe.analyzer.reset();
+  renderMode();
+};
+
+let motion = null;
+$('btnVibe').onclick = async () => {
+  const v = state.vibe;
+  if (v.enabled) {
+    v.enabled = false; motion?.stop();
+  } else {
+    v.enabled = true;
+    v.analyzer.reset();
+    if (MotionSensor.supported()) {
+      try {
+        motion = motion || new MotionSensor(({ rms, t }) => { v.lastRms = rms; v.lastT = t; });
+        v.real = await motion.start();
+      } catch (e) {
+        v.real = false;
+        toast('Motion sensor: ' + e.message);
+      }
+    } else v.real = false;
+    if (!v.real) toast('No motion sensor here, so test rides use simulated vibration');
+    else toast('Vibration on. It learns your baseline in the first ~20 s of riding');
+  }
+  $('btnVibe').textContent = v.enabled ? '〰 Vibe on' : '〰 Vibe off';
+  $('btnVibe').classList.toggle('on', v.enabled);
+  updateHere();
+};
+
+// ---------- Reports ----------
+$('btnReport').onclick = () => {
+  const p = state.fix || state.inspectPt;
+  if (!p) { toast('Start GPS or tap the map first'); return; }
+  $('reportSheet').showModal();
+};
+$('reportSheet').addEventListener('close', () => {
+  const v = $('reportSheet').returnValue;
+  if (v === 'cancel' || v === '') return;
+  const p = state.fix || state.inspectPt;
+  const level = v === 'icy' ? 'icy' : +v;
+  addReport({ lat: p.lat, lon: p.lon, level, t: now(), source: state.fix?.simulated ? 'test' : 'live' });
+  toast(`Saved: ${reportLabel(level)}`);
+  drawReports();
+  state.lastRefreshT = 0;
+  if (state.fix) refreshAhead();
+});
+const reportLabel = (level) => (level === 'icy' ? '❄︎ Icy / frozen' : ALL[level]?.label ?? '?');
+
+function drawReports() {
+  reportLayer.clearLayers();
+  const reps = loadReports();
+  for (const r of reps) {
+    const icy = r.level === 'icy';
+    L.circleMarker([r.lat, r.lon], { radius: 6, color: icy ? '#1c4587' : '#fff', weight: 2, fillColor: icy ? ICE.color : ALL[r.level]?.color, fillOpacity: 1 })
+      .bindPopup(`Reported <b>${reportLabel(r.level)}</b><br><small>${new Date(r.t).toLocaleString()}</small>`)
+      .addTo(reportLayer);
+  }
+  $('reportCount').textContent = `${reps.length} saved on this device`;
+}
+drawReports();
+$('btnExport').onclick = () => {
+  const blob = new Blob([exportReports()], { type: 'application/json' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'dirttype-reports.json' });
+  a.click();
+};
+$('btnClearReports').onclick = () => {
+  if (!confirm('Delete all your saved reports on this device? This cannot be undone.')) return;
+  clearReports(); drawReports(); state.lastRefreshT = 0;
+};
+
+// ---------- Test tools ----------
+$('btnTools').onclick = () => $('tools').classList.toggle('hidden');
+
+async function startAutoRide(p, label = 'that spot') {
+  mapMsg('Finding a trail near ' + label + '…');
+  try {
+    await ensureArea(p, 800); // the rest loads in the background as you ride
+  } catch (e) {
+    mapMsg(null); toast("Couldn't load the trail map: " + e.message); return;
+  }
+  const m = matchPosition(p, null, null, 300);
+  if (!m) { mapMsg(null); toast('No trail found near there'); return; }
+  const a = traceAhead({ ...m, dir: 1 }, 8000), b = traceAhead({ ...m, dir: -1 }, 8000);
+  const path = a.cum.at(-1) >= b.cum.at(-1) ? a : b;
+  if (path.cum.at(-1) < 200) { mapMsg(null); toast('That trail is too short to ride. Try another spot'); return; }
+  mapMsg(null);
+  startReplay(path.points, `${fmtDist(path.cum.at(-1))} test ride`);
+}
+
+function startReplay(points, label) {
+  stopAll();
+  resetRide();
+  state.sim = true;
+  state.follow = true;
+  routeLayer.clearLayers();
+  if (state.route) drawRoute();
+  else L.polyline(points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 2, opacity: 0.5, dashArray: '4 6' }).addTo(routeLayer);
+  map.setView([points[0].lat, points[0].lon], 16);
+  state.source = new ReplaySource(points, onFix, {
+    speedup: +$('speedup').value,
+    pace: state.mode === 'bike' ? 5 : 1.3,
+    onEnd: () => { toast('End of the route. Drag the rider back to look again, or ✕ to finish'); renderSimBar(); },
+  });
+  state.source.start();
+  setTimeout(() => toast('Tip: drag the orange rider back and forth along the route'), 2500);
+  $('btnStopSim').disabled = false;
+  toast(`${label} started${state.vibe.enabled ? '' : '. Turn on Vibration to see it sharpen the estimate'}`);
+  if (window.innerWidth < 900) $('tools').classList.add('hidden');
+}
+
+$('btnDemo').onclick = () => {
+  // On the hosted site the test route isn't published, so pick a GPX instead (must happen inside the tap).
+  if (demoAvailable === false) { playPickedGpx = true; $('gpxFile').click(); return; }
+  loadDemoRoute();
+};
+let demoAvailable = null, playPickedGpx = false;
+const demoCheck = fetch(DEMO_ROUTE, { method: 'HEAD', cache: 'no-store' })
+  .then((r) => { demoAvailable = r.ok; })
+  .catch(() => { demoAvailable = false; })
+  .then(() => { if (!demoAvailable) $('btnDemo').textContent = 'Demo: ride a GPX file…'; });
+$('btnDemo2').onclick = () => startAutoRide(DEMO, DEMO.name);
+
+/** The project's test route: a 26 km loop (streets, paths, fire roads). */
+async function loadDemoRoute(play = true) {
+  try {
+    const { name, points } = parseGpx(await (await fetch(DEMO_ROUTE)).text());
+    setRoute(name, points);
+    if (play) $('btnReplayRoute').click();
+  } catch (e) {
+    toast("Couldn't load the demo route: " + e.message);
+  }
+}
+$('btnPick').onclick = () => {
+  state.picking = true;
+  mapMsg('Tap a trail on the map to start riding from there');
+  if (window.innerWidth < 900) $('tools').classList.add('hidden');
+};
+$('btnStopSim').onclick = () => stopAll();
+$('speedup').onchange = () => { if (state.source instanceof ReplaySource) state.source.speedup = +$('speedup').value; };
+$('truthOffset').oninput = () => {
+  const v = +$('truthOffset').value;
+  state.simCfg.offset = v;
+  $('truthOffsetVal').textContent = v === 0 ? 'matches' : v > 0 ? `${v} level${v > 1 ? 's' : ''} wetter` : `${-v} level${v < -1 ? 's' : ''} drier`;
+};
+$('btnMudPatch').onclick = () => {
+  if (!state.sim) { toast('Start a test ride first'); return; }
+  state.simCfg.patchUntil = state.traveled + 250;
+  toast('Hidden mud for the next 250 m. Watch the vibration line');
+};
+
+// GPX route
+$('gpxFile').onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const { name, points } = parseGpx(await file.text());
+  if (points.length < 2) { toast('No track points in that file'); return; }
+  setRoute(name, points);
+  e.target.value = '';
+  if (playPickedGpx) { playPickedGpx = false; $('btnReplayRoute').click(); }
+};
+function setRoute(name, points) {
+  state.route = new RouteFollower(points);
+  state.route.name = name;
+  drawRoute();
+  map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+  $('btnReplayRoute').disabled = false; $('btnClearRoute').disabled = false;
+  toast(`Route loaded: ${name} (${fmtDist(state.route.length)})`);
+  ensureArea(points[0], 2000).catch(() => {});
+}
+function drawRoute() {
+  routeLayer.clearLayers();
+  if (!state.route) return;
+  L.polyline(state.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 3, opacity: 0.6, dashArray: '6 6' }).addTo(routeLayer);
+}
+$('btnReplayRoute').onclick = () => {
+  if (!state.route) return;
+  state.route.lastIndex = 0;
+  // Preload trail tags along the route so surfaces can be matched.
+  for (let i = 0; i < state.route.points.length; i += Math.max(1, Math.floor(state.route.points.length / 10))) ensureArea(state.route.points[i], 1500).catch(() => {});
+  startReplay(state.route.points, state.route.name);
+};
+$('btnClearRoute').onclick = () => {
+  state.route = null; routeLayer.clearLayers();
+  $('btnReplayRoute').disabled = true; $('btnClearRoute').disabled = true;
+};
+
+// As-of date
+const maxDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+$('asOf').max = maxDate;
+$('asOf').min = new Date(Date.now() - 85 * 864e5).toISOString().slice(0, 16);
+$('asOf').onchange = () => {
+  const v = $('asOf').value;
+  state.asOf = v ? new Date(v) : null;
+  state.lastRefreshT = 0;
+  if (state.fix) refreshAhead();
+  toast(state.asOf ? `Conditions as of ${state.asOf.toLocaleString()}` : 'Live conditions');
+};
+$('btnNow').onclick = () => { $('asOf').value = ''; $('asOf').onchange(); };
+
+// Paint all trails in view
+$('btnPaint').onclick = async () => {
+  if (map.getZoom() < 13) { toast('Zoom in closer first'); return; }
+  const b = map.getBounds();
+  const c = b.getCenter();
+  const radius = haversine({ lat: c.lat, lon: c.lng }, { lat: b.getNorth(), lon: b.getEast() });
+  mapMsg('Loading trails…');
+  try {
+    await ensureArea({ lat: c.lat, lon: c.lng }, Math.min(radius, 6000));
+    mapMsg('Checking ground conditions…');
+    const res = await assessWaysInView(b, { time: now(), asOf: state.asOf });
+    paintLayer.clearLayers();
+    for (const r of res) {
+      const ll = r.pts.map((p) => [p.lat, p.lon]);
+      L.polyline(ll, { color: r.summary.level.color, weight: 5, opacity: 0.9 }).bindPopup(() => popupHtml(r)).addTo(paintLayer);
+      if (hasHazard(r.summary.hazard)) L.polyline(ll, iceLineStyle(3)).bindPopup(() => popupHtml(r)).addTo(paintLayer);
+    }
+    mapMsg(null);
+    toast(res.length ? `Colored ${res.length} trails` : 'No mapped trails in view');
+  } catch (e) {
+    mapMsg(null); toast('Failed: ' + e.message);
+  }
+};
+$('btnUnpaint').onclick = () => paintLayer.clearLayers();
+
+// Map layer
+function renderLayerBtn() { $('btnLayer').textContent = layerName === 'street' ? 'Switch to topo map' : 'Switch to street map'; }
+renderLayerBtn();
+$('btnLayer').onclick = () => {
+  map.removeLayer(baseLayers[layerName]);
+  layerName = layerName === 'street' ? 'topo' : 'street';
+  baseLayers[layerName].addTo(map);
+  localStorage.setItem('dirttype:layer', layerName);
+  renderLayerBtn();
+};
+
+// ---------- Helpers ----------
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+function mapMsg(msg) {
+  const m = $('mapMsg');
+  if (!msg) m.classList.add('hidden'); else { m.textContent = msg; m.classList.remove('hidden'); }
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+window.addEventListener('resize', () => renderNow(shiftedChunks()));
+
+// Start from a useful place: last position, or the demo area.
+const last = JSON.parse(localStorage.getItem('dirttype:lastView') || 'null');
+if (last) map.setView([last.lat, last.lon], last.z);
+else map.setView([42.445, -71.1], 13); // Middlesex Fells, MA
+map.on('moveend', () => {
+  const c = map.getCenter();
+  localStorage.setItem('dirttype:lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: map.getZoom() }));
+});
+
+const demoParam = new URLSearchParams(location.search).get('demo');
+if (demoParam === 'duthie') startAutoRide(DEMO, DEMO.name);
+else if (demoParam != null) demoCheck.then(() => (demoAvailable ? loadDemoRoute() : startAutoRide(DEMO, DEMO.name)));
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// ---------- Search and A→B ----------
+const bias = () => { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; };
+let placeMarker = null;
+function showPlace(place) {
+  if (place.bbox) map.fitBounds(place.bbox, { maxZoom: 15 });
+  else map.setView([place.lat, place.lon], 15);
+  state.follow = false;
+  if (state.live || state.sim) $('recenter').classList.remove('hidden');
+  if (placeMarker) map.removeLayer(placeMarker);
+  placeMarker = L.marker([place.lat, place.lon]).addTo(map);
+  const div = document.createElement('div');
+  div.className = 'place-pop';
+  div.innerHTML = `<b>${esc(place.name)}</b><br><small>${esc(place.detail || '')}</small><br>` +
+    '<button data-act="check">Check ground</button><button data-act="A">Start (A)</button><button data-act="B">End (B)</button>';
+  div.addEventListener('click', (e) => {
+    const act = e.target.dataset?.act;
+    if (!act) return;
+    map.closePopup();
+    if (act === 'check') inspect(place);
+    else { routeUI.open(); routeUI.setPoint(act, place); }
+  });
+  placeMarker.bindPopup(div).openPopup();
+}
+attachSearch($('q'), $('qResults'), { onPick: showPlace, getBias: bias });
+
+const routeUI = initRoutePanel({
+  map, toast, mapMsg, getBias: bias,
+  getMyPosition: () => state.fix,
+  popupHtml,
+  onShow: (open) => {
+    $('btnAB').classList.toggle('on', open);
+    if (open && window.innerWidth < 900) $('tools').classList.add('hidden');
+  },
+});
+$('btnAB').onclick = () => (routeUI.isOpen() ? routeUI.close() : routeUI.open());
+
+// For debugging in the console
+window.dirtType = { state, map, routeUI };

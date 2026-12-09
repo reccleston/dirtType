@@ -1,0 +1,160 @@
+// Open-Meteo hourly weather, soil moisture and road-relevant fields, cached on a ~5 km grid.
+// The grid cell has one elevation. Temperatures are corrected to the real point's elevation
+// (about 6.5 °C colder per 1000 m higher), so a pass can freeze while the valley stays wet.
+
+const GRID = 0.05;
+const LAPSE = 0.0065; // °C per meter
+const cache = new Map();
+const VARS = [
+  'precipitation', 'soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm',
+  'soil_temperature_0cm', 'temperature_2m', 'et0_fao_evapotranspiration',
+  'cloud_cover', 'wind_speed_10m', 'shortwave_radiation', 'dew_point_2m',
+  'snowfall', 'snow_depth', 'weather_code',
+].join(',');
+
+const ymd = (d) => d.toISOString().slice(0, 10);
+
+/** asOf: Date for a past "what would it have said" view, or null for now. */
+export function getWeather(p, asOf = null) {
+  const gy = Math.round(p.lat / GRID) * GRID;
+  const gx = Math.round(p.lon / GRID) * GRID;
+  const day = asOf ? ymd(asOf) : 'live';
+  const key = `${gy.toFixed(2)}:${gx.toFixed(2)}:${day}`;
+  if (!cache.has(key)) {
+    const job = fetchSeries(gy, gx, asOf).catch((e) => { cache.delete(key); throw e; });
+    cache.set(key, job);
+  }
+  return cache.get(key);
+}
+
+async function fetchSeries(lat, lon, asOf) {
+  const u = new URL('https://api.open-meteo.com/v1/forecast');
+  u.searchParams.set('latitude', lat.toFixed(3));
+  u.searchParams.set('longitude', lon.toFixed(3));
+  u.searchParams.set('hourly', VARS);
+  u.searchParams.set('timezone', 'GMT');
+  if (asOf) {
+    u.searchParams.set('start_date', ymd(new Date(asOf - 6 * 864e5)));
+    u.searchParams.set('end_date', ymd(new Date(+asOf + 2 * 864e5)));
+  } else {
+    u.searchParams.set('past_days', '6');
+    u.searchParams.set('forecast_days', '3');
+  }
+  let res;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch(u);
+    if (res.status !== 429) break;
+    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1) ** 2)); // rate limited: back off
+  }
+  if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
+  const j = await res.json();
+  return new Series(j.hourly.time.map((t) => Date.parse(t + 'Z')), j.hourly, j.elevation);
+}
+
+class Series {
+  constructor(times, h, gridElevation) {
+    this.times = times;
+    this.gridElevation = gridElevation ?? null;
+    this.precip = h.precipitation;
+    this.sm0 = h.soil_moisture_0_to_1cm;
+    this.sm1 = h.soil_moisture_1_to_3cm;
+    this.soilT = h.soil_temperature_0cm;
+    this.airT = h.temperature_2m;
+    this.et0 = h.et0_fao_evapotranspiration;
+    this.cloud = h.cloud_cover;
+    this.wind = h.wind_speed_10m;
+    this.sw = h.shortwave_radiation;
+    this.dew = h.dew_point_2m;
+    this.snowfall = h.snowfall;
+    this.snowDepth = h.snow_depth;
+    this.code = h.weather_code;
+  }
+
+  get start() { return this.times[0]; }
+  get end() { return this.times[this.times.length - 1]; }
+
+  /** Temperature correction (°C) for a point at `elevation` meters */
+  tempOffset(elevation) {
+    if (elevation == null || this.gridElevation == null) return 0;
+    return -LAPSE * (elevation - this.gridElevation);
+  }
+
+  /** Total rain (mm) between two times */
+  rainBetween(t0, t1) {
+    let s = 0;
+    for (let k = 0; k < this.times.length; k++) {
+      if (this.times[k] >= t0 && this.times[k] <= t1) s += this.precip[k] ?? 0;
+    }
+    return s;
+  }
+
+  index(t) {
+    let i = this.times.findIndex((x) => x > t) - 1;
+    if (i < 0) i = this.times[0] > t ? 0 : this.times.length - 1;
+    return i;
+  }
+
+  /** Raw values for one hour, corrected for elevation */
+  hour(i, elevation = null) {
+    const dT = this.tempOffset(elevation);
+    return {
+      t: this.times[i],
+      airT: (this.airT[i] ?? 5) + dT,
+      soilT: (this.soilT[i] ?? 5) + dT,
+      dew: (this.dew[i] ?? 0) + dT * 0.6, // dew point falls more slowly with height
+      precip: this.precip[i] ?? 0,
+      snowfall: this.snowfall[i] ?? 0,
+      snowDepth: this.snowDepth[i] ?? 0,
+      cloud: this.cloud[i] ?? 50,
+      wind: this.wind[i] ?? 5,
+      sw: this.sw[i] ?? 0,
+      code: this.code[i] ?? 0,
+    };
+  }
+
+  /**
+   * Summary at time t (ms). tauHours sets how fast past rain stops mattering,
+   * which depends on how well the soil drains. ctx: { elevation, shade (0..1) }
+   */
+  at(t, tauHours = 36, ctx = {}) {
+    const i = this.index(t);
+    const dT = this.tempOffset(ctx.elevation);
+    const shadeCold = (ctx.shade || 0) * 1.5; // shaded ground stays colder
+    const sum = (arr, from, to) => {
+      let s = 0;
+      for (let k = Math.max(0, from); k <= Math.min(arr.length - 1, to); k++) s += arr[k] ?? 0;
+      return s;
+    };
+    // Antecedent precipitation index: older rain counts less, and drying (ET) speeds that up.
+    let api = 0;
+    for (let k = i, age = 0; k >= 0 && age < 144; k--, age++) {
+      api += (this.precip[k] ?? 0) * Math.exp(-age / tauHours);
+    }
+    const et24 = sum(this.et0, i - 23, i);
+    api = Math.max(0, api - et24 * 0.5 * (1 - (ctx.shade || 0) * 0.5));
+
+    const soilAt = (k) => (this.soilT[k] ?? 5) + dT - shadeCold;
+    const soilNow = soilAt(i);
+    let wasFrozen = false;
+    for (let k = Math.max(0, i - 18); k < i; k++) if (soilAt(k) <= -0.5) wasFrozen = true;
+    const frozenNow = soilNow <= -0.5;
+    return {
+      time: this.times[i],
+      rain1h: this.precip[i] ?? 0,
+      rain24: sum(this.precip, i - 23, i),
+      rain72: sum(this.precip, i - 71, i),
+      rainNext3h: sum(this.precip, i + 1, i + 3),
+      rainNext24h: sum(this.precip, i + 1, i + 24),
+      api,
+      sm0: this.sm0[i],
+      sm1: this.sm1[i],
+      soilTemp: soilNow,
+      airTemp: (this.airT[i] ?? 5) + dT,
+      tempOffset: dT,
+      snowDepth: this.snowDepth[i] ?? 0,
+      et24,
+      frozen: frozenNow,
+      thawing: !frozenNow && wasFrozen,
+    };
+  }
+}

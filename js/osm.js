@@ -1,0 +1,228 @@
+// OpenStreetMap trail network via Overpass, cached in ~2 km tiles.
+// Builds a graph of nodes and ways for matching your position and looking ahead.
+
+import { idbGet, idbSet } from './store.js';
+
+const ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+const TILE = 0.04; // degrees (~4 km): few, larger requests are kinder to Overpass's rate limit
+
+export const graph = {
+  nodes: new Map(), // id -> {id, lat, lon, ways: Set<wayId>}
+  ways: new Map(), // id -> {id, nodes: [ids], tags}
+};
+
+const tiles = new Map(); // key -> Promise
+const listeners = new Set();
+export const onGraphChange = (fn) => listeners.add(fn);
+
+const tileKey = (lat, lon) => `${Math.floor(lat / TILE)}:${Math.floor(lon / TILE)}`;
+
+/** Make sure tiles covering radius (m) around p are loaded. Resolves when done. */
+export async function ensureArea(p, radius = 1500) {
+  const dLat = radius / 111000;
+  const dLon = radius / (111000 * Math.cos((p.lat * Math.PI) / 180));
+  const jobs = [];
+  const want = [];
+  for (let y = Math.floor((p.lat - dLat) / TILE); y <= Math.floor((p.lat + dLat) / TILE); y++) {
+    for (let x = Math.floor((p.lon - dLon) / TILE); x <= Math.floor((p.lon + dLon) / TILE); x++) want.push([y, x]);
+  }
+  // Nearest tiles first
+  const cy = p.lat / TILE - 0.5, cx = p.lon / TILE - 0.5;
+  want.sort((a, b) => Math.hypot(a[0] - cy, a[1] - cx) - Math.hypot(b[0] - cy, b[1] - cx));
+  for (const [y, x] of want) {
+    {
+      const key = `${y}:${x}`;
+      if (!tiles.has(key)) {
+        const job = loadTile(y, x).catch((err) => {
+          tiles.delete(key); // allow a retry later
+          throw err;
+        });
+        tiles.set(key, job);
+      }
+      jobs.push(tiles.get(key));
+    }
+  }
+  const results = await Promise.allSettled(jobs);
+  const failed = results.filter((r) => r.status === 'rejected');
+  if (failed.length === results.length && failed.length) throw failed[0].reason;
+}
+
+async function loadTile(y, x) {
+  const s = y * TILE, w = x * TILE, n = s + TILE, e = w + TILE;
+  const bbox = `${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}`;
+  const q = `[out:json][timeout:25];
+way(${bbox})[highway][highway!~"^(motorway|motorway_link|trunk|trunk_link|construction|proposed|elevator|steps|platform|corridor)$"][access!~"^(private|no)$"];
+out body;
+>;
+out skel qt;`;
+  const cacheKey = `osm3:${y}:${x}`; // v3: also keeps footway, cycleway, lit
+  let data = await readCache(cacheKey);
+  if (!data) {
+    try {
+      data = compact(await overpass(q));
+      writeCache(cacheKey, data);
+    } catch (e) {
+      // Map servers busy: an older cached copy (without sidewalk tags) beats nothing. Refetched next time.
+      data = await readCache(`osm2:${y}:${x}`);
+      if (!data) throw e;
+    }
+  }
+  ingest(data);
+}
+
+// Keep only what the app uses, to keep the cache small.
+const KEEP_TAGS = ['highway', 'footway', 'cycleway', 'lit', 'segregated', 'bridge', 'tunnel', 'covered', 'surface', 'tracktype', 'smoothness', 'name', 'ref', 'mtb:scale', 'mtb:scale:imba', 'sac_scale', 'access', 'bicycle', 'foot'];
+function compact(data) {
+  return {
+    elements: data.elements.map((el) => el.type === 'node'
+      ? { type: 'node', id: el.id, lat: el.lat, lon: el.lon }
+      : { type: 'way', id: el.id, nodes: el.nodes, tags: Object.fromEntries(KEEP_TAGS.filter((k) => el.tags?.[k] != null).map((k) => [k, el.tags[k]])) }),
+  };
+}
+
+// One Overpass request at a time; on 429/5xx back off and try the next mirror.
+let queue = Promise.resolve();
+function overpass(q) {
+  const job = queue.then(() => overpassNow(q));
+  queue = job.catch(() => {});
+  return job;
+}
+
+let preferred = 0; // remember whichever mirror worked last
+async function overpassNow(q) {
+  let lastErr;
+  for (let attempt = 0; attempt < ENDPOINTS.length * 2; attempt++) {
+    const idx = (preferred + attempt) % ENDPOINTS.length;
+    const t0 = performance.now();
+    try {
+      const res = await fetch(ENDPOINTS[idx], {
+        method: 'POST', body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) throw new Error(`Overpass ${res.status}`);
+      const json = await res.json();
+      if (performance.now() - t0 < 6000) preferred = idx; // only stick with mirrors that are quick
+      return json;
+    } catch (err) {
+      lastErr = err;
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
+function ingest(data) {
+  for (const el of data.elements) {
+    if (el.type === 'node' && !graph.nodes.has(el.id)) {
+      graph.nodes.set(el.id, { id: el.id, lat: el.lat, lon: el.lon, ways: new Set() });
+    }
+  }
+  for (const el of data.elements) {
+    if (el.type !== 'way' || graph.ways.has(el.id)) continue;
+    const way = { id: el.id, nodes: el.nodes.filter((id) => graph.nodes.has(id)), tags: el.tags || {} };
+    if (way.nodes.length < 2) continue;
+    graph.ways.set(el.id, way);
+    for (const id of way.nodes) graph.nodes.get(id).ways.add(el.id);
+  }
+  listeners.forEach((fn) => fn());
+}
+
+// Tiles are cached in IndexedDB for 14 days, so revisited trails work on weak signal.
+const TTL = 14 * 24 * 3600 * 1000;
+async function readCache(key) {
+  const v = await idbGet(key);
+  return v && Date.now() - v.t < TTL ? v.d : null;
+}
+function writeCache(key, d) {
+  idbSet(key, { t: Date.now(), d });
+}
+
+export const wayPoints = (way) => way.nodes.map((id) => graph.nodes.get(id));
+
+const TRAIL_TYPES = new Set(['path', 'track', 'footway', 'bridleway', 'cycleway']);
+export const isTrail = (tags) => TRAIL_TYPES.has(tags.highway);
+
+/**
+ * Turn OSM tags into what the condition model needs.
+ * susceptibility: 0 (never muddy) .. 1 (turns to mud easily)
+ * roughness: 0 (smooth) .. 1 (very rough). Used for the expected vibration.
+ */
+export function surfaceInfo(tags = {}) {
+  const s = (tags.surface || '').toLowerCase();
+  const table = {
+    asphalt: ['Paved', 0.0, 0.15], paved: ['Paved', 0.0, 0.15], concrete: ['Concrete', 0.0, 0.15],
+    'concrete:plates': ['Concrete', 0.0, 0.2], paving_stones: ['Pavers', 0.0, 0.25], sett: ['Cobbles', 0.02, 0.5],
+    metal: ['Metal deck', 0.0, 0.2], wood: ['Boardwalk', 0.0, 0.3],
+    compacted: ['Packed gravel', 0.22, 0.35], fine_gravel: ['Fine gravel', 0.25, 0.35],
+    gravel: ['Gravel', 0.3, 0.55], pebblestone: ['Loose stone', 0.25, 0.6],
+    rock: ['Rock', 0.08, 0.9], stone: ['Rock', 0.08, 0.85],
+    dirt: ['Dirt', 0.75, 0.5], earth: ['Dirt', 0.75, 0.5], ground: ['Natural ground', 0.7, 0.5], soil: ['Dirt', 0.75, 0.5],
+    mud: ['Mud', 1.0, 0.45], clay: ['Clay', 0.95, 0.45],
+    grass: ['Grass', 0.6, 0.4], grass_paver: ['Grass pavers', 0.25, 0.4],
+    sand: ['Sand', 0.2, 0.3], woodchips: ['Wood chips', 0.3, 0.3],
+    unpaved: ['Unpaved', 0.6, 0.5],
+  };
+  let label, susc, rough, known = true;
+  // pavedProb: how likely this is pavement (becomes the "Road" type's probability)
+  let pavedProb;
+  const hw = tags.highway || '';
+  if (table[s]) {
+    [label, susc, rough] = table[s];
+    pavedProb = susc <= 0.02 ? 0.97 : 0;
+  } else {
+    known = false;
+    const grade = { grade1: 0.2, grade2: 0.4, grade3: 0.6, grade4: 0.7, grade5: 0.8 }[tags.tracktype];
+    if (grade != null) {
+      label = 'Track (' + tags.tracktype.replace('grade', 'grade ') + ')';
+      susc = grade; rough = 0.3 + grade * 0.3; known = true;
+      pavedProb = tags.tracktype === 'grade1' ? 0.4 : 0;
+    } else if (hw === 'none') {
+      label = 'Open ground (off-trail)'; susc = 0.7; rough = 0.65; pavedProb = 0;
+    } else if (hw === 'footway' && /^(sidewalk|crossing|traffic_island)$/.test(tags.footway || '')) {
+      // Sidewalks and crossings are almost always concrete or asphalt, even untagged
+      label = tags.footway === 'crossing' ? 'Crossing' : 'Sidewalk'; susc = 0.4; rough = 0.2; pavedProb = 0.92;
+    } else if (hw === 'cycleway') {
+      label = 'Bike path (surface untagged)'; susc = 0.45; rough = 0.25; pavedProb = 0.75;
+    } else if (hw === 'footway') {
+      label = 'Footpath (surface untagged)'; susc = 0.6; rough = 0.35; pavedProb = 0.5;
+    } else if (hw === 'path') {
+      label = 'Trail (surface untagged)'; susc = 0.65; rough = 0.5; pavedProb = 0.12;
+    } else if (hw === 'track') {
+      label = 'Dirt/gravel track (untagged)'; susc = 0.6; rough = 0.5; pavedProb = 0.05;
+    } else if (hw === 'bridleway') {
+      label = 'Bridleway (surface untagged)'; susc = 0.7; rough = 0.5; pavedProb = 0.02;
+    } else {
+      label = 'Surface untagged'; susc = 0.05; rough = 0.15; pavedProb = hw === 'service' ? 0.8 : 0.88;
+    }
+    // Hints that an untagged way is paved
+    if (pavedProb > 0.02 && pavedProb < 0.9) {
+      if (tags.lit === 'yes') pavedProb = Math.max(pavedProb, 0.75);
+      if (/^(excellent|good)$/.test(tags.smoothness || '')) pavedProb = Math.max(pavedProb, 0.8);
+    }
+  }
+  // Dirt fire roads often carry "Road" in their name (e.g. "Ram's Head Road") but aren't pavement.
+  if (pavedProb < 0.5 && /^(path|track|bridleway)$/.test(hw) && /\b(road|rd)\b/i.test(tags.name || '') && susc >= 0.3) {
+    label = susc >= 0.55 ? 'Dirt fire road' : 'Gravel fire road';
+  }
+  const smooth = { excellent: -0.2, good: -0.1, intermediate: 0, bad: 0.1, very_bad: 0.2, horrible: 0.3, very_horrible: 0.4, impassable: 0.5 }[tags.smoothness];
+  if (smooth != null) rough += smooth;
+  const mtb = parseFloat(tags['mtb:scale']);
+  if (!isNaN(mtb)) rough += mtb * 0.08;
+  return {
+    label,
+    known,
+    pavedProb,
+    paved: pavedProb >= 0.5,
+    bridge: !!tags.bridge && tags.bridge !== 'no',
+    tunnel: (!!tags.tunnel && tags.tunnel !== 'no') || tags.covered === 'yes',
+    susceptibility: clamp(susc, 0, 1),
+    roughness: clamp(rough, 0, 1),
+    name: tags.name || tags.ref || '',
+    difficulty: tags['mtb:scale'] ?? tags['mtb:scale:imba'] ?? tags.sac_scale ?? null,
+  };
+}
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

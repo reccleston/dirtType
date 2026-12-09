@@ -1,0 +1,109 @@
+// A→B routes. BRouter (brouter.de) gives a real bike, hike or car route, with the OSM tags of
+// every segment and timing. "Straight line" crosses whatever is in between.
+
+import { cumulative, haversine, pointAt } from './geo.js';
+import { nearestWay } from './lookahead.js';
+
+export const PROFILES = {
+  mtb: { label: 'Mountain bike', brouter: 'mtb', speed: 4.5 },
+  hike: { label: 'Hike', brouter: 'hiking-mountain', speed: 1.3 },
+  road: { label: 'Road bike', brouter: 'fastbike', speed: 6.5 },
+  gravel: { label: 'Gravel / touring', brouter: 'trekking', speed: 5 },
+  car: { label: 'Car', brouter: 'car-fast', speed: 18 },
+  line: { label: 'Straight line', brouter: null, speed: 1.3 },
+};
+
+/** Returns { points, cum, length, ascent, duration (s), tagsAt(d), etaAt(d), profile } */
+export async function planRoute(a, b, profileKey, signal) {
+  const prof = PROFILES[profileKey] || PROFILES.mtb;
+  if (!prof.brouter) return straightLine(a, b, prof, profileKey);
+
+  const u = `https://brouter.de/brouter?lonlats=${a.lon.toFixed(6)},${a.lat.toFixed(6)}|${b.lon.toFixed(6)},${b.lat.toFixed(6)}` +
+    `&profile=${prof.brouter}&alternativeidx=0&format=geojson`;
+  const res = await fetch(u, { signal });
+  const text = await res.text();
+  if (!res.ok || text.trim().startsWith('Error') || !text.trim().startsWith('{')) {
+    throw new Error(text.slice(0, 160).replace(/\s+/g, ' ') || `Routing failed (${res.status})`);
+  }
+  const f = JSON.parse(text).features[0];
+  const props = f.properties;
+  const coords = f.geometry.coordinates;
+  const points = coords.map(([lon, lat, ele]) => ({ lat, lon, ele }));
+  const cum = cumulative(points);
+  const times = (props.times || []).map(Number);
+
+  // Each message row describes the stretch ending at its lon/lat, with that way's tags.
+  const [head, ...rows] = props.messages || [];
+  const col = (n) => head?.indexOf(n) ?? -1;
+  const iLon = col('Longitude'), iLat = col('Latitude'), iTags = col('WayTags');
+  const segs = []; // {end (m along route), tags}
+  let searchFrom = 0;
+  for (const r of rows) {
+    const end = { lat: +r[iLat] / 1e6, lon: +r[iLon] / 1e6 };
+    // Find this end point on the polyline (moving forward only).
+    let best = searchFrom, bestD = Infinity;
+    for (let k = searchFrom; k < points.length && k < searchFrom + 400; k++) {
+      const d = haversine(points[k], end);
+      if (d < bestD) { bestD = d; best = k; }
+      if (d < 1) break;
+    }
+    searchFrom = best;
+    segs.push({ end: cum[best], tags: parseTags(r[iTags]) });
+  }
+
+  const tagsAt = (d) => {
+    const s = segs.find((x) => x.end >= d) || segs[segs.length - 1];
+    return s?.tags ?? null;
+  };
+  const etaAt = (d) => {
+    if (times.length === points.length) {
+      let i = cum.findIndex((c) => c >= d);
+      if (i <= 0) return times[0] || 0;
+      const t = (d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
+      return times[i - 1] + t * (times[i] - times[i - 1]);
+    }
+    return d / prof.speed;
+  };
+  return {
+    points, cum,
+    length: cum[cum.length - 1],
+    ascent: +props['filtered ascend'] || ascentOf(points),
+    duration: +props['total-time'] || cum[cum.length - 1] / prof.speed,
+    tagsAt, etaAt, profile: profileKey, profileLabel: prof.label,
+  };
+}
+
+function straightLine(a, b, prof, key) {
+  const total = haversine(a, b);
+  const n = Math.max(2, Math.ceil(total / 25));
+  const points = Array.from({ length: n + 1 }, (_, i) => ({
+    lat: a.lat + ((b.lat - a.lat) * i) / n,
+    lon: a.lon + ((b.lon - a.lon) * i) / n,
+  }));
+  const cum = cumulative(points);
+  return {
+    points, cum, length: total, ascent: null, duration: total / prof.speed,
+    // Use a mapped way only if the line actually runs along one; otherwise it's open ground.
+    tagsAt: (d) => nearestWay(pointAt(points, cum, d), 12)?.way.tags ?? { highway: 'none' },
+    etaAt: (d) => d / prof.speed,
+    profile: key, profileLabel: prof.label,
+  };
+}
+
+function parseTags(s) {
+  const tags = {};
+  for (const kv of (s || '').split(' ')) {
+    const i = kv.indexOf('=');
+    if (i > 0) tags[kv.slice(0, i)] = kv.slice(i + 1);
+  }
+  return Object.keys(tags).length ? tags : null;
+}
+
+function ascentOf(points) {
+  let up = 0;
+  for (let i = 1; i < points.length; i++) {
+    const d = (points[i].ele ?? 0) - (points[i - 1].ele ?? 0);
+    if (d > 0) up += d;
+  }
+  return Math.round(up);
+}
