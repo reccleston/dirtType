@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v16 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v17 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -256,9 +256,8 @@ function updateHere() {
 }
 
 // ---------- Scrubbing a test ride ----------
-// A 0–100% slider in the test-ride bar. Touching it pauses the ride and jumps the rider to that point.
+// During a test ride the Trail ahead strip scrolls the ride. Touching it pauses the ride.
 const scrub = { active: false, lastSeek: 0, pending: null, timer: null, pointer: null };
-const SEEK_MAX = 1000; // slider resolution: 0.1% of the route
 
 function makeYouMarker(fix) {
   youMarker = L.marker([fix.lat, fix.lon], { icon: youIcon(fix.heading), zIndexOffset: 1000 }).addTo(map);
@@ -278,55 +277,60 @@ function endScrub() {
   flushScrub();
   renderSimBar();
 }
-// Touch and mouse: the whole bar area (track + labels) is the target, and we place the thumb ourselves.
-// iPhone Safari ignores taps on a styled range track and only moves it if you hit the small thumb exactly.
-const seekBox = document.querySelector('#simBar .seek');
-const THUMB = 22; // px; the thumb's center travels from THUMB/2 to width − THUMB/2
-function fracAt(clientX) {
-  const r = $('simSeek').getBoundingClientRect();
-  return Math.max(0, Math.min(1, (clientX - r.left - THUMB / 2) / Math.max(1, r.width - THUMB)));
+// Drag the Trail ahead strip to move along the ride, like scrolling: drag left to go forward.
+// The distance moved matches the strip under your finger; a flick keeps it gliding.
+const stripEl = $('strip');
+const drag = { x0: 0, d0: 0, lastX: 0, lastT: 0, v: 0, glide: null };
+function stripSpanM() { // meters across the strip's width (see strip.js: 300 m behind + what's ahead)
+  const ch = shiftedChunks();
+  return 300 + Math.max(ch.length ? ch[ch.length - 1].d1 : 2000, 500);
 }
-function seekToFrac(f) {
+function moveRideTo(d) {
   const src = state.source;
-  if (!(src instanceof ReplaySource)) return;
-  $('simSeek').value = Math.round(f * SEEK_MAX);
-  const d = f * src.length;
-  setSeekLabel(d, src.length);
+  d = Math.max(0, Math.min(src.length, d));
+  setRideLabel(d, src.length);
   scrubTo(d);
+  return d;
 }
-seekBox.addEventListener('pointerdown', (e) => {
+stripEl.addEventListener('pointerdown', (e) => {
   if (!(state.source instanceof ReplaySource) || (e.pointerType === 'mouse' && e.button !== 0)) return;
   e.preventDefault();
-  try { seekBox.setPointerCapture(e.pointerId); } catch {} // keep getting moves if the finger leaves the bar
+  cancelAnimationFrame(drag.glide); drag.glide = null;
+  try { stripEl.setPointerCapture(e.pointerId); } catch {}
   beginScrub();
   scrub.pointer = e.pointerId;
-  seekToFrac(fracAt(e.clientX));
+  Object.assign(drag, { x0: e.clientX, d0: scrub.pending ?? state.source.along, lastX: e.clientX, lastT: e.timeStamp, v: 0, mPerPx: stripSpanM() / Math.max(1, stripEl.clientWidth) });
 });
-seekBox.addEventListener('pointermove', (e) => {
+stripEl.addEventListener('pointermove', (e) => {
   if (!scrub.active || scrub.pointer !== e.pointerId) return;
   e.preventDefault();
-  seekToFrac(fracAt(e.clientX));
+  moveRideTo(drag.d0 - (e.clientX - drag.x0) * drag.mPerPx);
+  const dt = e.timeStamp - drag.lastT;
+  if (dt > 0) drag.v = 0.7 * drag.v + 0.3 * (-(e.clientX - drag.lastX) * drag.mPerPx / dt); // m per ms
+  drag.lastX = e.clientX; drag.lastT = e.timeStamp;
 });
-const endPointer = (e) => { if (scrub.pointer === e.pointerId) { scrub.pointer = null; endScrub(); } };
-seekBox.addEventListener('pointerup', endPointer);
-seekBox.addEventListener('pointercancel', endPointer);
-// Keyboard (arrow keys on the focused slider) still uses the native input.
-$('simSeek').addEventListener('keydown', beginScrub);
-$('simSeek').addEventListener('input', () => {
-  const src = state.source;
-  if (!(src instanceof ReplaySource)) return;
-  if (!scrub.active) beginScrub();
-  const d = (+$('simSeek').value / SEEK_MAX) * src.length;
-  setSeekLabel(d, src.length);
-  scrubTo(d);
-});
-$('simSeek').addEventListener('change', endScrub);
-$('simSeek').addEventListener('keyup', endScrub);
+const endDrag = (e) => {
+  if (scrub.pointer !== e.pointerId) return;
+  scrub.pointer = null;
+  if (Math.abs(drag.v) < 0.05 || e.timeStamp - drag.lastT > 80) { endScrub(); return; } // no flick
+  drag.v = Math.max(-20, Math.min(20, drag.v)); // at most ~2.5 km of glide
+  let d = scrub.pending ?? state.source.along, t = performance.now();
+  const step = (now) => {
+    const dt = Math.min(50, now - t); t = now;
+    d += drag.v * dt; drag.v *= Math.pow(0.992, dt); // a flick glides about ⅛ s × its speed
+    const at = moveRideTo(d);
+    if (Math.abs(drag.v) < 0.02 || at !== d) { drag.glide = null; endScrub(); return; }
+    drag.glide = requestAnimationFrame(step);
+  };
+  drag.glide = requestAnimationFrame(step);
+};
+stripEl.addEventListener('pointerup', endDrag);
+stripEl.addEventListener('pointercancel', endDrag);
 
-// Seek at most every 120 ms while sliding; always land on the final spot.
+// Seek at most every 70 ms while dragging; always land on the final spot.
 function scrubTo(d) {
   scrub.pending = d;
-  const wait = 120 - (Date.now() - scrub.lastSeek);
+  const wait = 70 - (Date.now() - scrub.lastSeek); // ~14 updates a second while dragging
   if (wait <= 0) flushScrub();
   else if (!scrub.timer) scrub.timer = setTimeout(flushScrub, wait);
 }
@@ -338,13 +342,13 @@ function flushScrub() {
   state.source.seek(d);
 }
 
-function setSeekLabel(d, len) {
+function setRideLabel(d, len) {
   const pct = len > 0 ? (d / len) * 100 : 0;
   // One decimal, so it visibly moves (on a 28 km route, 1% is 280 m)
   const part = state.ridePart; // riding a segment: also say how far along the whole route that is
-  $('simPos').textContent = `${pct >= 99.95 ? '100' : pct.toFixed(1)}% · ${fmtDist(d)}` +
+  $('ridePct').textContent = `${pct >= 99.95 ? '100' : pct.toFixed(1)}% · ${fmtDist(d)} of ${fmtDist(len)}` +
     (part ? ` (${Math.round(((part.d0 + d) / part.total) * 100)}% of route)` : '');
-  $('simSeek').style.setProperty('--p', `${len > 0 ? (d / len) * 100 : 0}%`);
+  $('rideProgFill').style.width = `${Math.min(100, pct)}%`;
 }
 
 /** Going backwards: drop the trail you "haven't ridden yet" from history and the map. */
@@ -358,15 +362,13 @@ function trimHistory(d) {
 function renderSimBar() {
   const src = state.source;
   const on = state.sim && src instanceof ReplaySource;
-  $('simBar').classList.toggle('hidden', !on);
+  $('rideBar').classList.toggle('hidden', !on);
+  $('strip').classList.toggle('scrollable', on);
+  $('stripTitle').textContent = on ? 'Trail ahead · drag to move' : 'Trail ahead';
   if (!on) return;
   $('simPause').textContent = src.paused ? '▶' : '⏸';
   $('simPause').title = src.paused ? 'Resume the test ride' : 'Pause the test ride';
-  if (!scrub.active) { // don't fight the finger
-    $('simSeek').value = Math.round((src.along / src.length) * SEEK_MAX);
-    setSeekLabel(src.along, src.length);
-  }
-  $('simLen').textContent = fmtDist(src.length);
+  if (!scrub.active) setRideLabel(src.along, src.length); // don't fight the finger
 }
 $('simPause').onclick = () => {
   const src = state.source;
@@ -718,10 +720,10 @@ function startReplay(points, label, { route = null, part = null } = {}) {
   state.source = new ReplaySource(points, onFix, {
     speedup: +$('speedup').value,
     pace: state.mode === 'bike' ? 5 : 1.3,
-    onEnd: () => { toast(`End of the ${part ? 'segment' : 'route'}. Slide back to look again, or ✕ to finish`); renderSimBar(); },
+    onEnd: () => { toast(`End of the ${part ? 'segment' : 'route'}. Drag the Trail ahead graph to look again, or ✕ to finish`); renderSimBar(); },
   });
   state.source.start();
-  setTimeout(() => toast('Tip: slide the bar under the map to jump anywhere along the route'), 2500);
+  setTimeout(() => toast('Tip: drag the Trail ahead graph to move along the ride'), 2500);
   $('btnStopSim').disabled = false;
   toast(`${label} started${state.vibe.enabled ? '' : '. Turn on Vibration to see it sharpen the estimate'}`);
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
@@ -853,9 +855,9 @@ let toastTimer;
 function toast(msg) {
   const t = $('toast');
   t.textContent = msg; t.classList.remove('hidden');
-  // During a test ride, sit just above the slider bar instead of on top of it.
-  const bar = $('simBar');
-  t.style.bottom = bar.classList.contains('hidden') ? '' : `${Math.round(innerHeight - bar.getBoundingClientRect().top + 10)}px`;
+  // Sit just above the Trail ahead graph so it never covers the ride controls or the graph you're dragging.
+  const sw = $('stripWrap').getBoundingClientRect();
+  t.style.bottom = sw.height && innerWidth < 900 ? `${Math.round(innerHeight - sw.top + 10)}px` : '';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
 }

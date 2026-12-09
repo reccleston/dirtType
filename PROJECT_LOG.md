@@ -123,6 +123,17 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Scroll the ride by dragging the Trail ahead graph; slider bar removed (2026-12-09)
+
+- **Decision (user):** dragging the terrain graph is more intuitive than a separate slider, and the slider bar didn't always show where it should.
+- **Now:**
+  - During a test ride, a horizontal drag on `#strip` moves the rider like scrolling (drag left = forward), at the graph's own scale: about 2.3 km per strip width (300 m behind + 2 km ahead). The ride pauses on touch.
+  - A flick glides on, decaying by 0.992 per ms, with speed capped at 20 m/ms (about 2.5 km of glide at most).
+  - Seeks are throttled to 70 ms while dragging.
+  - Above the graph: ⏸/▶, a progress bar, the percent complete ("30.8% · 8.6 km of 28 km", plus "% of route" for a segment) and ✕. The header reads "Trail ahead · drag to move".
+  - The `#simBar` slider, its CSS and its touch code are gone. Toasts now sit above the graph on phones.
+- **Tested at phone size (synthetic touch):** dragging 80% of the width → +1.84 km; dragging back 40% → −0.92 km; a flick of 150 px glides to about 3.6 km; the ride pauses while dragging.
+
 ## Mail.ru Overpass mirror removed (2026-12-09)
 
 - **Decision (user):** for privacy, coordinates go only to overpass.private.coffee and overpass-api.de. When both are busy, trail data may load a little slower. A saved preference for the old third mirror falls back to the first one.
