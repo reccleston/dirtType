@@ -19,6 +19,7 @@ const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
+const APP_VERSION = 'v9 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -232,7 +233,7 @@ function updateHere() {
 
 // ---------- Scrubbing a test ride ----------
 // A 0–100% slider in the test-ride bar. Touching it pauses the ride and jumps the rider to that point.
-const scrub = { active: false, lastSeek: 0, pending: null, timer: null };
+const scrub = { active: false, lastSeek: 0, pending: null, timer: null, pointer: null };
 const SEEK_MAX = 1000; // slider resolution: 0.1% of the route
 
 function makeYouMarker(fix) {
@@ -253,7 +254,39 @@ function endScrub() {
   flushScrub();
   renderSimBar();
 }
-$('simSeek').addEventListener('pointerdown', beginScrub);
+// Touch and mouse: the whole bar area (track + labels) is the target, and we place the thumb ourselves.
+// iPhone Safari ignores taps on a styled range track and only moves it if you hit the small thumb exactly.
+const seekBox = document.querySelector('#simBar .seek');
+const THUMB = 22; // px; the thumb's center travels from THUMB/2 to width − THUMB/2
+function fracAt(clientX) {
+  const r = $('simSeek').getBoundingClientRect();
+  return Math.max(0, Math.min(1, (clientX - r.left - THUMB / 2) / Math.max(1, r.width - THUMB)));
+}
+function seekToFrac(f) {
+  const src = state.source;
+  if (!(src instanceof ReplaySource)) return;
+  $('simSeek').value = Math.round(f * SEEK_MAX);
+  const d = f * src.length;
+  setSeekLabel(d, src.length);
+  scrubTo(d);
+}
+seekBox.addEventListener('pointerdown', (e) => {
+  if (!(state.source instanceof ReplaySource) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault();
+  try { seekBox.setPointerCapture(e.pointerId); } catch {} // keep getting moves if the finger leaves the bar
+  beginScrub();
+  scrub.pointer = e.pointerId;
+  seekToFrac(fracAt(e.clientX));
+});
+seekBox.addEventListener('pointermove', (e) => {
+  if (!scrub.active || scrub.pointer !== e.pointerId) return;
+  e.preventDefault();
+  seekToFrac(fracAt(e.clientX));
+});
+const endPointer = (e) => { if (scrub.pointer === e.pointerId) { scrub.pointer = null; endScrub(); } };
+seekBox.addEventListener('pointerup', endPointer);
+seekBox.addEventListener('pointercancel', endPointer);
+// Keyboard (arrow keys on the focused slider) still uses the native input.
 $('simSeek').addEventListener('keydown', beginScrub);
 $('simSeek').addEventListener('input', () => {
   const src = state.source;
@@ -264,7 +297,6 @@ $('simSeek').addEventListener('input', () => {
   scrubTo(d);
 });
 $('simSeek').addEventListener('change', endScrub);
-$('simSeek').addEventListener('pointerup', endScrub);
 $('simSeek').addEventListener('keyup', endScrub);
 
 // Seek at most every 120 ms while sliding; always land on the final spot.
@@ -283,8 +315,9 @@ function flushScrub() {
 }
 
 function setSeekLabel(d, len) {
-  const pct = len > 0 ? Math.round((d / len) * 100) : 0;
-  $('simPos').textContent = `${pct}% · ${fmtDist(d)}`;
+  const pct = len > 0 ? (d / len) * 100 : 0;
+  // One decimal, so it visibly moves (on a 28 km route, 1% is 280 m)
+  $('simPos').textContent = `${pct >= 99.95 ? '100' : pct.toFixed(1)}% · ${fmtDist(d)}`;
   $('simSeek').style.setProperty('--p', `${len > 0 ? (d / len) * 100 : 0}%`);
 }
 
@@ -611,6 +644,7 @@ $('btnClearReports').onclick = () => {
 
 // ---------- Test tools ----------
 $('btnTools').onclick = () => $('tools').classList.toggle('hidden');
+$('appVersion').textContent = `dirtType ${APP_VERSION}`;
 
 async function startAutoRide(p, label = 'that spot') {
   mapMsg('Finding a trail near ' + label + '…');

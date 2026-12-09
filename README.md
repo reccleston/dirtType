@@ -50,7 +50,7 @@ Roads ice when the **surface** is at or below 0 °C and there is water on it. Th
 The test tools are in the right-hand panel (⚙︎ on the phone):
 
 - **Demo route: calmer than!** replays the project's test route (`samples/calmer-than.gpx`): a 28 km loop around the Middlesex Fells and Mystic Lakes, MA, mixing streets, greenways, lakeside paths and dirt fire roads. **Ride from a map tap** follows the trail nearest to wherever you tap. **Load GPX route** rides any GPX file.
-- During a test ride a bar under the map shows ⏸/▶, a **0–100% route slider**, and ✕ to end the ride. Slide it at any time, even mid-ride: the ride pauses and the rider jumps to that point. The label shows the percent and distance (e.g. "42% · 11.7 km"). The strip, "now" card and look-ahead update as you slide, and going back erases the trail you hadn't ridden yet. Tap ▶ to carry on riding from there. The ride also pauses at the end of the route.
+- During a test ride a bar under the map shows ⏸/▶, a **0–100% route slider**, and ✕ to end the ride. Touch or drag anywhere on the bar at any time, even mid-ride: the ride pauses and the rider jumps to that point. The label shows the percent and distance (e.g. "42% · 11.7 km"). The strip, "now" card and look-ahead update as you slide, and going back erases the trail you hadn't ridden yet. Tap ▶ to carry on riding from there. The ride also pauses at the end of the route.
 - Popups show the OpenStreetMap tags behind each guess (`OSM: highway=… · surface=…`), so you can see why a stretch was called Road or dirt. A wrong surface usually means a wrong or missing OSM tag, which you can fix on openstreetmap.org.
 - **Load GPX route** follows a planned route and looks ahead along it. **Replay route** rides it.
 - **Simulated vibration** includes a slider for "real ground vs prediction" and a hidden mud patch, so you can watch vibration correct the map.
@@ -58,6 +58,7 @@ The test tools are in the right-hand panel (⚙︎ on the phone):
 - **Color all trails in view** colors every trail on screen.
 - Tap any trail to see its condition and the reasons.
 - Add `?demo` to the URL to start the demo route straight away.
+- The bottom of the tools panel shows the app version (e.g. "dirtType v9 · 2026-12-09"), so you can check that your phone has the latest.
 
 ## Files
 
