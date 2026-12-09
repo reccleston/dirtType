@@ -14,7 +14,7 @@ import { fmtDist, cumulative, slice, nearestOnPolyline } from './geo.js';
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
 
-export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow, onRoute }) {
+export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow, onRoute, onRide }) {
   const st = { gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
   const layer = L.layerGroup().addTo(map);
   let hoverMarker = null;
@@ -405,6 +405,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const full = st.full?.route;
     $('rpSegAll').classList.toggle('hidden', !st.seg);
     $('rpSegPick').textContent = st.segPicking ? 'Cancel' : st.seg ? '📍 Pick another segment' : '📍 Pick a segment';
+    $('rpRide').textContent = st.seg ? `▶ Ride from ${fmtDist(st.seg.d0)}` : '▶ Ride this route';
     $('rpSegInfo').textContent = st.segPicking
       ? (st.segPicking.length ? 'Now tap where the segment ends.' : 'Tap the route where the segment starts.')
       : st.seg ? `Segment ${fmtDist(st.seg.d0)} → ${fmtDist(st.seg.d1)} of ${fmtDist(full?.length ?? 0)}. Drag the pins along the route to adjust.`
@@ -419,6 +420,9 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (window.innerWidth < 900) $('routePanel').classList.add('peek');
     segUi();
   };
+  // Ride the uploaded route as a test ride (from the segment's start, if one is picked). The panel closes; the Route button reopens it.
+  $('rpRide').onclick = () => { close(); onRide?.(st.seg ? st.seg.d0 : 0); };
+
   $('rpSegAll').onclick = () => {
     st.seg = null; removePins();
     st.res = st.full;
@@ -509,7 +513,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     return { ...F, route, chunks };
   }
 
-  return { open, close, setPoint, showRoute, handleMapClick, isOpen: () => !$('routePanel').classList.contains('hidden') };
+  return { open, close, setPoint, showRoute, handleMapClick, hasGpx: () => !!st.gpx, isOpen: () => !$('routePanel').classList.contains('hidden') };
 }
 
 const severity = (i) => (i === ROAD_INDEX ? 0 : i);

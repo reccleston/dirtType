@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v12 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v13 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -896,16 +896,29 @@ const routeUI = initRoutePanel({
   popupHtml,
   // The analyzed route (A→B or GPX) is also the one live GPS looks ahead along
   onRoute: (route, gpxName) => {
+    setTimeout(abLabel, 0);
     if (!route) { if (state.route) clearRoute(); return; }
     if (gpxName && state.route?.points === route.points) return;
     setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true });
   },
+  onRide: (fromD) => {
+    if (!state.route) return;
+    $('btnReplayRoute').click();
+    if (fromD > 0) state.source?.seek(fromD);
+  },
   onShow: (open) => {
+    abLabel();
     $('btnAB').classList.toggle('on', open);
     if (open && window.innerWidth < 900) $('tools').classList.add('hidden');
   },
 });
 $('btnAB').onclick = () => (routeUI.isOpen() ? routeUI.close() : routeUI.open());
+/** With a GPX loaded, the A→B button opens and closes that route's terrain instead (Clear in the panel goes back to A→B) */
+function abLabel() {
+  const gpx = routeUI.hasGpx();
+  $('btnAB').textContent = gpx ? 'Route' : 'A→B';
+  $('btnAB').title = gpx ? 'Show or hide the terrain along your route' : 'Compare terrain between two points';
+}
 
 // For debugging in the console
 window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console

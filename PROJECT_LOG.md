@@ -123,6 +123,14 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Route terrain: reopen anytime, ride the uploaded route (2026-12-09)
+
+- **User asked for:** the terrain view could only be closed after an upload, with no way back; and a way to ride an uploaded route like the demo.
+- **Now:**
+  - While a GPX is loaded, the map's **A→B** button reads **Route** and toggles the route's terrain view. Clear in the panel removes the route and the button goes back to A→B.
+  - **▶ Ride this route** in the panel closes it and starts a test ride, the same replay as the demo, with the slider. With a segment picked, it reads "▶ Ride from 10.0 km" and starts there.
+- **Tested:** button A→B → Route after upload; close and reopen keep the results; ride from a 10 km segment start → test ride running at 10.07 km; the panel reopens mid-ride.
+
 ## GPX: whole route without A/B, then optional segment (2026-12-09)
 
 - **Bug (phone):** uploading a GPX demanded A and B. With GPS on, opening the panel filled A with "My location", and setting a point cancelled the GPX route.
