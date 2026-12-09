@@ -6,7 +6,6 @@ import { idbGet, idbSet } from './store.js';
 const ENDPOINTS = [
   'https://overpass.private.coffee/api/interpreter',
   'https://overpass-api.de/api/interpreter',
-  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 const TILE = 0.04; // degrees (~4 km): few, larger requests are kinder to Overpass's rate limit
 
@@ -94,7 +93,7 @@ function compact(data) {
 }
 
 // Up to 2 Overpass requests at once (each one is itself hedged across mirrors). Overpass servers allow about
-// 2 per client; a 3rd got instant 504s from maps.mail.ru on 2026-12-09.
+// 2 per client; a 3rd got instant 504s from a mirror on 2026-12-09.
 const MAX_PARALLEL = 2;
 
 /** All mirrors failing is often momentary (overload, rate limit): try a few more times before giving up. */
