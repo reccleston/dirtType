@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v14 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v15 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -668,6 +668,20 @@ $('btnExport').onclick = () => {
 $('btnClearReports').onclick = () => {
   if (!confirm('Delete all your saved reports on this device? This cannot be undone.')) return;
   clearReports(); drawReports(); state.lastRefreshT = 0;
+};
+
+// ---------- Privacy: forget everything about places you've looked at ----------
+$('btnForget').onclick = async () => {
+  if (!confirm('Clear the saved map, trail data, weather and last map position from this phone? Your reports and settings stay. This cannot be undone.')) return;
+  try {
+    await new Promise((res) => { const r = indexedDB.deleteDatabase('dirttype'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+    if ('caches' in window) for (const k of await caches.keys()) if (k !== 'dirttype-v' + APP_VERSION.match(/v(\d+)/)[1]) await caches.delete(k);
+    // Keep only your reports and settings; everything else is place data (including leftovers from older versions)
+    const keep = /^dirttype:(reports|mode|profile|layer)$/;
+    for (const k of Object.keys(localStorage)) if (!keep.test(k)) localStorage.removeItem(k);
+    toast('Cleared. Reloading…');
+    setTimeout(() => location.reload(), 800);
+  } catch (e) { toast("Couldn't clear everything: " + e.message); }
 };
 
 // ---------- Test tools ----------

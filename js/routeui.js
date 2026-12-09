@@ -138,8 +138,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         : '');
       $('rpResults').classList.remove('hidden');
       render();
-      const shown = st.res.route.points;
-      map.fitBounds(L.latLngBounds(shown.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+      if (narrow()) $('routePanel').classList.add('peek'); // phone: show the whole route first; tap the title for details
+      fitShown(true);
     } catch (e) {
       if (e.name === 'AbortError') return;
       console.error(e);
@@ -170,6 +170,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const arrive = departT + route.duration * 1000;
     const w = ALL[worstIdx(chunks)];
     const icyTrip = chunks.some((c) => hasHazard(c.trip.summary.hazard));
+    $('rpMini').textContent = `${fmtDist(route.length)} · ` + ALL.map((l, i) => [l, chunks.reduce((s, c) => s + (c.trip.summary.best === i ? c.d1 - c.d0 : 0), 0)])
+      .filter(([, m]) => m > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([l, m]) => `${l.label} ${Math.round((m / route.length) * 100)}%`).join(' · ');
     $('rpSummary').innerHTML =
       `<div><b>${fmtDist(route.length)}</b>${route.ascent != null ? ` · ↑ ${Math.round(route.ascent)} m` : ''} · ~${fmtDur(route.duration)} · ${route.profileLabel}</div>` +
       `<div class="muted">Leave ${fmtTime(departT)} → arrive ~${fmtTime(arrive)} · worst: <b style="color:${w.color}">${w.label}</b>` +
@@ -428,7 +430,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     st.seg = null; removePins();
     st.res = st.full;
     render(); segUi();
-    map.fitBounds(L.latLngBounds(st.full.route.points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+    fitShown();
   };
 
   /** Where along the full route a tapped point is (nearest spot within ~150 m), optionally near a previous spot */
@@ -487,8 +489,27 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     pin('A', pointOnFull(d0)); pin('B', pointOnFull(d1));
     st.res = segmentResult(d0, d1);
     render(); segUi();
-    map.fitBounds(L.latLngBounds(st.res.route.points.map((p) => [p.lat, p.lon])), { padding: [40, 40], maxZoom: 16 });
+    if (narrow()) $('routePanel').classList.add('peek');
+    fitShown(true);
   }
+
+  const narrow = () => window.innerWidth < 900;
+  /** Fit what's shown (route or segment) into the part of the map the panel doesn't cover */
+  function fitShown(afterResize = false) {
+    if (!st.res) return;
+    if (afterResize) { setTimeout(fitShown, 320); return; } // the panel animates its height for .25 s; measure it after
+    const b = L.latLngBounds(st.res.route.points.map((p) => [p.lat, p.lon]));
+    const panel = $('routePanel').getBoundingClientRect(), mapBox = map.getContainer().getBoundingClientRect();
+    const coverB = narrow() ? Math.max(0, mapBox.bottom - panel.top) : 0;
+    const coverR = narrow() ? 0 : Math.max(0, mapBox.right - panel.left);
+    map.fitBounds(b, { paddingTopLeft: [20, 70], paddingBottomRight: [20 + coverR, 34 + coverB], maxZoom: 16 });
+  }
+  // Tap the title to collapse (see the map) or expand (see the details)
+  $('rpTitle').parentElement.onclick = () => {
+    if (!narrow() || st.picking || st.segPicking) return;
+    $('routePanel').classList.toggle('peek');
+    setTimeout(() => { redrawCanvases(); if ($('routePanel').classList.contains('peek')) fitShown(); }, 260);
+  };
 
   /** The full route's results, cut to d0–d1 and measured from the segment's start (you leave at the chosen time from there) */
   function segmentResult(d0, d1) {

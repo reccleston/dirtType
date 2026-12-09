@@ -171,7 +171,13 @@ dialog .cancel { width: 100%; margin-top: 10px; }
   border: 1px solid var(--line); border-radius: 18px 18px 0 0; padding: 10px 14px calc(14px + var(--safe-b));
   box-shadow: 0 -10px 40px rgba(0,0,0,.55); transition: max-height .25s;
 }
-#routePanel.peek { max-height: 56px; overflow: hidden; }
+#routePanel.peek { max-height: 76px; overflow: hidden; }
+.rp-titles { min-width: 0; flex: 1; cursor: pointer; }
+.rp-titles h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-mini { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#routePanel.peek .rp-mini { display: block; }
+.rp-titles h3::after { content: ' ▾'; font-size: 12px; color: var(--muted); }
+#routePanel.peek .rp-titles h3::after { content: ' ▴'; }
 .rp-head { display: flex; justify-content: space-between; align-items: center; }
 .rp-head h3 { margin: 4px 0; font-size: 17px; }
 .rp-head button { padding: 6px 10px; }
@@ -218,6 +224,8 @@ button.wide { width: 100%; margin: 6px 0; padding: 11px; }
     border-width: 0 0 0 1px; padding-top: 12px; box-shadow: -10px 0 30px rgba(0,0,0,.4);
   }
   #routePanel.peek { max-height: none; overflow-y: auto; }
+  .rp-titles h3::after, #routePanel.peek .rp-titles h3::after { content: none; }
+  #routePanel.peek .rp-mini { display: none; }
   #searchBar { right: auto; width: 440px; }
 }
 .hours { margin-top: 6px; }

@@ -106,16 +106,25 @@ export class ReplaySource {
 /** Parse GPX (trk or rte points) into [{lat, lon, ele?, t?}] */
 export function parseGpx(text) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
-  let nodes = [...doc.getElementsByTagName('trkpt')];
-  if (!nodes.length) nodes = [...doc.getElementsByTagName('rtept')];
-  const pts = nodes.map((n) => {
-    const p = { lat: +n.getAttribute('lat'), lon: +n.getAttribute('lon') };
-    const ele = n.getElementsByTagName('ele')[0], time = n.getElementsByTagName('time')[0];
-    if (ele) p.ele = +ele.textContent;
+  // By local name, so prefixed tags (<gpx:trkpt>) and any namespace work. Every track and segment, in file order.
+  const tags = (root, name) => [...root.getElementsByTagNameNS('*', name)];
+  let nodes = tags(doc, 'trkpt');
+  if (!nodes.length) nodes = tags(doc, 'rtept');
+  const pts = [];
+  for (const n of nodes) {
+    const p = { lat: parseFloat(n.getAttribute('lat')), lon: parseFloat(n.getAttribute('lon')) };
+    if (!isFinite(p.lat) || !isFinite(p.lon) || Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180) continue;
+    const ele = tags(n, 'ele')[0], time = tags(n, 'time')[0];
+    if (ele && isFinite(parseFloat(ele.textContent))) p.ele = parseFloat(ele.textContent);
     if (time) p.t = Date.parse(time.textContent);
-    return p;
-  }).filter((p) => isFinite(p.lat) && isFinite(p.lon));
-  const name = doc.getElementsByTagName('name')[0]?.textContent || 'Route';
+    const last = pts[pts.length - 1];
+    if (last && last.lat === p.lat && last.lon === p.lon) continue; // repeated points (paused recordings) add nothing
+    pts.push(p);
+  }
+  if (pts.length && pts.some((p) => p.ele == null)) for (const p of pts) delete p.ele; // partial elevation would skew climbing
+  const named = tags(doc, 'trk')[0] || tags(doc, 'rte')[0] || tags(doc, 'metadata')[0];
+  const nameEl = named && [...named.children].find((c) => c.localName === 'name');
+  const name = (nameEl || tags(doc, 'name')[0])?.textContent.trim() || 'Route';
   return { name, points: pts };
 }
 

@@ -10,6 +10,8 @@ It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and
 
 To update the hosted app, commit and push to `main`. GitHub Pages rebuilds in about a minute, and the phone picks up the change on its next load.
 
+**Privacy in the app:** a GPX you load is read on the phone and never saved or uploaded; it's gone when you close the app. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass mirrors, Open-Meteo, AWS terrain tiles, the OSM tile server and USDA soil data; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them (your reports and settings stay).
+
 Personal GPX routes in `routes/` stay on this Mac (git-ignored). The only published route is the demo, `samples/calmer-than.gpx`, a copy with the author and Strava metadata removed.
 
 ## Run it locally (development)

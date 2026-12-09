@@ -119,6 +119,9 @@
         <button id="btnExport">Export</button>
         <button id="btnClearReports">Delete all</button>
       </div>
+      <h4>Privacy</h4>
+      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
+      <div class="row"><button id="btnForget">Clear saved places from this phone</button></div>
       <h4>Map</h4>
       <div class="row">
         <button id="btnLayer">Switch to topo map</button>
@@ -129,7 +132,7 @@
 
   <aside id="routePanel" class="card hidden">
     <div class="rp-head">
-      <h3 id="rpTitle">A → B terrain</h3>
+      <div class="rp-titles"><h3 id="rpTitle">A → B terrain</h3><div id="rpMini" class="muted rp-mini"></div></div>
       <div><button id="rpClear" title="Clear A and B">Clear</button> <button id="rpClose" title="Close">✕</button></div>
     </div>
     <div id="rpSeg" class="rp-seg hidden">

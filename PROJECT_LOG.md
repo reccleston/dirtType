@@ -123,6 +123,23 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Whole route visible on phones; sturdier GPX reading; clear saved places (2026-12-09)
+
+- **User report:** other GPX files didn't seem to load in full and the whole route couldn't be seen. **Main cause:** on a phone the route panel (64% of the screen) covered most of the map, and the route was fitted to the whole map, much of it hidden. **Fix:**
+  - After analysis on a phone, the panel collapses to its title plus a one-line summary (e.g. "28 km · Road 61% · Tacky 24% · Soft 9%"). Tap the title (▴/▾) to expand or collapse.
+  - The route, or the picked segment, is fitted to the part of the map the panel doesn't cover, measured after the panel's 0.25 s animation.
+- **GPX parser hardened:**
+  - Tags are matched by local name, so prefixed `gpx:trkpt` and other namespaces work.
+  - All tracks and segments are read in order.
+  - Repeated points are dropped, and invalid coordinates skipped.
+  - Elevation is used only if every point has it.
+  - The name comes from the track or route first, then the metadata.
+  - Tested with synthetic variants built from the public sample (prefixed tags, two tracks or three segments, every point tripled): all give 787 points with the right end.
+- **Privacy:**
+  - Loaded GPX files were never stored (memory only); this was confirmed by an audit of every storage write.
+  - New **Settings → Privacy → Clear saved places from this phone** deletes the IndexedDB cache, the map and terrain tile caches, soil, the last map view and older-version leftovers. It keeps reports, travel mode, profile and map layer. The README lists which services receive coordinates.
+  - Tests only used the public sample route. The test browser's saved data was cleared afterwards.
+
 ## Ride only the segment (2026-12-09)
 
 - **Bug (user, phone):** "Ride segment" started at the segment but carried on along the rest of the route.
