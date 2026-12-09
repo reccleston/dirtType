@@ -4,7 +4,15 @@ See the ground you're biking or hiking on right now, and what's coming up on the
 
 It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and soil moisture, and slope. When you turn it on, your phone's vibration sharpens the estimate. Your own reports also correct it. Every prediction lists why.
 
-## Run it
+## Use it
+
+**On your iPhone:** open **https://reccleston.github.io/dirtType/** in Safari, then tap Share → *Add to Home Screen*. It works anywhere you have signal, with no Mac needed. The app shell and map tiles you've seen also work offline.
+
+To update the hosted app, commit and push to `main`. GitHub Pages rebuilds in about a minute, and the phone picks up the change on its next load.
+
+The hosted site doesn't include personal GPX routes (`routes/`, `samples/*.gpx` are git-ignored). There, the first demo button asks you to pick a GPX file and rides it.
+
+## Run it locally (development)
 
 ```bash
 node serve.mjs

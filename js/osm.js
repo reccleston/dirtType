@@ -4,8 +4,8 @@
 import { idbGet, idbSet } from './store.js';
 
 const ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 const TILE = 0.04; // degrees (~4 km): few, larger requests are kinder to Overpass's rate limit
@@ -92,26 +92,57 @@ function overpass(q) {
   return job;
 }
 
-let preferred = 0; // remember whichever mirror worked last
+// Remember whichever mirror answered fastest last time (across visits).
+let preferred = +(localStorage.getItem('dirttype:overpass') || 0) % ENDPOINTS.length;
+
+/** One request to one mirror. Rejects on HTTP errors, non-JSON bodies, or abort. */
+async function tryMirror(idx, q, signal) {
+  const res = await fetch(ENDPOINTS[idx], { method: 'POST', body: new URLSearchParams({ data: q }), signal });
+  if (!res.ok) throw new Error(`Overpass ${res.status}`);
+  const json = await res.json(); // some mirrors send 200 with an HTML error page: this throws
+  if (!Array.isArray(json.elements)) throw new Error('Overpass: bad reply');
+  return json;
+}
+
+/**
+ * Hedged request: ask the preferred mirror; if it hasn't answered in a few seconds (or fails),
+ * also ask the next one, and so on. First good answer wins and the rest are cancelled.
+ */
+const HEDGE_MS = 4000;
 async function overpassNow(q) {
-  let lastErr;
-  for (let attempt = 0; attempt < ENDPOINTS.length * 2; attempt++) {
-    const idx = (preferred + attempt) % ENDPOINTS.length;
-    const t0 = performance.now();
-    try {
-      const res = await fetch(ENDPOINTS[idx], {
-        method: 'POST', body: new URLSearchParams({ data: q }), signal: AbortSignal.timeout(30000),
-      });
-      if (!res.ok) throw new Error(`Overpass ${res.status}`);
-      const json = await res.json();
-      if (performance.now() - t0 < 6000) preferred = idx; // only stick with mirrors that are quick
-      return json;
-    } catch (err) {
-      lastErr = err;
-      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
-    }
+  const order = ENDPOINTS.map((_, i) => (preferred + i) % ENDPOINTS.length);
+  const ctl = new AbortController();
+  const timeout = setTimeout(() => ctl.abort(), 45000);
+  const errors = [];
+  try {
+    return await new Promise((resolve, reject) => {
+      let started = 0, failed = 0, done = false, hedge = null;
+      const launch = () => {
+        if (done || started >= order.length) return;
+        const idx = order[started++];
+        clearTimeout(hedge);
+        hedge = setTimeout(launch, HEDGE_MS);
+        tryMirror(idx, q, ctl.signal).then(
+          (json) => {
+            if (done) return;
+            done = true; clearTimeout(hedge);
+            if (idx !== preferred) { preferred = idx; try { localStorage.setItem('dirttype:overpass', idx); } catch {} }
+            resolve(json);
+          },
+          (err) => {
+            errors.push(err);
+            if (done) return;
+            if (++failed >= order.length) { done = true; clearTimeout(hedge); reject(errors[0]); }
+            else launch(); // failed fast: try the next mirror right away
+          },
+        );
+      };
+      launch();
+    });
+  } finally {
+    clearTimeout(timeout);
+    ctl.abort(); // cancel the slower mirrors
   }
-  throw lastErr;
 }
 
 function ingest(data) {
