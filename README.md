@@ -10,7 +10,7 @@ It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and
 
 To update the hosted app, commit and push to `main`. GitHub Pages rebuilds in about a minute, and the phone picks up the change on its next load.
 
-The hosted site doesn't include personal GPX routes (`routes/`, `samples/*.gpx` are git-ignored). There, the first demo button asks you to pick a GPX file and rides it.
+Personal GPX routes in `routes/` stay on this Mac (git-ignored). The only published route is the demo, `samples/calmer-than.gpx`, a copy with the author and Strava metadata removed.
 
 ## Run it locally (development)
 
@@ -49,7 +49,7 @@ Roads ice when the **surface** is at or below 0 °C and there is water on it. Th
 
 The test tools are in the right-hand panel (⚙︎ on the phone):
 
-- **Demo route: chill as!** replays the project's test route (`samples/chill-as.gpx`): a 26 km loop mixing streets, greenways, a lakeside path and dirt fire roads. **Demo trail: Duthie Hill, WA** follows real singletrack automatically. **Ride from a map tap** starts anywhere you tap.
+- **Demo route: calmer than!** replays the project's test route (`samples/calmer-than.gpx`): a 28 km loop around the Middlesex Fells and Mystic Lakes, MA, mixing streets, greenways, lakeside paths and dirt fire roads. **Ride from a map tap** follows the trail nearest to wherever you tap. **Load GPX route** rides any GPX file.
 - During a test ride a bar on the map shows ⏸/▶, your distance, and ✕ to end it. **Drag the orange rider** back and forth along the route to scrub: the strip, "now" card and look-ahead update as you drag, and going back erases the trail you hadn't ridden yet. The ride pauses at the end, so you can keep scrubbing.
 - Popups show the OpenStreetMap tags behind each guess (`OSM: highway=… · surface=…`), so you can see why a stretch was called Road or dirt. A wrong surface usually means a wrong or missing OSM tag, which you can fix on openstreetmap.org.
 - **Load GPX route** follows a planned route and looks ahead along it. **Replay route** rides it.
@@ -57,7 +57,7 @@ The test tools are in the right-hand panel (⚙︎ on the phone):
 - **As of** shows conditions at a past date (up to about 85 days back).
 - **Color all trails in view** colors every trail on screen.
 - Tap any trail to see its condition and the reasons.
-- Add `?demo` to the URL to start the chill-as test route straight away, or `?demo=duthie` for the Duthie Hill trail demo.
+- Add `?demo` to the URL to start the demo route straight away.
 
 ## Files
 

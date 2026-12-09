@@ -4,3 +4,5 @@
 # Personal routes stay on this Mac (not published)
 routes/
 samples/*.gpx
+# The demo route is published on purpose (metadata stripped)
+!samples/calmer-than.gpx

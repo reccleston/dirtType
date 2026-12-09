@@ -17,8 +17,7 @@ import { haversine, fmtDist, nearestOnPolyline } from './geo.js';
 const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
-const DEMO = { lat: 47.5778, lon: -121.9735, name: 'Duthie Hill, WA' };
-const DEMO_ROUTE = 'samples/chill-as.gpx';
+const DEMO_ROUTE = 'samples/calmer-than.gpx';
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -627,19 +626,9 @@ function startReplay(points, label) {
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
 }
 
-$('btnDemo').onclick = () => {
-  // On the hosted site the test route isn't published, so pick a GPX instead (must happen inside the tap).
-  if (demoAvailable === false) { playPickedGpx = true; $('gpxFile').click(); return; }
-  loadDemoRoute();
-};
-let demoAvailable = null, playPickedGpx = false;
-const demoCheck = fetch(DEMO_ROUTE, { method: 'HEAD', cache: 'no-store' })
-  .then((r) => { demoAvailable = r.ok; })
-  .catch(() => { demoAvailable = false; })
-  .then(() => { if (!demoAvailable) $('btnDemo').textContent = 'Demo: ride a GPX file…'; });
-$('btnDemo2').onclick = () => startAutoRide(DEMO, DEMO.name);
+$('btnDemo').onclick = () => loadDemoRoute();
 
-/** The project's test route: a 26 km loop (streets, paths, fire roads). */
+/** The project's test route: a 28 km loop around the Middlesex Fells and Mystic Lakes (streets, greenways, paths, fire roads). */
 async function loadDemoRoute(play = true) {
   try {
     const { name, points } = parseGpx(await (await fetch(DEMO_ROUTE)).text());
@@ -675,7 +664,6 @@ $('gpxFile').onchange = async (e) => {
   if (points.length < 2) { toast('No track points in that file'); return; }
   setRoute(name, points);
   e.target.value = '';
-  if (playPickedGpx) { playPickedGpx = false; $('btnReplayRoute').click(); }
 };
 function setRoute(name, points) {
   state.route = new RouteFollower(points);
@@ -777,9 +765,7 @@ map.on('moveend', () => {
   localStorage.setItem('dirttype:lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: map.getZoom() }));
 });
 
-const demoParam = new URLSearchParams(location.search).get('demo');
-if (demoParam === 'duthie') startAutoRide(DEMO, DEMO.name);
-else if (demoParam != null) demoCheck.then(() => (demoAvailable ? loadDemoRoute() : startAutoRide(DEMO, DEMO.name)));
+if (new URLSearchParams(location.search).has('demo')) loadDemoRoute();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});

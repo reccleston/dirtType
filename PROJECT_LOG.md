@@ -117,6 +117,11 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - **Hosting (2026-12-09): GitHub Pages**, at https://reccleston.github.io/dirtType/ from the public repo reccleston/dirtType, branch `main`, root folder. A public repo is needed on the free plan. Personal GPX files stay off it (`.gitignore`: `routes/`, `samples/*.gpx`, `.cert/`, `.claude/`). The demo button checks for the sample with a HEAD request and falls back to "ride a GPX file…". The GPX file input has no `accept` filter, because iOS greys out .gpx files otherwise. SW cache is now v5.
 - **Overpass is the real bottleneck.** On 2026-12-09 overpass-api.de answered 502 "at capacity". A tiny test query took private.coffee 0.4 s and mail.ru 7.5 s; for full tiles, mail.ru won. The old sequential retries could hang ~30 s per mirror. Now the request is **hedged**: ask the preferred mirror, and if it hasn't answered in 4 s or fails, also ask the next one. The first valid JSON wins and the others are aborted. The winning mirror is remembered in localStorage (`dirttype:overpass`). The Duthie demo went from stuck (>70 s) to 13 s with a cold cache.
 
+## Demo route change (2026-12-09)
+
+- The demo is now **"calmer than!"** (`samples/calmer-than.gpx`): 787 points with elevation and no times, a 27.8 km loop through the Middlesex Fells, MA. It is **published on purpose**, as a sanitized copy with only the name and track points; the author name and Strava link were stripped. The original stays in `routes/` (git-ignored).
+- chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
+
 ## Test results (2026-12-07, desktop browser, Duthie Hill demo)
 
 - Without vibration: prior only. The "why" list showed surface, soil (Alderwood gravelly sandy loam), rain and soil moisture.
