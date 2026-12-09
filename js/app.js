@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v11 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v12 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -747,6 +747,7 @@ $('gpxFile').onchange = async (e) => {
   const { name, points } = parseGpx(await file.text());
   if (points.length < 2) { toast('No track points in that file'); return; }
   setRoute(name, points);
+  if (window.innerWidth < 900) $('tools').classList.add('hidden');
   routeUI.showRoute(name, points); // the whole route, start to finish
   e.target.value = '';
 };

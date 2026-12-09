@@ -185,6 +185,10 @@ dialog .cancel { width: 100%; margin-top: 10px; }
 .ab-pin { width: 28px; height: 28px; border-radius: 14px 14px 14px 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.5); display: grid; place-items: center; }
 .ab-pin span { transform: rotate(45deg); color: #fff; font-weight: 800; font-size: 13px; }
 button.wide { width: 100%; margin: 6px 0; padding: 11px; }
+.rp-seg { margin: 6px 0 2px; }
+.rp-seg-btns { display: flex; gap: 6px; margin-top: 6px; }
+.rp-seg-btns button { flex: 1; padding: 9px; }
+#routePanel.gpx .ab, #routePanel.gpx #rpGo { display: none; }
 .rp-summary { margin: 8px 0 6px; font-size: 15px; }
 .muted { color: var(--muted); font-size: 13px; }
 .bd-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 6px 0 4px; }

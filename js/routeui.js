@@ -9,13 +9,13 @@ import { drawStrip, stripDistanceAt } from './strip.js';
 import { drawHeatmap, heatmapHit, cellColor } from './heatmap.js';
 import { ALL, ROAD_INDEX, ICE, hasHazard } from './model.js';
 import { ICE_KINDS, riskWindows, fmtWindow, fmtHour } from './roadwx.js';
-import { fmtDist } from './geo.js';
+import { fmtDist, cumulative, slice, nearestOnPolyline } from './geo.js';
 
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
 
 export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow, onRoute }) {
-  const st = { gpx: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
+  const st = { gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
   const layer = L.layerGroup().addTo(map);
   let hoverMarker = null;
 
@@ -33,7 +33,6 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   }
 
   function setPoint(which, place, { silent = false } = {}) {
-    if (st.gpx) { st.gpx = null; $('rpTitle').textContent = 'A → B terrain'; $(which === 'A' ? 'inB' : 'inA').value = ''; } // picking A or B leaves the GPX route
     st[which] = place;
     $(which === 'A' ? 'inA' : 'inB').value = place.name;
     if (st.markers[which]) st.markers[which].setLatLng([place.lat, place.lon]);
@@ -73,6 +72,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   };
 
   function handleMapClick(p) {
+    if (st.segPicking) { segTap(p); return true; }
     if (!st.picking) return false;
     const w = st.picking;
     st.picking = null;
@@ -130,6 +130,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       });
       st.res = { route, chunks, start, depart, profile };
       onRoute?.(route, st.gpx?.name);
+      if (st.gpx) { st.full = st.res; if (st.seg) st.res = segmentResult(st.seg.d0, st.seg.d1); }
       st.departRow = Math.round((depart - start) / 3600e3);
       const noWx = chunks.filter((c) => !c.wxSeries).reduce((s, c) => s + (c.d1 - c.d0), 0);
       status(noWx > 0
@@ -137,7 +138,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         : '');
       $('rpResults').classList.remove('hidden');
       render();
-      map.fitBounds(L.latLngBounds(route.points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+      const shown = st.res.route.points;
+      map.fitBounds(L.latLngBounds(shown.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
     } catch (e) {
       if (e.name === 'AbortError') return;
       console.error(e);
@@ -242,6 +244,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   function drawRouteOnMap() {
     layer.clearLayers();
+    if (st.seg && st.full) L.polyline(st.full.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 4, opacity: 0.35, dashArray: '6 6' }).addTo(layer);
     for (const c of st.res.chunks) {
       const ll = c.points.map((p) => [p.lat, p.lon]);
       L.polyline(ll, { color: '#000', weight: 9, opacity: 0.35 }).addTo(layer);
@@ -345,7 +348,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function open() {
     $('routePanel').classList.remove('hidden');
     onShow?.(true);
-    if (!st.A) {
+    if (!st.A && !st.gpx) {
       const me = getMyPosition();
       if (me) setPoint('A', { lat: me.lat, lon: me.lon, name: 'My location' }, { silent: true });
     }
@@ -363,20 +366,147 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     layer.clearLayers();
     for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
     $('inA').value = ''; $('inB').value = '';
-    st.res = null; st.gpx = null; $('rpTitle').textContent = 'A → B terrain';
+    st.res = null;
+    leaveGpx();
     $('rpResults').classList.add('hidden');
     onRoute?.(null);
     showHover(null);
   };
 
-  /** Analyze a whole uploaded route (GPX) instead of an A→B route */
-  function showRoute(name, points) {
+  // ---- Uploaded route (GPX): the whole route at once, then optionally a segment of it ----
+  function removePins() {
     for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
-    st.gpx = { name, points };
-    $('rpTitle').textContent = 'Route terrain';
-    $('inA').value = `Start of ${name}`; $('inB').value = `End of ${name}`;
+  }
+  function leaveGpx() {
+    st.gpx = null; st.full = null; st.seg = null; st.segPicking = null;
+    $('routePanel').classList.remove('gpx');
+    $('rpSeg').classList.add('hidden');
+    $('rpTitle').textContent = 'A → B terrain';
+  }
+
+  /** Analyze a whole uploaded route (GPX): no A or B to set */
+  function showRoute(name, points) {
+    removePins();
+    $('inA').value = ''; $('inB').value = '';
+    st.gpx = { name, points }; st.full = null; st.seg = null; st.segPicking = null;
+    $('routePanel').classList.add('gpx');
+    $('rpSeg').classList.remove('hidden');
+    $('rpTitle').textContent = name;
+    segUi();
     open();
     analyze();
+  }
+
+  // Travel mode and departure time re-run the analysis by themselves for a GPX (there's no Analyze button)
+  $('rpProfile').addEventListener('change', () => { if (st.gpx) analyze(); });
+  $('rpDepart').addEventListener('change', () => { if (st.gpx) analyze(); });
+
+  function segUi() {
+    const full = st.full?.route;
+    $('rpSegAll').classList.toggle('hidden', !st.seg);
+    $('rpSegPick').textContent = st.segPicking ? 'Cancel' : st.seg ? '📍 Pick another segment' : '📍 Pick a segment';
+    $('rpSegInfo').textContent = st.segPicking
+      ? (st.segPicking.length ? 'Now tap where the segment ends.' : 'Tap the route where the segment starts.')
+      : st.seg ? `Segment ${fmtDist(st.seg.d0)} → ${fmtDist(st.seg.d1)} of ${fmtDist(full?.length ?? 0)}. Drag the pins along the route to adjust.`
+      : 'Showing the whole route. Pick two points on it to look at just that part.';
+  }
+
+  $('rpSegPick').onclick = () => {
+    if (!st.full) { toast('Wait for the route to finish loading'); return; }
+    if (st.segPicking) { st.segPicking = null; mapMsg(null); $('routePanel').classList.remove('peek'); segUi(); return; }
+    st.segPicking = [];
+    mapMsg('Tap the route where the segment starts');
+    if (window.innerWidth < 900) $('routePanel').classList.add('peek');
+    segUi();
+  };
+  $('rpSegAll').onclick = () => {
+    st.seg = null; removePins();
+    st.res = st.full;
+    render(); segUi();
+    map.fitBounds(L.latLngBounds(st.full.route.points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+  };
+
+  /** Where along the full route a tapped point is (nearest spot within ~150 m), optionally near a previous spot */
+  function alongRoute(p, near = null) {
+    const r = st.full.route;
+    let from = 0, to = r.points.length - 1;
+    if (near != null) { // dragging: stay on the same pass of a loop or out-and-back
+      from = Math.max(0, r.cum.findIndex((c) => c >= near - 2000) - 1);
+      const j = r.cum.findIndex((c) => c > near + 2000);
+      to = j < 0 ? r.points.length - 1 : j;
+    }
+    const n = nearestOnPolyline(r.points, r.cum, p, from, to);
+    return n && n.dist < 150 ? n : null;
+  }
+
+  function segTap(p) {
+    const n = alongRoute(p);
+    if (!n) { toast('Tap closer to the route'); return; }
+    st.segPicking.push(n.along);
+    pin(st.segPicking.length === 1 ? 'A' : 'B', n.point);
+    if (st.segPicking.length === 1) { mapMsg('Now tap where the segment ends'); segUi(); return; }
+    let [d0, d1] = st.segPicking;
+    st.segPicking = null; mapMsg(null);
+    $('routePanel').classList.remove('peek');
+    if (Math.abs(d1 - d0) < 50) { toast('Pick two points at least 50 m apart'); removePins(); segUi(); return; }
+    if (d1 < d0) { [d0, d1] = [d1, d0]; swapPins(); }
+    setSegment(d0, d1);
+  }
+
+  function pin(which, p) {
+    if (st.markers[which]) { st.markers[which].setLatLng([p.lat, p.lon]); return; }
+    const m = L.marker([p.lat, p.lon], { icon: pinIcon(which), draggable: true, zIndexOffset: 900 }).addTo(map);
+    m.on('dragend', () => {
+      if (!st.seg) return;
+      const prev = which === 'A' ? st.seg.d0 : st.seg.d1;
+      const ll = m.getLatLng();
+      const n = alongRoute({ lat: ll.lat, lon: ll.lng }, prev);
+      if (!n) { toast('Drop the pin on the route'); pin(which, st.markers[which] && pointOnFull(prev)); return; }
+      let d0 = which === 'A' ? n.along : st.seg.d0, d1 = which === 'B' ? n.along : st.seg.d1;
+      if (Math.abs(d1 - d0) < 50) { toast('Keep the pins at least 50 m apart'); pin(which, pointOnFull(prev)); return; }
+      if (d1 < d0) { [d0, d1] = [d1, d0]; swapPins(); }
+      setSegment(d0, d1);
+    });
+    st.markers[which] = m;
+  }
+  const pointOnFull = (d) => { const r = st.full.route; return slice(r.points, r.cum, d, d)[0]; };
+  function swapPins() {
+    const a = st.markers.A, b = st.markers.B;
+    if (!a || !b) return;
+    const la = a.getLatLng(), lb = b.getLatLng();
+    a.setLatLng(lb); b.setLatLng(la);
+  }
+
+  function setSegment(d0, d1) {
+    st.seg = { d0, d1 };
+    pin('A', pointOnFull(d0)); pin('B', pointOnFull(d1));
+    st.res = segmentResult(d0, d1);
+    render(); segUi();
+    map.fitBounds(L.latLngBounds(st.res.route.points.map((p) => [p.lat, p.lon])), { padding: [40, 40], maxZoom: 16 });
+  }
+
+  /** The full route's results, cut to d0–d1 and measured from the segment's start (you leave at the chosen time from there) */
+  function segmentResult(d0, d1) {
+    const F = st.full, R = F.route;
+    const etaA = R.etaAt ? R.etaAt(d0) : 0;
+    const chunks = [];
+    for (const c of F.chunks) {
+      if (c.d1 <= d0 || c.d0 >= d1) continue;
+      const a = Math.max(c.d0, d0), b = Math.min(c.d1, d1);
+      if (b - a < 1) continue;
+      chunks.push({ ...c, trip: null, d0: a - d0, d1: b - d0, eta: Math.max(0, (c.eta ?? 0) - etaA),
+        points: a === c.d0 && b === c.d1 ? c.points : slice(R.points, R.cum, a, b) });
+    }
+    const points = slice(R.points, R.cum, d0, d1);
+    const inner = R.points.filter((p, i) => R.cum[i] >= d0 && R.cum[i] <= d1); // the GPX's own points keep their elevation
+    let ascent = null;
+    if (inner.length > 1 && inner.every((p) => p.ele != null)) { ascent = 0; for (let i = 1; i < inner.length; i++) ascent += Math.max(0, inner[i].ele - inner[i - 1].ele); }
+    const route = {
+      points, cum: cumulative(points), length: d1 - d0, ascent,
+      duration: R.etaAt ? R.etaAt(d1) - etaA : (d1 - d0) / 1.3,
+      profileLabel: `${fmtDist(d0)}–${fmtDist(d1)} of ${R.profileLabel}`,
+    };
+    return { ...F, route, chunks };
   }
 
   return { open, close, setPoint, showRoute, handleMapClick, isOpen: () => !$('routePanel').classList.contains('hidden') };

@@ -123,6 +123,17 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## GPX: whole route without A/B, then optional segment (2026-12-09)
+
+- **Bug (phone):** uploading a GPX demanded A and B. With GPS on, opening the panel filled A with "My location", and setting a point cancelled the GPX route.
+- **Now (user's design):**
+  - A GPX shows right away as the whole route with predicted terrain. The A/B fields and the Analyze button are hidden (`#routePanel.gpx`), and the panel title is the route name.
+  - **Pick a segment:** tap two points on the route, in either order. Taps snap to the nearest spot within 150 m. You get the same analysis for that part: summary, breakdown, ice, strip, 24 h heatmap and stretches.
+  - Pins drag along the route. While dragging, the search stays within ±2 km of the previous spot, so a loop or out-and-back doesn't jump to the other pass. **Whole route** goes back.
+  - The segment is cut from the full analysis (`segmentResult`), so there's no new network work. Times are measured from the segment start, leaving at the chosen time. Ascent comes from the GPX's own elevations.
+  - Changing Travel or Leave re-analyzes and keeps the segment.
+- **Tested at phone size with a GPS fix present:** no A/B prompt; segment 5–9 km → 4.0 km, ↑ 55 m, Road 74%; Whole route restores 28 km.
+
 ## Look ahead only along a loaded route; whole-route view for GPX (2026-12-09)
 
 - **Decision (user):** no guessed route. Without a route the app used to trace ahead 2 km along whatever street was straightest at each junction, drawn as a dotted line. On city streets it was mostly wrong and made "Same conditions for the next 2.0 km" meaningless. The user wants just two things: terrain ahead along the route they're actually on, and terrain along the whole of an uploaded route.
