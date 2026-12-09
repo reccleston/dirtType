@@ -222,6 +222,54 @@ export const isTrail = (tags) => TRAIL_TYPES.has(tags.highway);
  * susceptibility: 0 (never muddy) .. 1 (turns to mud easily)
  * roughness: 0 (smooth) .. 1 (very rough). Used for the expected vibration.
  */
+// ---- Am I actually on this way? ----
+// Half the usual width (m) of each kind of way, from its centerline (which is what OSM maps) to its edge.
+const HALF_WIDTH = {
+  motorway: 9, trunk: 8, primary: 7, secondary: 6, tertiary: 5.5, unclassified: 4.5, residential: 4.5,
+  living_street: 4, road: 4, pedestrian: 4, service: 3, track: 2.5,
+};
+export const halfWidth = (tags = {}) => HALF_WIDTH[(tags.highway || '').replace(/_link$/, '')] ?? 1.5;
+
+/**
+ * Probability you're on a way, given your distance (m) from its centerline and the position's
+ * uncertainty (m): GPS accuracy for live fixes, or a few meters for a drawn route.
+ * Inside the way's width → ~1. Beyond its edge it falls off over about one uncertainty.
+ */
+export function onWayProb(dist, tags, accuracy = 6) {
+  const excess = Math.max(0, dist - halfWidth(tags));
+  // Phones report accuracy generously (≈ a 68–95% radius), so trust about 70% of it.
+  const s = Math.max(4, Math.min(25, (accuracy || 6) * 0.7));
+  return Math.exp(-(excess * excess) / (2 * s * s));
+}
+
+/**
+ * Blend a way's surface with "open ground" by how likely you are to be on the way.
+ * Far from a road you're not on the road, even if it's the nearest thing on the map:
+ * e.g. an unmapped dirt lot beside a street.
+ */
+export function blendOffWay(surface, onWay, dist, nearTags = null) {
+  if (onWay == null || onWay >= 0.97) return surface;
+  const OFF_SUSC = 0.7, OFF_ROUGH = 0.65; // same as highway=none (open ground)
+  const b = {
+    ...surface,
+    pavedProb: (surface.pavedProb ?? 0) * onWay,
+    susceptibility: onWay * surface.susceptibility + (1 - onWay) * OFF_SUSC,
+    roughness: onWay * surface.roughness + (1 - onWay) * OFF_ROUGH,
+    onWay,
+  };
+  b.paved = b.pavedProb >= 0.5;
+  // Name the way the distance was measured to (the nearest mapped way), not necessarily the chosen surface
+  const what = nearTags ? nearTags.name || 'the nearest mapped ' + (/^(path|footway|track|bridleway|cycleway)$/.test(nearTags.highway) ? 'path' : 'road') : surface.name || surface.label.toLowerCase();
+  if (onWay < 0.5) {
+    b.label = 'Off the mapped way (open ground)';
+    b.name = null; b.known = false; b.difficulty = null;
+    b.offWhy = `You're ~${Math.round(dist)} m from ${what}, so probably not on it (${Math.round(onWay * 100)}% chance)`;
+  } else {
+    b.offWhy = `~${Math.round(dist)} m from the middle of ${what}: ${Math.round(onWay * 100)}% chance you're on it`;
+  }
+  return b;
+}
+
 export function surfaceInfo(tags = {}) {
   const s = (tags.surface || '').toLowerCase();
   const table = {

@@ -1,6 +1,6 @@
 // Figure out which trail you're on, and trace where it goes next.
 
-import { graph, onGraphChange, wayPoints } from './osm.js';
+import { graph, onGraphChange, wayPoints, onWayProb } from './osm.js';
 import { projectOnSegment, bearing, angleDiff, haversine, cumulative, pointAt, nearestOnPolyline } from './geo.js';
 
 // ---- Spatial index of way segments (grid of ~100 m cells) ----
@@ -85,6 +85,23 @@ export function bestWayFor(p, brg, maxDist = 25, mode = 'bike') {
     if (!best || score < best.score) best = { way, dist: r.dist, score };
   }
   return best;
+}
+
+/**
+ * Probability you're on *some* mapped way (any kind), and the distance to the way that best explains it.
+ * Taking the best over all nearby ways means a sidewalk, a crossing street or a corner-cutting route
+ * still counts as "on the map"; only ground away from every mapped way reads as open ground.
+ */
+export function onAnyWay(p, accuracy = 6, maxDist = 60) {
+  let best = { p: 0, dist: null, tags: null };
+  for (const [wid, i] of nearbySegments(p, maxDist)) {
+    const way = graph.ways.get(wid);
+    const r = projectOnSegment(p, graph.nodes.get(way.nodes[i]), graph.nodes.get(way.nodes[i + 1]));
+    if (r.dist > maxDist) continue;
+    const pr = onWayProb(r.dist, way.tags, accuracy);
+    if (pr > best.p || best.dist == null || (pr === best.p && r.dist < best.dist)) best = { p: pr, dist: r.dist, tags: way.tags };
+  }
+  return best.dist == null ? null : best;
 }
 
 /**

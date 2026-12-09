@@ -80,6 +80,7 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {} }) {
     : 0.85 * surface.susceptibility + 0.15 * soilS.s;
   factors.susceptibility = susc;
   reasons.push(surface.label + (surface.known ? '' : ' (guess)'));
+  if (surface.offWhy) reasons.push(surface.offWhy);
   if (soilS.why && natural) reasons.push(soilS.why);
 
   // 2. Wetness: how wet the ground is right now
@@ -188,8 +189,11 @@ export function fuse(dist, evidences) {
 }
 
 export function summarize(dist) {
+  // Road vs not-road is the first question; which dirt level is the second. So "Road" only wins with ≥ 50%.
+  // (Otherwise 30% road beat five dirt levels of ~14% each, even though it's 70% likely *not* road.)
   let best = 0;
-  for (let i = 1; i < dist.length; i++) if (dist[i] > dist[best]) best = i;
+  for (let i = 1; i < LEVELS.length; i++) if (dist[i] > dist[best]) best = i;
+  if ((dist[ROAD_INDEX] ?? 0) >= 0.5) best = ROAD_INDEX;
   let mean = 0, s = 0;
   for (let i = 0; i < LEVELS.length; i++) { mean += i * dist[i]; s += dist[i]; }
   return { best, level: ALL[best], confidence: dist[best], mean: s ? mean / s : 0, dist };

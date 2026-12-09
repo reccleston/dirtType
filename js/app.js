@@ -1,9 +1,9 @@
 // dirtType: what's the ground like here, and what's coming up?
 
-import { ensureArea, onGraphChange, mapLoadingAt } from './osm.js';
+import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay } from './osm.js';
 import { onSoilArrived } from './soil.js';
-import { matchPosition, traceAhead, nearestWay, bestWayFor, RouteFollower } from './lookahead.js';
-import { assessPath, assessPoint, assessWaysInView, timeline } from './assess.js';
+import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js';
+import { assessPath, assessPoint, assessWaysInView, timeline, evaluate } from './assess.js';
 import { attachSearch } from './search.js';
 import { initRoutePanel } from './routeui.js';
 import { cellColor } from './heatmap.js';
@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v9 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v10 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -185,10 +185,31 @@ function shiftedChunks() {
 }
 
 /** The fused "right here" estimate: model prior + reports + vibration */
+/**
+ * How likely you are to actually be on the way you were matched to (live GPS, no planned route).
+ * The nearest mapped way can be a street 20 m away while you're standing in an unmapped dirt lot.
+ * Smoothed over a few fixes so one jumpy GPS reading doesn't flip the answer.
+ */
+function onWayNow(base) {
+  const fix = state.fix;
+  if (state.route || !fix || base.mapLoading) { state.onWay = null; return null; }
+  const any = onAnyWay(fix, fix.accuracy, 100);
+  if (!any) { state.onWay = null; return null; }
+  const p = any.p, dist = any.dist, tags = any.tags;
+  state.onWay = state.onWay == null ? p : 0.6 * state.onWay + 0.4 * p;
+  return { p: state.onWay, dist, tags };
+}
+
 function updateHere() {
   const chunks = shiftedChunks();
-  const base = chunks[0];
+  let base = chunks[0];
   if (!base) return;
+  const ow = onWayNow(base);
+  if (ow && ow.p < 0.97) {
+    // Re-run the model here with the surface blended toward open ground (cheap: no network).
+    const a = { ...base, surface: blendOffWay(base.surface, ow.p, ow.dist, ow.tags) };
+    base = Object.assign(a, evaluate(a, now()));
+  }
   const priorMean = base.prior.mean;
 
   // Vibration evidence (optional)
@@ -870,4 +891,4 @@ const routeUI = initRoutePanel({
 $('btnAB').onclick = () => (routeUI.isOpen() ? routeUI.close() : routeUI.open());
 
 // For debugging in the console
-window.dirtType = { state, map, routeUI };
+window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console

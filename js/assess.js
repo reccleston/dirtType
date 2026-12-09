@@ -1,10 +1,10 @@
 // Runs the model over stretches of trail: the path ahead, a tapped point, a route, or every trail in view.
 
-import { graph, surfaceInfo, wayPoints, mapLoadingAt } from './osm.js';
+import { graph, surfaceInfo, wayPoints, mapLoadingAt, blendOffWay } from './osm.js';
 import { getSoil } from './soil.js';
 import { getWeather } from './weather.js';
 import { getElevations } from './elevation.js';
-import { bestWayFor } from './lookahead.js';
+import { bestWayFor, onAnyWay } from './lookahead.js';
 import { pointAt, haversine, bearing } from './geo.js';
 import { prior, priorDist, fuse, summarize, fuseHazard } from './model.js';
 import { reportEvidence } from './reports.js';
@@ -22,8 +22,8 @@ const within = (promise, ms, fallback) =>
  * soilWait: how long (ms) to wait for the soil survey before going on without it.
  * The USDA service sometimes takes 10 s+; the estimate is still useful without soil and is refreshed when it arrives.
  */
-export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null, soilWait = 1500 }) {
-  const surface = surfaceInfo(tags);
+export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null, soilWait = 1500, onWay = null, wayDist = 0, nearTags = null }) {
+  const surface = blendOffWay(surfaceInfo(tags), onWay, wayDist, nearTags);
   const [soil, wxSeries, elev] = await Promise.all([
     within(getSoil(p), soilWait, null),
     getWeather(p, asOf).catch(() => null),
@@ -96,9 +96,18 @@ export async function assessPath(path, opts) {
         const seg = Math.max(0, path.cum.findIndex((c) => c >= dm) - 1);
         tags = graph.ways.get(path.wayIds[Math.min(seg, path.wayIds.length - 1)])?.tags;
       }
+      let onWay = null, wayDist = 0, nearTags = null;
       if (!tags) {
+        // A drawn route (GPX, straight line) can leave the mapped ways, e.g. across a dirt lot: if the nearest way
+        // is well beyond its own width, blend toward open ground instead of taking that way's surface.
         const pa = pointAt(path.points, path.cum, Math.max(0, dm - 20)), pb = pointAt(path.points, path.cum, Math.min(total, dm + 20));
-        tags = bestWayFor(mid, haversine(pa, pb) > 5 ? bearing(pa, pb) : null, 25, opts.mode)?.way.tags;
+        const bw = bestWayFor(mid, haversine(pa, pb) > 5 ? bearing(pa, pb) : null, 40, opts.mode);
+        if (bw) {
+          tags = bw.way.tags;
+          // Drawn routes have a point every ~30 m and cut corners, so allow ~10 m of slack.
+          const any = onAnyWay(mid, 10);
+          onWay = any ? any.p : 0; wayDist = any ? any.dist : bw.dist; nearTags = any?.tags ?? null;
+        }
       }
       const mapLoading = !tags && mapLoadingAt(mid); // no trail found *yet*: the map tile is still downloading
       tags = tags ?? { highway: 'path' };
@@ -113,7 +122,7 @@ export async function assessPath(path, opts) {
       }
       const etaS = opts.etaAt ? opts.etaAt(dm) : speed > 0.5 ? d0 / speed : 0;
       const eleMid = elev[i] != null && elev[i + 1] != null ? (elev[i] + elev[i + 1]) / 2 : elev[i];
-      const a = await assessPoint(mid, { tags, slopePct, time: time + etaS * 1000, asOf, ctx: { elevation: eleMid, shade }, soilWait: opts.soilWait });
+      const a = await assessPoint(mid, { tags, slopePct, time: time + etaS * 1000, asOf, ctx: { elevation: eleMid, shade }, soilWait: opts.soilWait, onWay, wayDist, nearTags });
       if (opts.hours) a.timeline = timeline(a, opts.timelineStart ?? time, opts.hours);
       if (++done % 20 === 0) opts.onProgress?.(`Checking soil and weather… ${Math.round((done / n) * 100)}%`);
       return Object.assign(a, { d0, d1, ele: eleMid, eta: etaS, tags, mapLoading, points: sliceBetween(path, d0, d1) });

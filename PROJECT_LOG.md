@@ -123,6 +123,19 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Off the mapped way: open ground instead of the nearest road (2026-12-09)
+
+- **First real-world test (walk, live GPS, vibration off):** in an unmapped dirt lot ~10–30 m from a residential street, the app still said **Road**, dropping only from 97% to ~80%. **Cause:** without a planned route, the position snapped to the nearest mapped way within 45 m and took that way's surface, whatever the distance. Nothing asked "am I actually on it?". Note: the test location is deliberately not recorded here (this log is public).
+- **Fix:**
+  - **`onWayProb(dist, tags, accuracy)`** in `osm.js`: 1 inside the way's half-width (residential 4.5 m, service 3, primary 7, tertiary 5.5, track 2.5, paths 1.5, …). Beyond the edge it falls off as a Gaussian with σ = 0.7 × GPS accuracy, clamped to 4–25 m.
+  - **`onAnyWay(p, accuracy)`** in `lookahead.js`: the best of that over **all** nearby ways. A sidewalk, a crossing street or a corner-cutting route still counts as on the map; only ground away from every mapped way reads as open ground. Measuring only against the chosen way misfired at junctions and corners (at a junction on the demo route).
+  - **`blendOffWay(surface, p, dist, nearTags)`**: Road probability × p, and susceptibility and roughness blended toward open ground (0.7 / 0.65). Below 50% the label becomes "Off the mapped way (open ground)", with a reason like "You're ~15 m from <street>, so probably not on it (13% chance)".
+  - **Live:** done in `updateHere` on every fix, smoothed (0.6 old / 0.4 new), and re-evaluated with `evaluate()` (no network). Vibration now also counts there, since it was only off for paved surfaces.
+  - **Drawn routes (GPX, straight lines):** done in `assessPath`'s fallback with 10 m of slack, because GPX points are ~30 m apart and cut corners.
+- **Headline rule changed:** Road wins only with ≥ 50%. Before, 30% road beat five dirt levels of ~14% each, even though it was 70% likely *not* road.
+- **Tests:** simulated walk away from a residential road at ±6 m accuracy: 0 m → Road 97%, 8 m → Road 77%, 15 m → off-way, road 13%, 25 m → road 1%, back on the road → Road 93%. calmer-than route: Road 16.9 km; only 4 stretches flagged, none of them a real road. The strongest (14.2–14.3 km, onWay 0.00–0.01) are where the route leaves the mapped Fells paths.
+- **Limits:** a phone reporting ±15 m or worse makes it more cautious. Areas mapped in OSM as polygons (e.g. `amenity=parking` + `surface=unpaved`) aren't read yet; only lines are.
+
 ## Slider fix for touch (2026-12-09)
 
 - **Bug (reported on the phone):** the slider didn't move the rider in either direction, and the label didn't seem to work. On desktop with a mouse it worked, including on the hosted site. Cause: **iPhone Safari ignores taps and drags on a styled `<input type=range>` track** and moves it only if you grab the small thumb exactly. The label also rounded to whole percent, so on a 28 km route it sat at "0%" for the first 280 m.
