@@ -13,13 +13,13 @@ import { MotionSensor, VibrationAnalyzer, simulatedRms } from './vibration.js';
 import { addReport, loadReports, clearReports, exportReports } from './reports.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
-import { haversine, fmtDist } from './geo.js';
+import { haversine, fmtDist, slice } from './geo.js';
 
 const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v13 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v14 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -109,7 +109,7 @@ function onFix(fix) {
     // Test ride: distance comes straight from the replay, so scrubbing back and forth works.
     if (fix.along < state.traveled - 1) trimHistory(fix.along);
     state.traveled = fix.along;
-    const r = state.route || state.simRoute;
+    const r = state.simRoute || state.route; // a test ride's own path (e.g. a segment) comes first
     if (r && state.source?.points === r.points) {
       r.lastIndex = Math.max(0, state.source.cum.findIndex((c) => c > fix.along) - 1);
     }
@@ -128,7 +128,7 @@ function onFix(fix) {
   ensureArea(fix, 2500).then(() => mapMsg(null)).catch(() => mapMsg("Couldn't load trail map (offline?)"));
 
   // Which trail am I on?
-  const route = state.route || state.simRoute;
+  const route = state.simRoute || state.route; // a test ride's own path (e.g. a segment) comes first
   if (route) {
     const m = route.locate(fix);
     state.match = m && m.dist < 80 ? m : null;
@@ -152,7 +152,7 @@ async function refreshAhead() {
     // Only a loaded route says where you're going. Without one, just the ground where you are:
     // no guessing which way you'll turn.
     let path = null;
-    const route = state.route || state.simRoute;
+    const route = state.simRoute || state.route; // a test ride's own path (e.g. a segment) comes first
     if (route && state.match) path = route.ahead(state.match.along, AHEAD);
 
     let chunks;
@@ -341,7 +341,9 @@ function flushScrub() {
 function setSeekLabel(d, len) {
   const pct = len > 0 ? (d / len) * 100 : 0;
   // One decimal, so it visibly moves (on a 28 km route, 1% is 280 m)
-  $('simPos').textContent = `${pct >= 99.95 ? '100' : pct.toFixed(1)}% · ${fmtDist(d)}`;
+  const part = state.ridePart; // riding a segment: also say how far along the whole route that is
+  $('simPos').textContent = `${pct >= 99.95 ? '100' : pct.toFixed(1)}% · ${fmtDist(d)}` +
+    (part ? ` (${Math.round(((part.d0 + d) / part.total) * 100)}% of route)` : '');
   $('simSeek').style.setProperty('--p', `${len > 0 ? (d / len) * 100 : 0}%`);
 }
 
@@ -573,7 +575,7 @@ function stopAll() {
 }
 
 function resetRide() {
-  state.simRoute = null;
+  state.simRoute = null; state.ridePart = null;
   state.traveled = 0; state.history = []; state.match = null; state.chunks = []; state.fix = null; state.prevFix = null;
   state.lastRefreshPt = null; state.simCfg.patchUntil = -1;
   state.vibe.analyzer.reset();
@@ -685,13 +687,14 @@ async function startAutoRide(p, label = 'that spot') {
   const path = a.cum.at(-1) >= b.cum.at(-1) ? a : b;
   if (path.cum.at(-1) < 200) { mapMsg(null); toast('That trail is too short to ride. Try another spot'); return; }
   mapMsg(null);
-  startReplay(path.points, `${fmtDist(path.cum.at(-1))} test ride`);
-  if (!state.route) state.simRoute = new RouteFollower(path.points); // a test ride knows its own path
+  startReplay(path.points, `${fmtDist(path.cum.at(-1))} test ride`, { route: new RouteFollower(path.points) }); // a test ride knows its own path
 }
 
-function startReplay(points, label) {
+function startReplay(points, label, { route = null, part = null } = {}) {
   stopAll();
   resetRide();
+  state.simRoute = route; // the ride's own path, when it isn't the whole loaded route
+  state.ridePart = part;  // { d0, total }: where a segment sits in the whole route
   state.sim = true;
   state.follow = true;
   routeLayer.clearLayers();
@@ -701,7 +704,7 @@ function startReplay(points, label) {
   state.source = new ReplaySource(points, onFix, {
     speedup: +$('speedup').value,
     pace: state.mode === 'bike' ? 5 : 1.3,
-    onEnd: () => { toast('End of the route. Slide back to look again, or ✕ to finish'); renderSimBar(); },
+    onEnd: () => { toast(`End of the ${part ? 'segment' : 'route'}. Slide back to look again, or ✕ to finish`); renderSimBar(); },
   });
   state.source.start();
   setTimeout(() => toast('Tip: slide the bar under the map to jump anywhere along the route'), 2500);
@@ -901,10 +904,14 @@ const routeUI = initRoutePanel({
     if (gpxName && state.route?.points === route.points) return;
     setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true });
   },
-  onRide: (fromD) => {
-    if (!state.route) return;
-    $('btnReplayRoute').click();
-    if (fromD > 0) state.source?.seek(fromD);
+  // Ride the analyzed route, or only the picked segment of it (the slider then spans the segment)
+  onRide: (seg) => {
+    const r = state.route;
+    if (!r) return;
+    if (!seg) { $('btnReplayRoute').click(); return; }
+    const pts = slice(r.points, r.cum, seg.d0, seg.d1);
+    ensureArea(pts[0], 1000).catch(() => {});
+    startReplay(pts, `Segment ${fmtDist(seg.d0)}–${fmtDist(seg.d1)}`, { route: new RouteFollower(pts), part: { d0: seg.d0, total: r.length } });
   },
   onShow: (open) => {
     abLabel();

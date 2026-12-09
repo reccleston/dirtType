@@ -123,6 +123,15 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Ride only the segment (2026-12-09)
+
+- **Bug (user, phone):** "Ride segment" started at the segment but carried on along the rest of the route.
+- **Now:**
+  - A segment ride replays only the segment's points. The ride's own path (`state.simRoute`) takes precedence over the loaded route for matching and look-ahead, so the "ahead" view ends at the segment end too.
+  - The slider spans the segment 0–100%. The label adds the position in the whole route (`state.ridePart`), e.g. "51.2% · 1.0 km (40% of route)". At the end: "End of the segment".
+  - The Ride button now sits under the summary, so A→B results can be ridden as well.
+- **Tested:** segment 10–12 km → slider length 2.0 km, label 36% → 43% of the route, ride ends at 100%. Whole route still rides all 28 km.
+
 ## Route terrain: reopen anytime, ride the uploaded route (2026-12-09)
 
 - **User asked for:** the terrain view could only be closed after an upload, with no way back; and a way to ride an uploaded route like the demo.

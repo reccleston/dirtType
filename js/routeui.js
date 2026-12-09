@@ -379,6 +379,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   }
   function leaveGpx() {
     st.gpx = null; st.full = null; st.seg = null; st.segPicking = null;
+    $('rpRide').textContent = '▶ Ride this route';
     $('routePanel').classList.remove('gpx');
     $('rpSeg').classList.add('hidden');
     $('rpTitle').textContent = 'A → B terrain';
@@ -405,7 +406,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const full = st.full?.route;
     $('rpSegAll').classList.toggle('hidden', !st.seg);
     $('rpSegPick').textContent = st.segPicking ? 'Cancel' : st.seg ? '📍 Pick another segment' : '📍 Pick a segment';
-    $('rpRide').textContent = st.seg ? `▶ Ride from ${fmtDist(st.seg.d0)}` : '▶ Ride this route';
+    $('rpRide').textContent = st.seg ? `▶ Ride this segment (${fmtDist(st.seg.d0)}–${fmtDist(st.seg.d1)})` : '▶ Ride this route';
     $('rpSegInfo').textContent = st.segPicking
       ? (st.segPicking.length ? 'Now tap where the segment ends.' : 'Tap the route where the segment starts.')
       : st.seg ? `Segment ${fmtDist(st.seg.d0)} → ${fmtDist(st.seg.d1)} of ${fmtDist(full?.length ?? 0)}. Drag the pins along the route to adjust.`
@@ -421,7 +422,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     segUi();
   };
   // Ride the uploaded route as a test ride (from the segment's start, if one is picked). The panel closes; the Route button reopens it.
-  $('rpRide').onclick = () => { close(); onRide?.(st.seg ? st.seg.d0 : 0); };
+  $('rpRide').onclick = () => { close(); onRide?.(st.seg ? { ...st.seg } : null); };
 
   $('rpSegAll').onclick = () => {
     st.seg = null; removePins();
