@@ -21,27 +21,36 @@ export const onGraphChange = (fn) => listeners.add(fn);
 
 const tileKey = (lat, lon) => `${Math.floor(lat / TILE)}:${Math.floor(lon / TILE)}`;
 
-/** Make sure tiles covering radius (m) around p are loaded. Resolves when done. */
-export async function ensureArea(p, radius = 1500) {
+const loaded = new Set(); // tile keys whose data is in the graph
+
+/** True while the trail map under p hasn't arrived yet (so a "no trail here" answer isn't final). */
+export function mapLoadingAt(p) {
+  const key = tileKey(p.lat, p.lon);
+  return !loaded.has(key);
+}
+
+/**
+ * Make sure tiles covering radius (m) around p are loaded. Resolves when done.
+ * Tiles nearest p download first; background requests (route preloads) wait behind anything urgent.
+ */
+export async function ensureArea(p, radius = 1500, { background = false } = {}) {
   const dLat = radius / 111000;
   const dLon = radius / (111000 * Math.cos((p.lat * Math.PI) / 180));
   const jobs = [];
-  const want = [];
   for (let y = Math.floor((p.lat - dLat) / TILE); y <= Math.floor((p.lat + dLat) / TILE); y++) {
-    for (let x = Math.floor((p.lon - dLon) / TILE); x <= Math.floor((p.lon + dLon) / TILE); x++) want.push([y, x]);
-  }
-  // Nearest tiles first
-  const cy = p.lat / TILE - 0.5, cx = p.lon / TILE - 0.5;
-  want.sort((a, b) => Math.hypot(a[0] - cy, a[1] - cx) - Math.hypot(b[0] - cy, b[1] - cx));
-  for (const [y, x] of want) {
-    {
+    for (let x = Math.floor((p.lon - dLon) / TILE); x <= Math.floor((p.lon + dLon) / TILE); x++) {
       const key = `${y}:${x}`;
+      // Priority: km from p to the tile's center (the tile you're in is ~0)
+      const km = Math.hypot((y + 0.5) * TILE - p.lat, ((x + 0.5) * TILE - p.lon) * Math.cos((p.lat * Math.PI) / 180)) * 111;
+      const prio = km + (background ? 1000 : 0);
       if (!tiles.has(key)) {
-        const job = loadTile(y, x).catch((err) => {
+        const job = loadTile(y, x, prio).then(() => { loaded.add(key); }, (err) => {
           tiles.delete(key); // allow a retry later
           throw err;
         });
         tiles.set(key, job);
+      } else {
+        bump(key, prio);
       }
       jobs.push(tiles.get(key));
     }
@@ -51,7 +60,7 @@ export async function ensureArea(p, radius = 1500) {
   if (failed.length === results.length && failed.length) throw failed[0].reason;
 }
 
-async function loadTile(y, x) {
+async function loadTile(y, x, prio) {
   const s = y * TILE, w = x * TILE, n = s + TILE, e = w + TILE;
   const bbox = `${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}`;
   const q = `[out:json][timeout:25];
@@ -63,7 +72,7 @@ out skel qt;`;
   let data = await readCache(cacheKey);
   if (!data) {
     try {
-      data = compact(await overpass(q));
+      data = compact(await fetchWithRetry(`${y}:${x}`, prio, q));
       writeCache(cacheKey, data);
     } catch (e) {
       // Map servers busy: an older cached copy (without sidewalk tags) beats nothing. Refetched next time.
@@ -84,12 +93,42 @@ function compact(data) {
   };
 }
 
-// One Overpass request at a time; on 429/5xx back off and try the next mirror.
-let queue = Promise.resolve();
-function overpass(q) {
-  const job = queue.then(() => overpassNow(q));
-  queue = job.catch(() => {});
-  return job;
+// Up to 2 Overpass requests at once (each one is itself hedged across mirrors). Overpass servers allow about
+// 2 per client; a 3rd got instant 504s from maps.mail.ru on 2026-12-09.
+const MAX_PARALLEL = 2;
+
+/** All mirrors failing is often momentary (overload, rate limit): try a few more times before giving up. */
+async function fetchWithRetry(key, prio, q) {
+  const waits = [2000, 6000, 15000];
+  for (let i = 0; ; i++) {
+    try {
+      return await schedule(key, prio, () => overpassNow(q));
+    } catch (e) {
+      if (i >= waits.length) throw e;
+      await new Promise((r) => setTimeout(r, waits[i])); // wait outside the queue, so other tiles can go
+    }
+  }
+}
+let active = 0;
+const pending = new Map(); // key -> { prio, run, resolve, reject }
+function schedule(key, prio, run) {
+  return new Promise((resolve, reject) => {
+    pending.set(key, { prio, run, resolve, reject });
+    pump();
+  });
+}
+function bump(key, prio) {
+  const j = pending.get(key);
+  if (j && prio < j.prio) j.prio = prio;
+}
+function pump() {
+  while (active < MAX_PARALLEL && pending.size) {
+    let bestKey = null, best = null;
+    for (const [k, j] of pending) if (!best || j.prio < best.prio) { best = j; bestKey = k; }
+    pending.delete(bestKey);
+    active++;
+    best.run().then(best.resolve, best.reject).finally(() => { active--; pump(); });
+  }
 }
 
 // Remember whichever mirror answered fastest last time (across visits).
@@ -101,6 +140,8 @@ async function tryMirror(idx, q, signal) {
   if (!res.ok) throw new Error(`Overpass ${res.status}`);
   const json = await res.json(); // some mirrors send 200 with an HTML error page: this throws
   if (!Array.isArray(json.elements)) throw new Error('Overpass: bad reply');
+  // A timed-out or failed query can come back as 200 with no data and an error "remark": don't cache that.
+  if (!json.elements.length && /error|timeout|out of memory/i.test(json.remark || '')) throw new Error('Overpass: ' + json.remark);
   return json;
 }
 

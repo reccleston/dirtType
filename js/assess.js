@@ -1,6 +1,6 @@
 // Runs the model over stretches of trail: the path ahead, a tapped point, a route, or every trail in view.
 
-import { graph, surfaceInfo, wayPoints } from './osm.js';
+import { graph, surfaceInfo, wayPoints, mapLoadingAt } from './osm.js';
 import { getSoil } from './soil.js';
 import { getWeather } from './weather.js';
 import { getElevations } from './elevation.js';
@@ -15,10 +15,17 @@ export const CHUNK = 50; // meters
  * Assess a single point.
  * ctx: { elevation, shade, bridge }. If elevation is missing it's looked up.
  */
-export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null }) {
+const within = (promise, ms, fallback) =>
+  ms === Infinity ? promise : Promise.race([promise, new Promise((r) => setTimeout(() => r(fallback), ms))]);
+
+/**
+ * soilWait: how long (ms) to wait for the soil survey before going on without it.
+ * The USDA service sometimes takes 10 s+; the estimate is still useful without soil and is refreshed when it arrives.
+ */
+export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null, soilWait = 1500 }) {
   const surface = surfaceInfo(tags);
   const [soil, wxSeries, elev] = await Promise.all([
-    getSoil(p),
+    within(getSoil(p), soilWait, null),
     getWeather(p, asOf).catch(() => null),
     ctx?.elevation !== undefined ? Promise.resolve([ctx.elevation]) : getElevations([p]),
   ]);
@@ -93,6 +100,7 @@ export async function assessPath(path, opts) {
         const pa = pointAt(path.points, path.cum, Math.max(0, dm - 20)), pb = pointAt(path.points, path.cum, Math.min(total, dm + 20));
         tags = bestWayFor(mid, haversine(pa, pb) > 5 ? bearing(pa, pb) : null, 25, opts.mode)?.way.tags;
       }
+      const mapLoading = !tags && mapLoadingAt(mid); // no trail found *yet*: the map tile is still downloading
       tags = tags ?? { highway: 'path' };
       const len = d1 - d0;
       const slopePct = elev[i] != null && elev[i + 1] != null && len > 10 ? ((elev[i + 1] - elev[i]) / len) * 100 : null;
@@ -105,10 +113,10 @@ export async function assessPath(path, opts) {
       }
       const etaS = opts.etaAt ? opts.etaAt(dm) : speed > 0.5 ? d0 / speed : 0;
       const eleMid = elev[i] != null && elev[i + 1] != null ? (elev[i] + elev[i + 1]) / 2 : elev[i];
-      const a = await assessPoint(mid, { tags, slopePct, time: time + etaS * 1000, asOf, ctx: { elevation: eleMid, shade } });
+      const a = await assessPoint(mid, { tags, slopePct, time: time + etaS * 1000, asOf, ctx: { elevation: eleMid, shade }, soilWait: opts.soilWait });
       if (opts.hours) a.timeline = timeline(a, opts.timelineStart ?? time, opts.hours);
       if (++done % 20 === 0) opts.onProgress?.(`Checking soil and weather… ${Math.round((done / n) * 100)}%`);
-      return Object.assign(a, { d0, d1, ele: eleMid, eta: etaS, tags, points: sliceBetween(path, d0, d1) });
+      return Object.assign(a, { d0, d1, ele: eleMid, eta: etaS, tags, mapLoading, points: sliceBetween(path, d0, d1) });
     }),
   );
   return chunks;

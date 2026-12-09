@@ -123,6 +123,17 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Faster first load (2026-12-09)
+
+**Measured cold, at Blue Hills MA, nothing cached:** weather 0.04 s, elevation 0.08 s, soil 0.3 s (6 more cells 0.4 s), **one trail-map tile ~10 s, the 2.5 km area around you ~70 s.** Overpass is the whole problem. Only maps.mail.ru was answering properly that day, at ~12 s per request whatever the size: 1 km, 2 km and 4 km boxes all took the same. overpass-api.de gave 502s or 30 s timeouts. private.coffee answered 200 with an HTML "runtime error" page, which the JSON check rejects. So the fix is about **request count and order**, not tile size.
+
+- **Tiles in parallel, nearest first.** A priority scheduler runs up to **2** requests at once, ordered by distance from you. A tile asked for again from closer moves up. Route preloads are `background`, so they wait behind anything near you. Why 2: with 3, mail.ru answered instant 504s.
+- **Retries.** If every mirror fails for a tile, it retries after 2, 6 and 15 s, waiting outside the queue. Before, one failure left that tile missing until the next `ensureArea` call. A JSON reply with no elements and an error `remark` is rejected instead of being cached for 14 days as an empty tile.
+- **Refresh when data lands.** `onGraphChange` (new tiles) and `onSoilArrived` (new soil) trigger a refresh, debounced 400 ms. Before, the estimate waited for 25 m of movement or 15 s.
+- **Honest placeholder.** Until the tile under you arrives, the card says "Trail map loading… general ground for now" (`mapLoadingAt`), not "Trail (surface untagged)", which looked like a real answer.
+- **Soil never blocks for more than 1.5 s** (`soilWait`). Without it the estimate still works with a wider spread, and it refreshes when soil arrives. The A→B route analysis still waits for soil (`soilWait: Infinity`) because it's a one-off report.
+- **Result, cold demo route, one run each:** old version: placeholder-looking "Trail (surface untagged)" at 0.7 s, real answer at 19–21 s. New version: honest "loading" card at 0.7 s, real answer (Road · Lawrence Road) at **9.9 s**. The rest is Overpass latency; after the first visit, tiles come from IndexedDB instantly.
+
 ## Test results (2026-12-07, desktop browser, Duthie Hill demo)
 
 - Without vibration: prior only. The "why" list showed surface, soil (Alderwood gravelly sandy loam), rain and soil moisture.
@@ -163,7 +174,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 ## Ideas / next
 
 - Test on a real iPhone ride: tune vibration for a handlebar mount versus a pocket.
-- Offline pre-download of an area (trails, soil, tiles) before a ride.
+- Offline pre-download of an area (trails, soil, tiles) before a ride. This is the real fix for Overpass latency: the first visit to an area would never wait on it.
 - Learn per-trail corrections from reports, such as "this trail is always wetter than predicted".
 - Canopy and aspect (north-facing slopes stay wet longer) and the NLCD tree canopy layer.
 - Native iOS wrapper if screen-off tracking is needed.

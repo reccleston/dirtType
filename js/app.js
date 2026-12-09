@@ -1,6 +1,7 @@
 // dirtType: what's the ground like here, and what's coming up?
 
-import { ensureArea } from './osm.js';
+import { ensureArea, onGraphChange, mapLoadingAt } from './osm.js';
+import { onSoilArrived } from './soil.js';
 import { matchPosition, traceAhead, nearestWay, bestWayFor, RouteFollower } from './lookahead.js';
 import { assessPath, assessPoint, assessWaysInView, timeline } from './assess.js';
 import { attachSearch } from './search.js';
@@ -92,6 +93,16 @@ $('dist').innerHTML = ALL.map((l) =>
   `<div class="bar" title="${l.label}"><div class="ghost" style="height:0"></div><div class="fill" style="background:${l.color};height:0"></div><div class="lbl">${l.label}</div></div>`).join('');
 
 // ---------- Position pipeline ----------
+// New trail map tiles or soil data arrived: redo the estimate now instead of waiting for the next 25 m / 15 s.
+let dataTimer = null;
+function dataArrived() {
+  if (!(state.live || state.sim) || !state.fix) return;
+  clearTimeout(dataTimer);
+  dataTimer = setTimeout(() => { state.lastRefreshT = 0; refreshAhead(); }, 400);
+}
+onGraphChange(dataArrived);
+onSoilArrived(dataArrived);
+
 function onFix(fix) {
   if (fix.along != null) {
     // Test ride: distance comes straight from the replay, so scrubbing back and forth works.
@@ -145,9 +156,10 @@ async function refreshAhead() {
       chunks = await assessPath(path, { time: now(), asOf: state.asOf, speed: fix.speed, mode: state.mode });
     } else {
       // Not on a mapped trail: assess the ground right here.
-      const tags = nearestWay(fix, 40)?.way.tags ?? { highway: 'path' };
+      const nw = nearestWay(fix, 40);
+      const tags = nw?.way.tags ?? { highway: 'path' };
       const a = await assessPoint(fix, { tags, time: now(), asOf: state.asOf });
-      chunks = [{ ...a, d0: 0, d1: 50, ele: null, tags, points: [fix] }];
+      chunks = [{ ...a, d0: 0, d1: 50, ele: null, tags, mapLoading: !nw && mapLoadingAt(fix), points: [fix] }];
     }
     state.chunks = chunks;
     state.chunksAt = traveledAt;
@@ -314,7 +326,9 @@ function renderNow(chunks) {
   } else hz.classList.add('hidden');
   $('nowLabel').textContent = lvl.label;
   const bits = [base.surface.name, base.surface.label, !base.surface.paved && base.soil?.texture].filter(Boolean);
-  $('nowSub').textContent = bits.join(' · ') || lvl.desc;
+  $('nowSub').textContent = base.mapLoading
+    ? ['Trail map loading… general ground for now', base.soil?.texture].filter(Boolean).join(' · ')
+    : bits.join(' · ') || lvl.desc;
   $('confPct').textContent = Math.round(summary.confidence * 100) + '%';
 
   const bars = $('dist').children;
@@ -683,7 +697,9 @@ $('btnReplayRoute').onclick = () => {
   if (!state.route) return;
   state.route.lastIndex = 0;
   // Preload trail tags along the route so surfaces can be matched.
-  for (let i = 0; i < state.route.points.length; i += Math.max(1, Math.floor(state.route.points.length / 10))) ensureArea(state.route.points[i], 1500).catch(() => {});
+  // The start first; the rest of the route downloads in the background, behind whatever is around you.
+  ensureArea(state.route.points[0], 1000).catch(() => {});
+  for (let i = 0; i < state.route.points.length; i += Math.max(1, Math.floor(state.route.points.length / 10))) ensureArea(state.route.points[i], 1500, { background: true }).catch(() => {});
   startReplay(state.route.points, state.route.name);
 };
 $('btnClearRoute').onclick = () => {

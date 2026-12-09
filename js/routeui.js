@@ -114,7 +114,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       status(`Checking ${Math.ceil(route.length / chunk)} stretches…`);
       const chunks = await assessPath(route, {
         time: depart, asOf, chunk, tagsAt: route.tagsAt, etaAt: route.etaAt,
-        hours: HOURS, timelineStart: start, onProgress: status, mode: profile === 'hike' ? 'hike' : 'bike',
+        hours: HOURS, timelineStart: start, onProgress: status, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
       });
       st.res = { route, chunks, start, depart, profile };
       st.departRow = Math.round((depart - start) / 3600e3);

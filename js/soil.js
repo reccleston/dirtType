@@ -4,6 +4,9 @@
 const URL_SDA = 'https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
 const GRID = 0.004; // ~400 m
 const mem = new Map();
+const soilListeners = new Set();
+/** Called whenever a new soil lookup finishes (so screens drawn without it can refresh). */
+export const onSoilArrived = (fn) => soilListeners.add(fn);
 
 export function getSoil(p) {
   const y = Math.round(p.lat / GRID) * GRID;
@@ -16,6 +19,7 @@ export function getSoil(p) {
       ? Promise.resolve(cached.v)
       : query(y, x).then((v) => {
           try { localStorage.setItem(key, JSON.stringify({ v })); } catch {}
+          setTimeout(() => soilListeners.forEach((fn) => fn()), 0);
           return v;
         }).catch((e) => { mem.delete(key); console.warn('soil lookup failed', e); return null; });
     mem.set(key, job);
