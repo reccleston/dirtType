@@ -85,6 +85,8 @@ summary { cursor: pointer; color: var(--accent); }
 .ride-bar { display: flex; align-items: center; gap: 8px; margin: 4px 0 2px; }
 .ride-bar.hidden { display: none; }
 .ride-bar button { flex: none; width: 32px; height: 32px; border-radius: 16px; padding: 0; font-size: 14px; }
+.ride-bar #simPause { width: auto; min-width: 84px; padding: 0 12px; font-weight: 700; }
+.ride-bar #simEnd.hidden { display: none; }
 .ride-prog { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
 .ride-prog i { display: block; height: 100%; width: 0; background: #e08b3c; }
 #ridePct { flex: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

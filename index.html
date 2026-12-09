@@ -54,7 +54,7 @@
     <section id="stripWrap" class="card">
       <div class="strip-head"><span id="stripTitle">Trail ahead</span><span id="stripMeta"></span></div>
       <div id="rideBar" class="ride-bar hidden">
-        <button id="simPause" title="Pause the test ride">⏸</button>
+        <button id="simPause" class="primary" title="Start riding the route">▶ Start</button>
         <div class="ride-prog" aria-hidden="true"><i id="rideProgFill"></i></div>
         <span id="ridePct">0%</span>
         <button id="simEnd" title="End the test ride">✕</button>
@@ -64,7 +64,7 @@
     </section>
 
     <nav id="controls">
-      <button id="btnGo" class="primary" title="Start live GPS">▶ Start</button>
+      <button id="btnGo" title="Start live GPS">▶ GPS</button>
       <button id="btnMode" title="Activity">🚵 Bike</button>
       <button id="btnVibe" title="Use vibration sensing">〰 Vibe off</button>
       <button id="btnReport">✎ Report</button>
@@ -79,14 +79,12 @@
       </div>
       <div class="row">
         <label class="file">Load GPX route<input id="gpxFile" type="file"></label>
-        <button id="btnReplayRoute" disabled>Replay route</button>
         <button id="btnClearRoute" disabled>Clear route</button>
       </div>
       <div class="row">
         <label>Replay speed
           <select id="speedup"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select>×
         </label>
-        <button id="btnStopSim" disabled>Stop</button>
       </div>
       <h4>Simulated vibration</h4>
       <div class="row">

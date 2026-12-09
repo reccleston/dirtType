@@ -19,7 +19,7 @@ const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v17 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v18 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -366,8 +366,12 @@ function renderSimBar() {
   $('strip').classList.toggle('scrollable', on);
   $('stripTitle').textContent = on ? 'Trail ahead · drag to move' : 'Trail ahead';
   if (!on) return;
-  $('simPause').textContent = src.paused ? '▶' : '⏸';
-  $('simPause').title = src.paused ? 'Resume the test ride' : 'Pause the test ride';
+  // One button: ▶ Start rides from wherever the rider is (including after dragging the graph); ■ Stop pauses there.
+  $('simPause').textContent = !src.paused ? '■ Stop' : src.ended ? '↺ Start again' : '▶ Start';
+  $('simPause').title = !src.paused ? 'Stop the ride here' : src.ended ? 'Ride again from the beginning' : 'Ride from here';
+  $('simPause').classList.toggle('primary', src.paused);
+  // ✕ only for rides that aren't a loaded route (a map-tap ride); a loaded route keeps its Start button until you clear it
+  $('simEnd').classList.toggle('hidden', !!state.route && !state.simRoute);
   if (!scrub.active) setRideLabel(src.along, src.length); // don't fight the finger
 }
 $('simPause').onclick = () => {
@@ -376,7 +380,9 @@ $('simPause').onclick = () => {
   if (src.paused) { src.start(); state.follow = true; $('recenter').classList.add('hidden'); } else src.pause();
   renderSimBar();
 };
-$('simEnd').onclick = () => { stopAll(); toast('Test ride ended'); };
+$('simEnd').onclick = () => { // end a segment or map-tap ride; with a route loaded, go back to riding the whole route
+  if (state.route) { rideRoute({ autoplay: false }); toast('Back to the whole route. ▶ Start to ride it'); } else { stopAll(); toast('Test ride ended'); }
+};
 
 // ---------- Rendering ----------
 function renderNow(chunks) {
@@ -550,12 +556,12 @@ async function inspect(p) {
 
 // ---------- Live GPS ----------
 $('btnGo').onclick = async () => {
-  if (state.live) { stopAll(); return; }
+  if (state.live) { stopAll(); if (state.route) rideRoute({ autoplay: false }); return; }
   stopAll();
   resetRide();
   state.live = true;
-  $('btnGo').textContent = '■ Stop';
-  $('btnGo').classList.remove('primary');
+  $('btnGo').textContent = '■ GPS';
+  $('btnGo').classList.add('on');
   state.follow = true;
   state.source = new LiveSource(onFix, (err) => {
     toast(err.code === 1 ? 'Location permission denied. Allow it in Settings › Safari › Location.' : 'GPS: ' + err.message);
@@ -570,9 +576,8 @@ function stopAll() {
   state.source = null;
   state.live = false; state.sim = false;
   renderSimBar();
-  $('btnGo').textContent = '▶ Start';
-  $('btnGo').classList.add('primary');
-  $('btnStopSim').disabled = true;
+  $('btnGo').textContent = '▶ GPS';
+  $('btnGo').classList.remove('on');
   keepAwake(false);
 }
 
@@ -706,27 +711,29 @@ async function startAutoRide(p, label = 'that spot') {
   startReplay(path.points, `${fmtDist(path.cum.at(-1))} test ride`, { route: new RouteFollower(path.points) }); // a test ride knows its own path
 }
 
-function startReplay(points, label, { route = null, part = null } = {}) {
+/** Set up a test ride along points. autoplay=false puts the rider at the start, waiting for ▶ Start. */
+function startReplay(points, label, { route = null, part = null, autoplay = true } = {}) {
   stopAll();
   resetRide();
   state.simRoute = route; // the ride's own path, when it isn't the whole loaded route
   state.ridePart = part;  // { d0, total }: where a segment sits in the whole route
   state.sim = true;
-  state.follow = true;
+  state.follow = autoplay; // a ride that's only ready shouldn't yank the map away from the route view
   routeLayer.clearLayers();
   if (state.route) drawRoute();
   else L.polyline(points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 2, opacity: 0.5, dashArray: '4 6' }).addTo(routeLayer);
-  map.setView([points[0].lat, points[0].lon], 16);
+  if (autoplay) map.setView([points[0].lat, points[0].lon], 16);
   state.source = new ReplaySource(points, onFix, {
     speedup: +$('speedup').value,
     pace: state.mode === 'bike' ? 5 : 1.3,
-    onEnd: () => { toast(`End of the ${part ? 'segment' : 'route'}. Drag the Trail ahead graph to look again, or ✕ to finish`); renderSimBar(); },
+    onEnd: () => { toast(`End of the ${part ? 'segment' : 'route'}. Drag the graph to look again, or ↺ Start again`); renderSimBar(); },
   });
-  state.source.start();
-  setTimeout(() => toast('Tip: drag the Trail ahead graph to move along the ride'), 2500);
-  $('btnStopSim').disabled = false;
-  toast(`${label} started${state.vibe.enabled ? '' : '. Turn on Vibration to see it sharpen the estimate'}`);
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
+  if (!autoplay) { state.source.seek(0); renderSimBar(); return; } // rider waits at the start
+  state.source.start();
+  renderSimBar();
+  setTimeout(() => toast('Tip: drag the Trail ahead graph to move along the ride'), 2500);
+  toast(`${label} started${state.vibe.enabled ? '' : '. Turn on Vibration to see it sharpen the estimate'}`);
 }
 
 $('btnDemo').onclick = () => loadDemoRoute();
@@ -736,7 +743,7 @@ async function loadDemoRoute(play = true) {
   try {
     const { name, points } = parseGpx(await (await fetch(DEMO_ROUTE)).text());
     setRoute(name, points);
-    if (play) $('btnReplayRoute').click();
+    if (play) rideRoute();
   } catch (e) {
     toast("Couldn't load the demo route: " + e.message);
   }
@@ -746,7 +753,6 @@ $('btnPick').onclick = () => {
   mapMsg('Tap a trail on the map to start riding from there');
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
 };
-$('btnStopSim').onclick = () => stopAll();
 $('speedup').onchange = () => { if (state.source instanceof ReplaySource) state.source.speedup = +$('speedup').value; };
 $('truthOffset').oninput = () => {
   const v = +$('truthOffset').value;
@@ -775,9 +781,10 @@ function setRoute(name, points, { quiet = false } = {}) {
   state.route.name = name;
   drawRoute();
   if (!quiet) map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
-  $('btnReplayRoute').disabled = false; $('btnClearRoute').disabled = false;
-  if (!quiet) toast(`Route loaded: ${name} (${fmtDist(state.route.length)})`);
+  $('btnClearRoute').disabled = false;
+  if (!quiet) toast(`Route loaded: ${name} (${fmtDist(state.route.length)}). Tap ▶ Start to ride it`);
   if (state.live) { state.lastRefreshT = 0; if (state.fix) onFix(state.fix); }
+  else rideRoute({ autoplay: false }); // ready to ride: ▶ Start under the map
   ensureArea(points[0], 2000).catch(() => {});
 }
 function drawRoute() {
@@ -785,20 +792,22 @@ function drawRoute() {
   if (!state.route) return;
   L.polyline(state.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 3, opacity: 0.6, dashArray: '6 6' }).addTo(routeLayer);
 }
-$('btnReplayRoute').onclick = () => {
+/** Ride the loaded route from its start (autoplay) or just get the rider ready there */
+function rideRoute({ autoplay = true } = {}) {
   if (!state.route) return;
   state.route.lastIndex = 0;
   // Preload trail tags along the route so surfaces can be matched.
   // The start first; the rest of the route downloads in the background, behind whatever is around you.
   ensureArea(state.route.points[0], 1000).catch(() => {});
   for (let i = 0; i < state.route.points.length; i += Math.max(1, Math.floor(state.route.points.length / 10))) ensureArea(state.route.points[i], 1500, { background: true }).catch(() => {});
-  startReplay(state.route.points, state.route.name);
-};
+  startReplay(state.route.points, state.route.name, { autoplay });
+}
 $('btnClearRoute').onclick = () => clearRoute();
 function clearRoute() {
+  if (state.sim && !state.simRoute) stopAll(); // a ride along this route ends with it
   state.route = null; routeLayer.clearLayers();
   if (state.live) { state.chunks = []; state.lastRefreshT = 0; aheadLayer.clearLayers(); if (state.fix) onFix(state.fix); }
-  $('btnReplayRoute').disabled = true; $('btnClearRoute').disabled = true;
+  $('btnClearRoute').disabled = true;
 };
 
 // As-of date
@@ -924,7 +933,7 @@ const routeUI = initRoutePanel({
   onRide: (seg) => {
     const r = state.route;
     if (!r) return;
-    if (!seg) { $('btnReplayRoute').click(); return; }
+    if (!seg) { rideRoute(); return; }
     const pts = slice(r.points, r.cum, seg.d0, seg.d1);
     ensureArea(pts[0], 1000).catch(() => {});
     startReplay(pts, `Segment ${fmtDist(seg.d0)}–${fmtDist(seg.d1)}`, { route: new RouteFollower(pts), part: { d0: seg.d0, total: r.length } });

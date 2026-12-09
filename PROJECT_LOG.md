@@ -123,6 +123,19 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## One Start/Stop button for route rides; uploaded routes can be scrolled right away (2026-12-09)
+
+- **User asked for:** having both "Stop" and "Replay route" (which only jumped back to the start) was confusing. They wanted a single Start/Stop that resumes from wherever you are, including after scrolling. Uploaded GPX routes should be scrollable just like the demo.
+- **Now:**
+  - Loading any route (GPX, A→B or the demo) sets up a paused ride at its start (`rideRoute({autoplay:false})`) without moving the map. The ride bar is there right away, and the graph can be dragged before starting.
+  - The ride bar's button reads **▶ Start** (ride from here) / **■ Stop** (pause here) / **↺ Start again** (at the end). The demo autoplays.
+  - ✕ shows only for segment and map-tap rides. With a route loaded it goes back to the whole route, paused at its start.
+  - "Replay route" and the separate "Stop" in Test tools are gone. Live GPS's button is now **▶ GPS / ■ GPS**, so it isn't confused with the ride's Start. Stopping GPS with a route loaded gets the ride ready again.
+- **Tested:**
+  - Upload → ▶ Start, paused at 0 m, ✕ hidden. Start → ■ Stop, moving. Stop → holds at 74 m.
+  - Drag to 984 m → Start rides on from there. At the end → ↺ Start again. Demo → ■ Stop, moving.
+  - Right after an upload, dragging 60% of the strip moved to 1.4 km (5.0%) and the ride stayed paused.
+
 ## Scroll the ride by dragging the Trail ahead graph; slider bar removed (2026-12-09)
 
 - **Decision (user):** dragging the terrain graph is more intuitive than a separate slider, and the slider bar didn't always show where it should.
