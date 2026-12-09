@@ -2,9 +2,16 @@
 // The grid cell has one elevation. Temperatures are corrected to the real point's elevation
 // (about 6.5 °C colder per 1000 m higher), so a pass can freeze while the valley stays wet.
 
+import { idbGet, idbSet } from './store.js';
+
 const GRID = 0.05;
 const LAPSE = 0.0065; // °C per meter
-const cache = new Map();
+const FRESH = 3600e3; // live weather is reused for an hour (it's hourly data), on this device across visits
+const STALE_OK = 24 * 3600e3; // if Open-Meteo refuses (e.g. 429), day-old data beats none
+const cache = new Map(); // key -> { t, job }
+// After Open-Meteo says "too many requests", don't ask again for a minute: fail fast so the estimate
+// goes ahead without weather (it says so and widens its spread) instead of every check waiting ~30 s.
+let blockedUntil = 0;
 const VARS = [
   'precipitation', 'soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm',
   'soil_temperature_0cm', 'temperature_2m', 'et0_fao_evapotranspiration',
@@ -20,11 +27,34 @@ export function getWeather(p, asOf = null) {
   const gx = Math.round(p.lon / GRID) * GRID;
   const day = asOf ? ymd(asOf) : 'live';
   const key = `${gy.toFixed(2)}:${gx.toFixed(2)}:${day}`;
-  if (!cache.has(key)) {
-    const job = fetchSeries(gy, gx, asOf).catch((e) => { cache.delete(key); throw e; });
-    cache.set(key, job);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < FRESH) return hit.job;
+  const job = loadSeries(key, gy, gx, asOf).catch((e) => { cache.delete(key); throw e; });
+  cache.set(key, { t: Date.now(), job });
+  return job;
+}
+
+const toSeries = (j) => new Series(j.hourly.time.map((t) => Date.parse(t + 'Z')), j.hourly, j.elevation);
+
+/** Device cache first (IndexedDB), then the network; fall back to older saved data if the network says no. */
+async function loadSeries(key, lat, lon, asOf) {
+  const saved = await idbGet('wx:' + key).catch(() => null);
+  // A past day that ended more than 3 days ago won't change any more; live data is good for an hour.
+  const settled = asOf && Date.now() - asOf > 5 * 864e5;
+  if (saved && (settled || Date.now() - saved.t < FRESH)) return toSeries(saved.d);
+  try {
+    const d = await fetchSeries(lat, lon, asOf);
+    idbSet('wx:' + key, { t: Date.now(), d }).catch(() => {});
+    return toSeries(d);
+  } catch (e) {
+    if (saved && Date.now() - saved.t < STALE_OK) {
+      console.warn('weather: using saved data from', new Date(saved.t).toLocaleTimeString(), e);
+      const mem = cache.get(key);
+      if (mem) mem.t = Date.now() - FRESH + 5 * 60e3; // try the network again in 5 min
+      return toSeries(saved.d);
+    }
+    throw e;
   }
-  return cache.get(key);
 }
 
 async function fetchSeries(lat, lon, asOf) {
@@ -40,15 +70,16 @@ async function fetchSeries(lat, lon, asOf) {
     u.searchParams.set('past_days', '6');
     u.searchParams.set('forecast_days', '3');
   }
-  let res;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  if (Date.now() < blockedUntil) throw new Error('Open-Meteo: rate limited, waiting');
+  let res = await fetch(u);
+  if (res.status === 429) { // one short retry (per-minute limits clear quickly), then back off for a minute
+    await new Promise((r) => setTimeout(r, 2000));
     res = await fetch(u);
-    if (res.status !== 429) break;
-    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1) ** 2)); // rate limited: back off
+    if (res.status === 429) blockedUntil = Date.now() + 60e3;
   }
   if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
   const j = await res.json();
-  return new Series(j.hourly.time.map((t) => Date.parse(t + 'Z')), j.hourly, j.elevation);
+  return { hourly: j.hourly, elevation: j.elevation }; // keep only what's used, for the device cache
 }
 
 class Series {

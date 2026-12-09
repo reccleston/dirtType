@@ -1,7 +1,7 @@
-// Service worker: keep the app shell and recently seen map tiles available offline.
+// Service worker: keep the app shell, recently seen map tiles and terrain tiles available offline.
 // Live data (weather, soil, trail map) always goes to the network; the app caches what it needs itself.
 
-const VERSION = 'dirttype-v7';
+const VERSION = 'dirttype-v8';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'samples/calmer-than.gpx', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/assess.js', 'js/elevation.js', 'js/geo.js', 'js/lookahead.js', 'js/model.js',
@@ -11,6 +11,8 @@ const SHELL = [
 ];
 const TILE_CACHE = 'dirttype-tiles';
 const MAX_TILES = 1500;
+const ELEV_CACHE = 'dirttype-elev'; // terrain (elevation) tiles, ~95 KB each
+const MAX_ELEV = 400; // ~38 MB
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -18,7 +20,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== TILE_CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== TILE_CACHE && k !== ELEV_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -27,16 +29,20 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
 
-  // Map tiles: cache first, so trails you've viewed still show without signal.
-  if (/tile\.openstreetmap\.org|tile\.opentopomap\.org/.test(url.hostname)) {
+  // Map tiles and terrain (elevation) tiles: cache first, so places you've been work without signal.
+  // Terrain tiles never change, so they're also never re-downloaded.
+  const tileCache = /tile\.openstreetmap\.org|tile\.opentopomap\.org/.test(url.hostname) ? [TILE_CACHE, MAX_TILES]
+    : url.pathname.startsWith('/elevation-tiles-prod/') ? [ELEV_CACHE, MAX_ELEV] : null;
+  if (tileCache) {
+    const [name, max] = tileCache;
     e.respondWith(
-      caches.open(TILE_CACHE).then(async (c) => {
+      caches.open(name).then(async (c) => {
         const hit = await c.match(e.request);
         if (hit) return hit;
         const res = await fetch(e.request);
         if (res.ok) {
           c.put(e.request, res.clone());
-          c.keys().then((keys) => { if (keys.length > MAX_TILES) keys.slice(0, keys.length - MAX_TILES).forEach((k) => c.delete(k)); });
+          c.keys().then((keys) => { if (keys.length > max) keys.slice(0, keys.length - max).forEach((k) => c.delete(k)); });
         }
         return res;
       }),

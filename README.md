@@ -2,7 +2,7 @@
 
 See the ground you're biking or hiking on right now, and what's coming up on the trail ahead. Dirt runs firm → tacky → soft → muddy → sloppy, and pavement is its own type, **Road**. Ice is a separate **❄ flag** (blue stripes) that can sit on top of any of them: black ice on a road, or frozen ground on a trail.
 
-It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and soil moisture, and slope. When you turn it on, your phone's vibration sharpens the estimate. Your own reports also correct it. Every prediction lists why.
+It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and soil moisture, and slope from AWS Terrain Tiles (USGS elevation). When you turn it on, your phone's vibration sharpens the estimate. Your own reports also correct it. Every prediction lists why.
 
 ## Use it
 
@@ -67,8 +67,8 @@ The test tools are in the right-hand panel (⚙︎ on the phone):
 | `js/vibration.js` | Motion sensor, vibration-to-evidence analyzer, vibration simulator |
 | `js/osm.js` | Overpass trail loading, tile cache, surface tag interpretation |
 | `js/soil.js` | USDA Soil Data Access lookups |
-| `js/weather.js` | Open-Meteo weather and soil moisture |
-| `js/elevation.js` | Elevation for slope |
+| `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
+| `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
 | `js/lookahead.js` | Snaps you to a trail and traces where it goes next |
 | `js/assess.js` | Runs the model over trail stretches |
 | `js/tracker.js` | Live GPS, replay, GPX |
