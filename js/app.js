@@ -13,7 +13,7 @@ import { MotionSensor, VibrationAnalyzer, simulatedRms } from './vibration.js';
 import { addReport, loadReports, clearReports, exportReports } from './reports.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
-import { haversine, fmtDist, nearestOnPolyline } from './geo.js';
+import { haversine, fmtDist } from './geo.js';
 
 const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead
@@ -119,10 +119,9 @@ function onFix(fix) {
   state.fix = fix;
 
   if (!youMarker) makeYouMarker(fix);
-  else if (!scrub.dragging) { youMarker.setLatLng([fix.lat, fix.lon]); youMarker.setIcon(youIcon(fix.speed > 0.8 ? fix.heading : null)); }
-  setRiderDraggable(state.sim);
+  else { youMarker.setLatLng([fix.lat, fix.lon]); youMarker.setIcon(youIcon(fix.speed > 0.8 || fix.scrub ? fix.heading : null)); }
   renderSimBar();
-  if (state.follow && !scrub.dragging) map.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 16), { animate: false });
+  if (state.follow) map.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 16), { animate: false });
 
   ensureArea(fix, 2500).then(() => mapMsg(null)).catch(() => mapMsg("Couldn't load trail map (offline?)"));
 
@@ -232,36 +231,43 @@ function updateHere() {
 }
 
 // ---------- Scrubbing a test ride ----------
-const scrub = { dragging: false, wasPlaying: false, lastSeek: 0, pending: null, timer: null };
+// A 0–100% slider in the test-ride bar. Touching it pauses the ride and jumps the rider to that point.
+const scrub = { active: false, lastSeek: 0, pending: null, timer: null };
+const SEEK_MAX = 1000; // slider resolution: 0.1% of the route
 
 function makeYouMarker(fix) {
-  youMarker = L.marker([fix.lat, fix.lon], { icon: youIcon(fix.heading), zIndexOffset: 1000, draggable: true, autoPan: true }).addTo(map);
-  youMarker.dragging.disable();
-  youMarker.on('dragstart', () => {
-    const src = state.source;
-    if (!(src instanceof ReplaySource)) return;
-    scrub.dragging = true;
-    scrub.wasPlaying = !src.paused;
-    src.pause();
-    state.follow = false; $('recenter').classList.remove('hidden');
-  });
-  youMarker.on('drag', (e) => {
-    const src = state.source;
-    if (!(src instanceof ReplaySource)) return;
-    const m = nearestOnPolyline(src.points, src.cum, { lat: e.latlng.lat, lon: e.latlng.lng });
-    if (!m) return;
-    youMarker.setLatLng([m.point.lat, m.point.lon]); // stay on the route
-    scrubTo(m.along);
-  });
-  youMarker.on('dragend', () => {
-    scrub.dragging = false;
-    flushScrub();
-    if (scrub.wasPlaying) state.source?.resume?.();
-    renderSimBar();
-  });
+  youMarker = L.marker([fix.lat, fix.lon], { icon: youIcon(fix.heading), zIndexOffset: 1000 }).addTo(map);
 }
 
-// Seek at most every 120 ms while dragging; always land on the final spot.
+function beginScrub() {
+  const src = state.source;
+  if (!(src instanceof ReplaySource)) return;
+  scrub.active = true;
+  if (!src.paused) src.pause();
+  state.follow = true; $('recenter').classList.add('hidden'); // keep the rider in view while scrubbing
+  renderSimBar();
+}
+function endScrub() {
+  if (!scrub.active) return;
+  scrub.active = false;
+  flushScrub();
+  renderSimBar();
+}
+$('simSeek').addEventListener('pointerdown', beginScrub);
+$('simSeek').addEventListener('keydown', beginScrub);
+$('simSeek').addEventListener('input', () => {
+  const src = state.source;
+  if (!(src instanceof ReplaySource)) return;
+  if (!scrub.active) beginScrub();
+  const d = (+$('simSeek').value / SEEK_MAX) * src.length;
+  setSeekLabel(d, src.length);
+  scrubTo(d);
+});
+$('simSeek').addEventListener('change', endScrub);
+$('simSeek').addEventListener('pointerup', endScrub);
+$('simSeek').addEventListener('keyup', endScrub);
+
+// Seek at most every 120 ms while sliding; always land on the final spot.
 function scrubTo(d) {
   scrub.pending = d;
   const wait = 120 - (Date.now() - scrub.lastSeek);
@@ -276,11 +282,10 @@ function flushScrub() {
   state.source.seek(d);
 }
 
-function setRiderDraggable(on) {
-  if (!youMarker) return;
-  if (on && !youMarker.dragging.enabled()) youMarker.dragging.enable();
-  if (!on && youMarker.dragging.enabled()) youMarker.dragging.disable();
-  youMarker.getElement()?.classList.toggle('you-drag', on);
+function setSeekLabel(d, len) {
+  const pct = len > 0 ? Math.round((d / len) * 100) : 0;
+  $('simPos').textContent = `${pct}% · ${fmtDist(d)}`;
+  $('simSeek').style.setProperty('--p', `${len > 0 ? (d / len) * 100 : 0}%`);
 }
 
 /** Going backwards: drop the trail you "haven't ridden yet" from history and the map. */
@@ -297,7 +302,12 @@ function renderSimBar() {
   $('simBar').classList.toggle('hidden', !on);
   if (!on) return;
   $('simPause').textContent = src.paused ? '▶' : '⏸';
-  $('simPos').textContent = `${fmtDist(src.along)} / ${fmtDist(src.length)}`;
+  $('simPause').title = src.paused ? 'Resume the test ride' : 'Pause the test ride';
+  if (!scrub.active) { // don't fight the finger
+    $('simSeek').value = Math.round((src.along / src.length) * SEEK_MAX);
+    setSeekLabel(src.along, src.length);
+  }
+  $('simLen').textContent = fmtDist(src.length);
 }
 $('simPause').onclick = () => {
   const src = state.source;
@@ -497,7 +507,6 @@ function stopAll() {
   state.source?.stop();
   state.source = null;
   state.live = false; state.sim = false;
-  setRiderDraggable(false);
   renderSimBar();
   $('btnGo').textContent = '▶ Start';
   $('btnGo').classList.add('primary');
@@ -631,10 +640,10 @@ function startReplay(points, label) {
   state.source = new ReplaySource(points, onFix, {
     speedup: +$('speedup').value,
     pace: state.mode === 'bike' ? 5 : 1.3,
-    onEnd: () => { toast('End of the route. Drag the rider back to look again, or ✕ to finish'); renderSimBar(); },
+    onEnd: () => { toast('End of the route. Slide back to look again, or ✕ to finish'); renderSimBar(); },
   });
   state.source.start();
-  setTimeout(() => toast('Tip: drag the orange rider back and forth along the route'), 2500);
+  setTimeout(() => toast('Tip: slide the bar under the map to jump anywhere along the route'), 2500);
   $('btnStopSim').disabled = false;
   toast(`${label} started${state.vibe.enabled ? '' : '. Turn on Vibration to see it sharpen the estimate'}`);
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
@@ -761,6 +770,9 @@ let toastTimer;
 function toast(msg) {
   const t = $('toast');
   t.textContent = msg; t.classList.remove('hidden');
+  // During a test ride, sit just above the slider bar instead of on top of it.
+  const bar = $('simBar');
+  t.style.bottom = bar.classList.contains('hidden') ? '' : `${Math.round(innerHeight - bar.getBoundingClientRect().top + 10)}px`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
 }

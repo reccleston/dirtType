@@ -50,9 +50,11 @@
       <div id="mapMsg" class="map-msg hidden"></div>
       <button id="recenter" class="fab hidden" title="Follow my position">◎</button>
       <div id="simBar" class="sim-bar hidden">
-        <button id="simPause" title="Pause or resume the test ride">⏸</button>
-        <span id="simPos">0 m</span>
-        <span class="sim-hint">drag the rider to scrub</span>
+        <button id="simPause" title="Pause the test ride">⏸</button>
+        <div class="seek">
+          <input id="simSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="Position along the route">
+          <div class="seek-lbl"><span>0%</span><span id="simPos">0% · 0 m</span><span>100% · <span id="simLen"></span></span></div>
+        </div>
         <button id="simEnd" title="End the test ride">✕</button>
       </div>
     </main>

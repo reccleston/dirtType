@@ -123,6 +123,12 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Route slider replaces dragging the rider (2026-12-09)
+
+- Dragging the rider marker on the map wasn't clear: it was hard to grab, and it wasn't obvious it could be dragged. It is replaced by a **horizontal 0–100% slider** in the test-ride bar (`#simSeek`, 0–1000, so 0.1% steps). Touching it **pauses the ride** (it does not auto-resume) and seeks, at most every 120 ms while sliding, landing on the final spot. The map follows the rider while you slide. The label shows "NN% · distance"; the ends show 0% and 100% · route length. The 0% end label hides under 380 px.
+- Tested at phone width: sliding mid-ride paused at 78% (22 km), and ▶ carried on riding from there. Toasts are now placed just above the slider bar (measured from its position), because the welcome toast was covering it.
+- Testing note: after many cache-cleared loads in one day, Open-Meteo returned **429** for weather and elevation from this Mac, so the card stayed empty during the slider test. That was a testing artifact; normal use makes ~1 weather call per 5 km cell.
+
 ## Faster first load (2026-12-09)
 
 **Measured cold, at Blue Hills MA, nothing cached:** weather 0.04 s, elevation 0.08 s, soil 0.3 s (6 more cells 0.4 s), **one trail-map tile ~10 s, the 2.5 km area around you ~70 s.** Overpass is the whole problem. Only maps.mail.ru was answering properly that day, at ~12 s per request whatever the size: 1 km, 2 km and 4 km boxes all took the same. overpass-api.de gave 502s or 30 s timeouts. private.coffee answered 200 with an HTML "runtime error" page, which the JSON check rejects. So the fix is about **request count and order**, not tile size.
