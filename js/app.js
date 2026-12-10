@@ -20,7 +20,7 @@ const AHEAD = 2000; // meters to look ahead along a loaded route
 const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v19 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v20 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -410,7 +410,7 @@ $('simPause').onclick = () => {
   renderSimBar();
 };
 $('simEnd').onclick = () => { // end a segment or map-tap ride; with a route loaded, go back to riding the whole route
-  if (state.route) { rideRoute({ autoplay: false }); toast('Back to the whole route. ▶ Start to ride it'); } else { stopAll(); toast('Test ride ended'); }
+  if (state.route) { rideRoute({ autoplay: false }); toast('Back to the whole route. ▶ Start to ride it'); } else { resetMap(); toast('Test ride ended'); }
 };
 
 // ---------- Rendering ----------
@@ -838,6 +838,7 @@ $('btnDemo').onclick = () => loadDemoRoute();
 async function loadDemoRoute(play = true) {
   try {
     const { name, points } = parseGpx(await (await fetch(DEMO_ROUTE)).text());
+    newRoute();
     setRoute(name, points);
     if (play) rideRoute();
   } catch (e) {
@@ -867,11 +868,17 @@ $('gpxFile').onchange = async (e) => {
   if (!file) return;
   const { name, points } = parseGpx(await file.text());
   if (points.length < 2) { toast('No track points in that file'); return; }
+  newRoute();
   setRoute(name, points);
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
   routeUI.showRoute(name, points); // the whole route, start to finish
   e.target.value = '';
 };
+/** Before loading a new route: drop the old one, its rider and trail, and the route panel's old result. The new route's view replaces it. */
+function newRoute({ keepPanel = false } = {}) {
+  if (!keepPanel) { routeUI.clear(); routeUI.close(); }
+  resetMap({ home: false });
+}
 function setRoute(name, points, { quiet = false } = {}) {
   state.route = new RouteFollower(points);
   state.route.name = name;
@@ -900,11 +907,65 @@ function rideRoute({ autoplay = true } = {}) {
 }
 $('btnClearRoute').onclick = () => clearRoute();
 function clearRoute() {
-  if (state.sim && !state.simRoute) stopAll(); // a ride along this route ends with it
+  routeUI.clear(); routeUI.close(); // the route panel's lines and pins too
+  resetMap();
+  toast(state.live ? 'Route cleared' : 'Cleared');
+}
+
+/**
+ * A fresh start, like clearing directions in a map app: the route, the test rider, its colored trail and the
+ * look-ahead all go, and the map goes back to you. With live GPS on, you (and your trip) stay; only the route goes.
+ */
+function resetMap({ home = true } = {}) {
   state.route = null; routeLayer.clearLayers();
-  if (state.live) { state.chunks = []; state.lastRefreshT = 0; aheadLayer.clearLayers(); if (state.fix) onFix(state.fix); }
   $('btnClearRoute').disabled = true;
-};
+  if (state.live) {
+    state.chunks = []; state.lastRefreshT = 0; aheadLayer.clearLayers();
+    state.follow = true; $('recenter').classList.add('hidden');
+    if (state.fix) onFix(state.fix);
+  } else {
+    stopAll();
+    resetRide();
+    if (youMarker) { map.removeLayer(youMarker); youMarker = null; }
+    state.here = null;
+    resetNowCard();
+  }
+  abLabel();
+  if (home) goHome();
+}
+
+function resetNowCard() {
+  const b = $('badge');
+  b.textContent = '—'; b.style.background = ''; b.classList.remove('icy', 'long');
+  $('nowLabel').textContent = 'Start GPS or a test ride';
+  $('nowSub').textContent = 'Or tap any trail on the map to check it';
+  $('confPct').textContent = '';
+  for (const bar of $('dist').children) {
+    bar.querySelector('.fill').style.height = '0%';
+    bar.querySelector('.ghost').style.display = 'none';
+  }
+  for (const id of ['hazard', 'vibeLine', 'aheadNote']) $(id).classList.add('hidden');
+  $('whyList').innerHTML = '';
+  drawStrip($('strip'), { chunks: [], history: [], traveled: 0 });
+  $('stripTitle').textContent = 'Trail ahead';
+  $('stripMeta').textContent = '';
+}
+
+/**
+ * Back to you: your live position; else where you are now, if the phone already lets the app see it
+ * (no new permission prompt); else the view dirtType opened with.
+ */
+async function goHome() {
+  if (state.live && state.fix) { map.setView([state.fix.lat, state.fix.lon], Math.max(map.getZoom(), 16)); return; }
+  const back = () => map.flyTo(homeView.center, homeView.zoom, { duration: 0.6 });
+  try {
+    const perm = await navigator.permissions?.query({ name: 'geolocation' });
+    if (perm?.state !== 'granted') { back(); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => map.flyTo([pos.coords.latitude, pos.coords.longitude], 15, { duration: 0.6 }),
+      back, { timeout: 5000, maximumAge: 60000 });
+  } catch { back(); }
+}
 
 // As-of date
 const maxDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -978,6 +1039,7 @@ window.addEventListener('resize', () => renderNow(shiftedChunks()));
 const last = JSON.parse(localStorage.getItem('dirttype:lastView') || 'null');
 if (last) map.setView([last.lat, last.lon], last.z);
 else map.setView([42.445, -71.1], 13); // Middlesex Fells, MA
+const homeView = { center: map.getCenter(), zoom: map.getZoom() }; // where Clear takes you back to (when your location isn't known)
 map.on('moveend', () => {
   const c = map.getCenter();
   localStorage.setItem('dirttype:lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: map.getZoom() }));
@@ -1021,8 +1083,9 @@ const routeUI = initRoutePanel({
   // The analyzed route (A→B or GPX) is also the one live GPS looks ahead along
   onRoute: (route, gpxName) => {
     setTimeout(abLabel, 0);
-    if (!route) { if (state.route) clearRoute(); return; }
+    if (!route) { resetMap(); return; } // the panel's Clear
     if (gpxName && state.route?.points === route.points) return;
+    if (!gpxName) newRoute({ keepPanel: true }); // a new A→B result replaces whatever was there
     setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true });
   },
   // Ride the analyzed route, or only the picked segment of it (the slider then spans the segment)

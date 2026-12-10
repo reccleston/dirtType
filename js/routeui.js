@@ -364,16 +364,17 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     onShow?.(false);
   }
   $('rpClose').onclick = close;
-  $('rpClear').onclick = () => {
+  /** Forget the A→B or GPX result: lines, pins, inputs. The panel stays as it is (open or closed). */
+  function clear() {
     layer.clearLayers();
     for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
     $('inA').value = ''; $('inB').value = '';
     st.res = null;
     leaveGpx();
     $('rpResults').classList.add('hidden');
-    onRoute?.(null);
     showHover(null);
-  };
+  }
+  $('rpClear').onclick = () => { clear(); onRoute?.(null); };
 
   // ---- Uploaded route (GPX): the whole route at once, then optionally a segment of it ----
   function removePins() {
@@ -535,7 +536,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     return { ...F, route, chunks };
   }
 
-  return { open, close, setPoint, showRoute, handleMapClick, hasGpx: () => !!st.gpx, isOpen: () => !$('routePanel').classList.contains('hidden') };
+  return { open, close, clear, setPoint, showRoute, handleMapClick, hasGpx: () => !!st.gpx, isOpen: () => !$('routePanel').classList.contains('hidden') };
 }
 
 const severity = (i) => (i === ROAD_INDEX ? 0 : i);

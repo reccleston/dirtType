@@ -123,6 +123,21 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Clear and new routes start fresh (2026-12-09, v20)
+
+- **Before:** Clear removed only the route line. The test rider, its colored trail, the Trail ahead graph and the top card stayed where the route had been.
+- **Clear** (in the route panel, Settings → Clear route, or ✕ on a map-tap ride) now works like clearing directions in a map app:
+  - The route, the rider, its trail and the look-ahead go, and the top card goes back to "Start GPS or a test ride".
+  - **Where the map goes:**
+    - With live GPS on, it centers on you, and the trip keeps recording.
+    - Otherwise, if the phone already lets the app see your location, it goes there (one quick reading, with no new permission prompt).
+    - Otherwise it returns to the view the app opened with.
+- **A new route** (GPX, demo, or a new A→B result) first removes the old route, its rider and trail, and the panel's old result, then shows the new route.
+- **Test (desktop browser):**
+  - Clearing the demo left nothing on the map and returned to the opening view.
+  - Loading a 28 km route and then an 11.6 km one left only the second on the map, with the same line extent as loading it alone.
+  - Clear with live GPS on kept the rider centered and the trip still recording.
+
 ## README for everyone (2026-12-09)
 
 - The README no longer assumes a Mac and an iPhone. It covers installing on iPhone and Android, and using any computer for planning.
