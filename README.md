@@ -14,7 +14,7 @@ Open **https://reccleston.github.io/dirtType/** in your phone's browser. There's
 
 It works anywhere you have signal. The app and the map tiles you've already seen also work offline.
 
-**Privacy in the app:** a GPX you load is read on the phone and never saved or uploaded; it's gone when you close the app. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass mirrors, Open-Meteo, AWS terrain tiles, the OSM tile server, USDA soil data and the MRLC tree canopy server; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail, tree canopy and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them (your reports and settings stay).
+**Privacy in the app:** a GPX you load is read on the phone and never saved or uploaded; it's gone when you close the app. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass servers (private.coffee, overpass-api.de, kumi.systems) or OpenFreeMap, Open-Meteo, AWS terrain tiles, the OSM tile server, USDA soil data and the MRLC tree canopy server; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail, tree canopy and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them (your reports and settings stay).
 
 Personal GPX routes go in `routes/`, which is git-ignored, so they never leave your computer. The only published route is the demo, `samples/calmer-than.gpx`, a copy with the author and Strava metadata removed.
 
@@ -39,6 +39,13 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 4. With a route loaded (a GPX file or A→B), the **Trail ahead** strip shows the next 2 km of it: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m". Without a route, live GPS shows a **likely path**: the next 1 km of the way you're on, as a light dotted line marked "a guess". It only appears once the app is fairly sure which way you're heading and that you're on the way, and it redraws when you turn. Test rides never guess.
 5. **▶ GPS records your trip** until you tap **■ GPS**. Then "Your trip" shows the distance, time and terrain by type, with **Save GPX** to download the track with terrain per point. The trip is kept in memory only; nothing is saved unless you tap Save GPX.
 6. Tap **✎ Report** to log what the ground is really like (any of the types, including Road, or **❄ Icy/frozen**). Reports override predictions nearby for about a day, and wetter weather extends that.
+
+**Where the trail map comes from:** the free public Overpass servers, used one at a time. The app sticks with one until it fails, then gives that server a rest and moves to the next:
+- **"Slow down" replies:** the rest is as long as the server asks, or 1 minute, doubling while it keeps happening.
+- **Errors:** 2 minutes, doubling up to an hour.
+- **A ban:** a day.
+
+It never asks two servers for the same thing, runs at most 2 requests at once, and waits a minute before retrying a trail-map area that failed. If every server is resting, it uses OpenFreeMap's map tiles instead. Those have every road and trail, but only "paved" or "unpaved" rather than dirt, gravel and so on. Popups then say "OSM via OpenFreeMap (simplified)". Settings shows which source is in use and which servers are resting.
 
 ## Search and A→B
 
@@ -79,7 +86,8 @@ The test tools are in the right-hand panel on a computer, or under ⚙︎ on a p
 |---|---|
 | `js/model.js` | Condition ladder, the prior from map, soil, weather and slope, and Bayesian fusion |
 | `js/vibration.js` | Motion sensor, vibration-to-evidence analyzer, vibration simulator |
-| `js/osm.js` | Overpass trail loading, tile cache, surface tag interpretation |
+| `js/osm.js` | Trail map loading (one Overpass server at a time, resting any that fail), tile cache, surface tag interpretation |
+| `js/vectortiles.js` | Fallback trail map from OpenFreeMap vector tiles when every Overpass server is resting |
 | `js/soil.js` | USDA Soil Data Access lookups |
 | `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |

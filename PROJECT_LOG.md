@@ -123,6 +123,55 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Trail map: one server at a time, resting failures, OpenFreeMap fallback (2026-12-09, v22)
+
+- **Why:** during development, overpass-api.de began answering this network with "permanently banned". The old loader made the most of whichever mirror was fastest, which is rude to shared servers:
+  - After 4 s it sent the same query to a second mirror.
+  - It retried each area 3 times.
+  - When an area failed it was dropped at once, so live GPS (one fix a second) and test rides asked for it again on the next fix.
+  - Aborting a slow request in the browser doesn't stop the query on the server.
+  - The privacy button, used after every test, wiped the 14-day tile cache, so each test refetched everything.
+- **Servers surveyed (2026-12-09):**
+
+  | Server | Status |
+  |---|---|
+  | overpass.private.coffee | Works, CORS, data from 2026-07-24; intermittent 500s and HTML errors |
+  | overpass-api.de (incl. z. and lz4.) | Bans this network; fine for everyone else |
+  | overpass.kumi.systems | Database missing, HTTP 504 |
+  | overpass.openstreetmap.fr, overpass.osm.ch, overpass.nchc.org.tw | Whitelisted users only (and .ch is Switzerland-only data) |
+  | overpass.osm.jp | Gone (DNS) |
+  | ohsome API (HeiGIT) | v1 shut down 30 Nov 2026; v2 needs an API key, which a public app can't carry |
+  | mail.ru, openstreetmap.ru | Left out (removed earlier at the user's request) |
+  | OpenFreeMap vector tiles | Free, no key, CDN, CORS, weekly builds (current: 2026-11-22). Zoom-14 "transportation" layer has class, subclass, paved/unpaved, bridge/tunnel, access, bicycle, foot, mtb_scale; no names, no OSM ids |
+
+- **New loader (`js/osm.js`):**
+  - Servers in order: private.coffee, overpass-api.de, kumi.systems.
+  - **Sticky:** keep the current server until it fails; never switch for speed or switch back on its own.
+  - **Rests:**
+    - 429: Retry-After, or 1 min doubling (up to 30 min).
+    - 403 or "banned": 24 h.
+    - 5xx, HTML, no answer in 35 s, or network error: 2 min doubling (up to 1 h).
+    - A query that timed out: 1 min.
+  - Rests are kept in localStorage (`dirttype:overpass`). It holds no places, so "Clear saved places" keeps it.
+  - At most 2 requests at once, at least 1 s between starts, and no hedging.
+  - A failed area isn't retried for 60 s.
+  - When every server is resting, it uses, in order: an expired cached copy, the old osm2 copy, a saved simplified copy (≤ 3 days), or OpenFreeMap.
+  - The simplified copy is kept only 3 days, so the full data is fetched once a server is healthy again.
+- **OpenFreeMap fallback (`js/vectortiles.js`):**
+  - A small protobuf/MVT reader for the transportation layer.
+  - Lines are clipped to their own tile, so the overlap buffers don't double up.
+  - Junctions are rebuilt from coordinates rounded to ~1 m. Ways get stable negative ids.
+  - Classes map to OSM highway values, with the same exclusions as the Overpass query (steps, platforms, corridors, motorways, access=no).
+  - Ways carry `_via: 'OpenFreeMap'` for popups.
+- **Settings** shows "Trail map from …" and any resting servers, with when their rest ends.
+- **Test:**
+  - Real servers from this network: all three failed (HTML, 502, 504). It fell back to OpenFreeMap with 4,052 ways in 34 s, most of it waiting on the failures.
+  - With all resting, a new area made no Overpass requests: 3,440 ways in 3 s, and asking again was instant.
+  - On simplified data, unpaved paths read as "Unpaved", and the likely path traced 1.1 km across 3 joined ways.
+  - **Simulated replies:**
+    - private.coffee 429 with Retry-After 120: it rested 120 s, the app switched to overpass-api.de and stayed there for the next two areas.
+    - A "banned" reply: a 24 h rest, then on to kumi.systems.
+
 ## Tree canopy, slope direction, road sensors and a "Later" outlook (2026-12-09, v21)
 
 - **Tree canopy (NLCD 2021, 30 m):**
@@ -381,7 +430,6 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - Learn per-trail corrections from reports, such as "this trail is always wetter than predicted".
 - Native iOS wrapper if screen-off tracking is needed.
 - Validate the dirt/frost side of the surface model too (soil temperature networks such as SCAN/USCRN), not just pavement.
-- More trail-map (Overpass) servers or a fallback: overpass-api.de now refuses requests from the development network (see v21).
 - Compare BRouter alternatives (`alternativeidx` 1–3) to choose the driest or least icy option.
 
 ## Progress

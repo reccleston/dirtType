@@ -1,6 +1,6 @@
 // dirtType: what's the ground like here, and what's coming up?
 
-import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay, graph } from './osm.js';
+import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay, graph, mapSourceStatus } from './osm.js';
 import { onSoilArrived } from './soil.js';
 import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js';
 import { assessPath, assessPoint, assessWaysInView, timeline, evaluate } from './assess.js';
@@ -20,7 +20,7 @@ const AHEAD = 2000; // meters to look ahead along a loaded route
 const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v21 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v22 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -605,7 +605,7 @@ function tagsHtml(tags) {
   const keys = ['highway', 'footway', 'surface', 'tracktype', 'smoothness', 'lit', 'bridge', 'tunnel'];
   const kv = keys.filter((k) => tags[k]).map((k) => `${k}=${tags[k]}`);
   if (!tags.surface && tags.highway !== 'none') kv.push('surface not mapped');
-  return kv.length ? `<br><small class="osm-tags">OSM: ${esc(kv.join(' · '))}</small>` : '';
+  return kv.length ? `<br><small class="osm-tags">${tags._via ? 'OSM via OpenFreeMap (simplified)' : 'OSM'}: ${esc(kv.join(' · '))}</small>` : '';
 }
 
 const STRIPES = 'repeating-linear-gradient(135deg, rgba(190,225,255,.95) 0 2px, transparent 2px 5px)';
@@ -830,7 +830,7 @@ $('btnForget').onclick = async () => {
     await new Promise((res) => { const r = indexedDB.deleteDatabase('dirttype'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
     if ('caches' in window) for (const k of await caches.keys()) if (k !== 'dirttype-v' + APP_VERSION.match(/v(\d+)/)[1]) await caches.delete(k);
     // Keep only your reports and settings; everything else is place data (including leftovers from older versions)
-    const keep = /^dirttype:(reports|mode|profile|layer)$/;
+    const keep = /^dirttype:(reports|mode|profile|layer|overpass)$/; // overpass: which map servers are resting (no places)
     for (const k of Object.keys(localStorage)) if (!keep.test(k)) localStorage.removeItem(k);
     toast('Cleared. Reloading…');
     setTimeout(() => location.reload(), 800);
@@ -838,7 +838,15 @@ $('btnForget').onclick = async () => {
 };
 
 // ---------- Test tools ----------
-$('btnTools').onclick = () => $('tools').classList.toggle('hidden');
+$('btnTools').onclick = () => { $('tools').classList.toggle('hidden'); renderMapSource(); };
+/** Which trail-map server is in use, and which are resting after errors */
+function renderMapSource() {
+  const st = mapSourceStatus();
+  const fmtT = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  $('mapSource').textContent = `Trail map from ${st.server}` +
+    (st.resting.length ? ` · resting: ${st.resting.map((r) => `${r.name} (until ${fmtT(r.until)})`).join(', ')}` : '');
+}
+renderMapSource();
 $('appVersion').textContent = `dirtType ${APP_VERSION}`;
 
 async function startAutoRide(p, label = 'that spot') {

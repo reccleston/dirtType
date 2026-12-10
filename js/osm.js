@@ -2,10 +2,15 @@
 // Builds a graph of nodes and ways for matching your position and looking ahead.
 
 import { idbGet, idbSet } from './store.js';
+import { vectorArea } from './vectortiles.js';
 
-const ENDPOINTS = [
-  'https://overpass.private.coffee/api/interpreter',
-  'https://overpass-api.de/api/interpreter',
+// Public Overpass servers, used one at a time. The app sticks with one until it fails, then rests that server
+// (longer each time it keeps failing) and moves to the next. With every server resting, the trail map comes from
+// OpenFreeMap's vector tiles instead (less detail, no rate limit). See PROJECT_LOG.md (v22) for why.
+const SERVERS = [
+  { id: 'coffee', name: 'private.coffee', url: 'https://overpass.private.coffee/api/interpreter' },
+  { id: 'fossgis', name: 'overpass-api.de', url: 'https://overpass-api.de/api/interpreter' },
+  { id: 'kumi', name: 'kumi.systems', url: 'https://overpass.kumi.systems/api/interpreter' },
 ];
 const TILE = 0.04; // degrees (~4 km): few, larger requests are kinder to Overpass's rate limit
 
@@ -44,7 +49,7 @@ export async function ensureArea(p, radius = 1500, { background = false } = {}) 
       const prio = km + (background ? 1000 : 0);
       if (!tiles.has(key)) {
         const job = loadTile(y, x, prio).then(() => { loaded.add(key); }, (err) => {
-          tiles.delete(key); // allow a retry later
+          setTimeout(() => tiles.delete(key), 60e3); // try this area again in a minute, not on every GPS fix
           throw err;
         });
         tiles.set(key, job);
@@ -70,13 +75,18 @@ out skel qt;`;
   const cacheKey = `osm3:${y}:${x}`; // v3: also keeps footway, cycleway, lit
   let data = await readCache(cacheKey);
   if (!data) {
-    try {
-      data = compact(await fetchWithRetry(`${y}:${x}`, prio, q));
+    const json = await fromServers(`${y}:${x}`, prio, q);
+    if (json) {
+      data = compact(json);
       writeCache(cacheKey, data);
-    } catch (e) {
-      // Map servers busy: an older cached copy (without sidewalk tags) beats nothing. Refetched next time.
-      data = await readCache(`osm2:${y}:${x}`);
-      if (!data) throw e;
+    } else {
+      // Every Overpass server is resting. An expired or older copy beats nothing; else the simplified map.
+      // The simplified map is kept 3 days, so the full one is tried again soon after.
+      data = (await readCache(cacheKey, Infinity)) || (await readCache(`osm2:${y}:${x}`, Infinity)) || (await readCache(`osmv:${y}:${x}`, 3 * 864e5));
+      if (!data) {
+        data = await vectorArea(s, w, n, e);
+        writeCache(`osmv:${y}:${x}`, data);
+      }
     }
   }
   ingest(data);
@@ -97,17 +107,58 @@ function compact(data) {
 const MAX_PARALLEL = 2;
 
 /** All mirrors failing is often momentary (overload, rate limit): try a few more times before giving up. */
-async function fetchWithRetry(key, prio, q) {
-  const waits = [2000, 6000, 15000];
-  for (let i = 0; ; i++) {
-    try {
-      return await schedule(key, prio, () => overpassNow(q));
-    } catch (e) {
-      if (i >= waits.length) throw e;
-      await new Promise((r) => setTimeout(r, waits[i])); // wait outside the queue, so other tiles can go
-    }
+// ---- Being a good guest on shared servers ----
+// - One server at a time ("sticky"); switch only when it fails, never just to be faster.
+// - No duplicate or hedged requests, and at most 2 at once (Overpass gives each address 2 slots).
+// - Failures rest the server: a 429 for its Retry-After (or 1 min, doubling), errors 2 min (doubling, up to 1 h),
+//   and a ban or 403 for a day. Rest times are remembered across visits.
+// - A trail-map area that failed isn't asked for again for a minute (live GPS asks on every fix).
+const health = (() => {
+  try { const h = JSON.parse(localStorage.getItem('dirttype:overpass') || '{}'); return { current: h.current || SERVERS[0].id, rest: h.rest || {}, strikes: h.strikes || {} }; }
+  catch { return { current: SERVERS[0].id, rest: {}, strikes: {} }; }
+})();
+const saveHealth = () => { try { localStorage.setItem('dirttype:overpass', JSON.stringify(health)); } catch {} };
+const resting = (sv) => (health.rest[sv.id] || 0) > Date.now();
+
+/** The server to ask now: the current one unless it's resting, else the next one in the list that isn't. */
+function pickServer() {
+  const start = Math.max(0, SERVERS.findIndex((sv) => sv.id === health.current));
+  for (let k = 0; k < SERVERS.length; k++) {
+    const sv = SERVERS[(start + k) % SERVERS.length];
+    if (resting(sv)) continue;
+    if (sv.id !== health.current) { health.current = sv.id; saveHealth(); }
+    return sv;
   }
+  return null;
 }
+
+function restServer(sv, err) {
+  const n = (health.strikes[sv.id] || 0) + 1;
+  health.strikes[sv.id] = n;
+  let ms;
+  if (err.banned || err.status === 403) ms = 24 * 3600e3;
+  else if (err.status === 429) ms = err.retryAfter ? err.retryAfter * 1000 : Math.min(30 * 60e3, 60e3 * 2 ** (n - 1));
+  else if (err.queryOnly) ms = 60e3; // this query timed out; the server itself is fine
+  else ms = Math.min(3600e3, 2 * 60e3 * 2 ** (n - 1));
+  health.rest[sv.id] = Date.now() + ms;
+  saveHealth();
+  console.warn(`trail map: resting ${sv.name} for ${Math.round(ms / 60e3)} min (${err.message})`);
+}
+
+function serverOk(sv) {
+  if (health.strikes[sv.id]) { health.strikes[sv.id] = 0; saveHealth(); }
+}
+
+/** Where the trail map is coming from right now, for the settings panel. */
+export function mapSourceStatus() {
+  const sv = SERVERS.find((x) => x.id === health.current);
+  const up = SERVERS.filter((x) => !resting(x));
+  return {
+    server: up.length ? (resting(sv) ? up[0] : sv).name : 'OpenFreeMap (simplified)',
+    resting: SERVERS.filter(resting).map((x) => ({ name: x.name, until: health.rest[x.id] })),
+  };
+}
+
 let active = 0;
 const pending = new Map(); // key -> { prio, run, resolve, reject }
 function schedule(key, prio, run) {
@@ -120,69 +171,58 @@ function bump(key, prio) {
   const j = pending.get(key);
   if (j && prio < j.prio) j.prio = prio;
 }
+let lastStart = 0;
 function pump() {
   while (active < MAX_PARALLEL && pending.size) {
     let bestKey = null, best = null;
     for (const [k, j] of pending) if (!best || j.prio < best.prio) { best = j; bestKey = k; }
     pending.delete(bestKey);
     active++;
-    best.run().then(best.resolve, best.reject).finally(() => { active--; pump(); });
+    // At least 1 s between request starts
+    const wait = Math.max(0, lastStart + 1000 - Date.now());
+    lastStart = Date.now() + wait;
+    new Promise((r) => setTimeout(r, wait)).then(best.run).then(best.resolve, best.reject).finally(() => { active--; pump(); });
   }
 }
 
-// Remember whichever mirror answered fastest last time (across visits).
-let preferred = +(localStorage.getItem('dirttype:overpass') || 0) % ENDPOINTS.length;
-
-/** One request to one mirror. Rejects on HTTP errors, non-JSON bodies, or abort. */
-async function tryMirror(idx, q, signal) {
-  const res = await fetch(ENDPOINTS[idx], { method: 'POST', body: new URLSearchParams({ data: q }), signal });
-  if (!res.ok) throw new Error(`Overpass ${res.status}`);
-  const json = await res.json(); // some mirrors send 200 with an HTML error page: this throws
-  if (!Array.isArray(json.elements)) throw new Error('Overpass: bad reply');
-  // A timed-out or failed query can come back as 200 with no data and an error "remark": don't cache that.
-  if (!json.elements.length && /error|timeout|out of memory/i.test(json.remark || '')) throw new Error('Overpass: ' + json.remark);
-  return json;
-}
-
-/**
- * Hedged request: ask the preferred mirror; if it hasn't answered in a few seconds (or fails),
- * also ask the next one, and so on. First good answer wins and the rest are cancelled.
- */
-const HEDGE_MS = 4000;
-async function overpassNow(q) {
-  const order = ENDPOINTS.map((_, i) => (preferred + i) % ENDPOINTS.length);
+/** One request to one server. Throws an error carrying status / banned / retryAfter / queryOnly. */
+async function askServer(sv, q) {
   const ctl = new AbortController();
-  const timeout = setTimeout(() => ctl.abort(), 45000);
-  const errors = [];
+  const timer = setTimeout(() => ctl.abort(), 35000); // the query itself says timeout:25
   try {
-    return await new Promise((resolve, reject) => {
-      let started = 0, failed = 0, done = false, hedge = null;
-      const launch = () => {
-        if (done || started >= order.length) return;
-        const idx = order[started++];
-        clearTimeout(hedge);
-        hedge = setTimeout(launch, HEDGE_MS);
-        tryMirror(idx, q, ctl.signal).then(
-          (json) => {
-            if (done) return;
-            done = true; clearTimeout(hedge);
-            if (idx !== preferred) { preferred = idx; try { localStorage.setItem('dirttype:overpass', idx); } catch {} }
-            resolve(json);
-          },
-          (err) => {
-            errors.push(err);
-            if (done) return;
-            if (++failed >= order.length) { done = true; clearTimeout(hedge); reject(errors[0]); }
-            else launch(); // failed fast: try the next mirror right away
-          },
-        );
-      };
-      launch();
-    });
-  } finally {
-    clearTimeout(timeout);
-    ctl.abort(); // cancel the slower mirrors
+    const res = await fetch(sv.url, { method: 'POST', body: new URLSearchParams({ data: q }), signal: ctl.signal });
+    const text = await res.text();
+    const fail = (msg, extra = {}) => Object.assign(new Error(`${sv.name}: ${msg}`), { status: res.status }, extra);
+    if (/banned/i.test(text)) throw fail('banned', { banned: true });
+    if (!res.ok) throw fail(`HTTP ${res.status}`, { retryAfter: +res.headers.get('retry-after') || null });
+    let json;
+    try { json = JSON.parse(text); } catch { throw fail('not a map reply'); } // some send 200 with an HTML error page
+    if (!Array.isArray(json.elements)) throw fail('bad reply');
+    // A timed-out query can come back as 200 with no data and an error "remark": don't cache that.
+    if (!json.elements.length && /error|timeout|out of memory/i.test(json.remark || '')) throw fail(json.remark, { queryOnly: /timeout|out of memory/i.test(json.remark) });
+    return json;
+  } catch (e) {
+    if (e.name === 'AbortError') throw Object.assign(new Error(`${sv.name}: no answer in 35 s`), { status: 0 });
+    if (e.status === undefined) e.status = 0; // network error
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+/** Trail map for one area: the current server, then the next healthy ones; null when every server is resting. */
+async function fromServers(key, prio, q) {
+  for (let tries = 0; tries < SERVERS.length; tries++) {
+    let sv = null;
+    try {
+      return await schedule(key, prio, () => {
+        sv = pickServer(); // chosen when the request actually goes, not when it was queued
+        if (!sv) return null;
+        return askServer(sv, q);
+      }).then((json) => { if (json && sv) serverOk(sv); return json; });
+    } catch (e) {
+      if (sv) restServer(sv, e);
+    }
   }
+  return null;
 }
 
 function ingest(data) {
@@ -203,9 +243,9 @@ function ingest(data) {
 
 // Tiles are cached in IndexedDB for 14 days, so revisited trails work on weak signal.
 const TTL = 14 * 24 * 3600 * 1000;
-async function readCache(key) {
+async function readCache(key, ttl = TTL) {
   const v = await idbGet(key);
-  return v && Date.now() - v.t < TTL ? v.d : null;
+  return v && Date.now() - v.t < ttl ? v.d : null;
 }
 function writeCache(key, d) {
   idbSet(key, { t: Date.now(), d });
