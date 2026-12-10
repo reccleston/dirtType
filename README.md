@@ -6,29 +6,35 @@ It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and
 
 ## Use it
 
-**On your iPhone:** open **https://reccleston.github.io/dirtType/** in Safari, then tap Share → *Add to Home Screen*. It works anywhere you have signal, with no Mac needed. The app shell and map tiles you've seen also work offline.
+Open **https://reccleston.github.io/dirtType/** in your phone's browser. There's nothing to install and no account.
 
-To update the hosted app, commit and push to `main`. GitHub Pages rebuilds in about a minute, and the phone picks up the change on its next load.
+- **iPhone (Safari):** tap Share → *Add to Home Screen*.
+- **Android (Chrome):** tap ⋮ → *Add to Home screen* (or *Install app*).
+- **Any computer:** it runs in any modern browser, which is handy for planning a route. Live GPS and vibration need a phone.
+
+It works anywhere you have signal. The app and the map tiles you've already seen also work offline.
 
 **Privacy in the app:** a GPX you load is read on the phone and never saved or uploaded; it's gone when you close the app. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass mirrors, Open-Meteo, AWS terrain tiles, the OSM tile server and USDA soil data; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them (your reports and settings stay).
 
-Personal GPX routes in `routes/` stay on this Mac (git-ignored). The only published route is the demo, `samples/calmer-than.gpx`, a copy with the author and Strava metadata removed.
+Personal GPX routes go in `routes/`, which is git-ignored, so they never leave your computer. The only published route is the demo, `samples/calmer-than.gpx`, a copy with the author and Strava metadata removed.
 
 ## Run it locally (development)
+
+It's plain HTML and JavaScript with no build step. You need [Node.js](https://nodejs.org) 18 or newer on Windows, macOS or Linux. For testing on a phone you also need `openssl`, which comes with macOS and most Linux systems, and with Git for Windows.
 
 ```bash
 node serve.mjs
 ```
 
-- **On this Mac:** open http://localhost:5173
-- **On your iPhone (same Wi-Fi):** open the `https://<mac-ip>:5174` address the server prints. Safari warns about the certificate the first time: tap *Show Details* → *visit this website*. If macOS asks whether `node` may accept incoming connections, choose Allow, or the phone can't connect.
+- **On your computer:** open http://localhost:5173
+- **On a phone on the same Wi-Fi:** open the `https://<your-computer's-ip>:5174` address the server prints. Phones only allow GPS and motion sensors over HTTPS, so the server makes its own certificate. The browser warns about it the first time; choose to continue to the site (*Show Details* → *visit this website* on iPhone, *Advanced* → *Proceed* on Android). If your computer's firewall asks whether `node` may accept incoming connections, allow it, or the phone can't connect.
 
-To keep it on your home screen, tap Share → *Add to Home Screen*.
+To publish your own copy, fork the repo and turn on GitHub Pages for the `main` branch. Each push rebuilds the site in about a minute, and phones pick up the change on their next load or two.
 
 ## Using it on a ride
 
-1. Mount the phone and tap **▶ GPS**. Allow Location. The screen stays awake while tracking, because Safari pauses GPS when the screen locks.
-2. Optional: tap **〰 Vibe** and allow Motion. For the first ~20 s of riding it learns your normal vibration. After that, ground that feels softer or harsher than usual moves the estimate. When it agrees with the map, certainty goes up.
+1. Mount the phone and tap **▶ GPS**. Allow Location. The screen stays awake while tracking, because phone browsers pause GPS when the screen locks.
+2. Optional: tap **〰 Vibe** (and allow Motion if your phone asks). For the first ~20 s of riding it learns your normal vibration. After that, ground that feels softer or harsher than usual moves the estimate. When it agrees with the map, certainty goes up.
 3. The top card shows the condition here and how sure it is. The bars show the probability of each condition; dashed lines mark the map-only estimate.
 4. With a route loaded (a GPX file or A→B), the **Trail ahead** strip shows the next 2 km of it: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m". Without a route, live GPS shows a **likely path**: the next 1 km of the way you're on, as a light dotted line marked "a guess". It only appears once the app is fairly sure which way you're heading and that you're on the way, and it redraws when you turn. Test rides never guess.
 5. **▶ GPS records your trip** until you tap **■ GPS**. Then "Your trip" shows the distance, time and terrain by type, with **Save GPX** to download the track with terrain per point. The trip is kept in memory only; nothing is saved unless you tap Save GPX.
@@ -48,9 +54,9 @@ To keep it on your home screen, tap Share → *Add to Home Screen*.
 
 Roads ice when the **surface** is at or below 0 °C and there is water on it. The app estimates the surface temperature hour by hour: clear, calm nights make pavement colder than the air, sun warms it, and bridges, higher ground and shaded north-facing slopes stay colder. The water comes from recent rain, snow, freezing rain, frost, or snowmelt that refreezes after dark. Tap anything on the map to see a 24-hour bar for that spot.
 
-## Testing on the Mac
+## Testing without going outside
 
-The test tools are in the right-hand panel (⚙︎ on the phone):
+The test tools are in the right-hand panel on a computer, or under ⚙︎ on a phone:
 
 - **Demo route: calmer than!** replays the project's test route (`samples/calmer-than.gpx`): a 28 km loop around the Middlesex Fells and Mystic Lakes, MA, mixing streets, greenways, lakeside paths and dirt fire roads. **Ride from a map tap** follows the trail nearest to wherever you tap. **Load GPX route** rides any GPX file.
 - **Riding a route (demo, uploaded GPX or A→B):** as soon as a route is loaded, the rider waits at its start, with one button above the Trail ahead graph. **▶ Start** rides from wherever the rider is, and the button becomes **■ Stop**, which pauses there. At the end it reads **↺ Start again**. The demo starts riding by itself.
@@ -84,6 +90,6 @@ The test tools are in the right-hand panel (⚙︎ on the phone):
 | `js/routeui.js` | The A→B panel |
 | `js/heatmap.js` | Time × distance heatmap |
 | `js/app.js` | UI wiring |
-| `serve.mjs` | Dev server (HTTP for the Mac, HTTPS for the phone) |
+| `serve.mjs` | Dev server (HTTP for your computer, HTTPS for a phone on the same Wi-Fi) |
 
 See `PROJECT_LOG.md` for decisions, data sources and known limits.

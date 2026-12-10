@@ -1,6 +1,6 @@
 // Dev server for dirtType. No dependencies.
 //   http://localhost:5173        for this computer
-//   https://<your-mac-ip>:5174   for your phone on the same Wi-Fi (GPS and motion sensors need HTTPS)
+//   https://<your-computer-ip>:5174   for your phone on the same Wi-Fi (GPS and motion sensors need HTTPS)
 // Run: node serve.mjs
 
 import http from 'node:http';
@@ -54,12 +54,12 @@ function cert() {
 }
 
 http.createServer(handler).listen(HTTP_PORT, '127.0.0.1', () => {
-  console.log(`\n  dirtType\n  On this Mac:   http://localhost:${HTTP_PORT}`);
+  console.log(`\n  dirtType\n  On this computer: http://localhost:${HTTP_PORT}`);
 });
 try {
   https.createServer(cert(), handler).listen(HTTPS_PORT, '0.0.0.0', () => {
-    for (const ip of lanIps) console.log(`  On your phone: https://${ip}:${HTTPS_PORT}   (same Wi-Fi)`);
-    console.log('\n  The phone will warn about the certificate: tap "Show Details" → "visit this website".\n');
+    for (const ip of lanIps) console.log(`  On your phone:    https://${ip}:${HTTPS_PORT}   (same Wi-Fi)`);
+    console.log('\n  The phone will warn about the certificate the first time: choose to continue to the site.\n');
   });
 } catch (e) {
   console.warn('  HTTPS unavailable (is openssl installed?):', e.message);
