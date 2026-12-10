@@ -2,7 +2,7 @@
 
 import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay, graph } from './osm.js';
 import { onSoilArrived } from './soil.js';
-import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js'; // traceAhead: only to build a test ride
+import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js';
 import { assessPath, assessPoint, assessWaysInView, timeline, evaluate } from './assess.js';
 import { attachSearch } from './search.js';
 import { initRoutePanel } from './routeui.js';
@@ -13,13 +13,14 @@ import { MotionSensor, VibrationAnalyzer, simulatedRms } from './vibration.js';
 import { addReport, loadReports, clearReports, exportReports } from './reports.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
-import { haversine, fmtDist, slice } from './geo.js';
+import { haversine, fmtDist, slice, bearing } from './geo.js';
 
 const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
+const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v18 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v19 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -33,6 +34,7 @@ const state = {
   vibe: { enabled: false, real: null, lastRms: null, lastT: 0, analyzer: new VibrationAnalyzer() },
   simCfg: { offset: 0, patchUntil: -1 },
   wakeLock: null,
+  trip: null, // live GPS recording: { t0, t1, pts, dist, byLevel, ice }. Kept in memory only.
 };
 const now = () => state.asOf?.getTime() ?? Date.now();
 
@@ -133,13 +135,36 @@ function onFix(fix) {
     const m = route.locate(fix);
     state.match = m && m.dist < 80 ? m : null;
   } else {
-    const heading = fix.speed > 1 && fix.heading != null ? fix.heading : null;
+    const heading = travelHeading(fix);
+    const prevWay = state.match?.wayId, prevDir = state.match?.dir;
+    const prevKnown = state.match?.dirKnown;
     state.match = matchPosition(fix, heading, state.match, 45, state.mode);
+    if (state.match) state.match.dirKnown = heading != null || (prevKnown && state.match.wayId === prevWay);
+    // Turned onto another trail (or turned around): redo the likely path straight away
+    if (state.live && state.match && (state.match.wayId !== prevWay || state.match.dir !== prevDir)) state.lastRefreshT = 0;
   }
 
   const moved = state.lastRefreshPt ? haversine(state.lastRefreshPt, fix) : Infinity;
   if (moved > 25 || Date.now() - state.lastRefreshT > 15000) refreshAhead();
   updateHere();
+}
+
+/** Which way you're heading: the GPS heading when moving, else from where you were ~15 m ago (walking pace often has no heading). */
+function travelHeading(fix) {
+  if (fix.speed > 0.8 && fix.heading != null && !Number.isNaN(fix.heading)) return fix.heading;
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    const h = state.history[i];
+    const d = haversine(h, fix);
+    if (d >= 15) return d < 120 ? bearing(h, fix) : null;
+  }
+  return null;
+}
+
+/** Live GPS with no route: follow the trail you're on as a likely path, only when it's fairly sure which way and that you're on it. */
+function guessAllowed() {
+  const m = state.match;
+  if (!state.live || !m || !m.dirKnown || m.dist > 30) return false;
+  return state.onWay == null || state.onWay >= 0.5;
 }
 
 /** Recompute the path ahead and its predictions. */
@@ -149,15 +174,18 @@ async function refreshAhead() {
   const fix = state.fix;
   const traveledAt = state.traveled;
   try {
-    // Only a loaded route says where you're going. Without one, just the ground where you are:
-    // no guessing which way you'll turn.
+    // A loaded route says where you're going.
     let path = null;
     const route = state.simRoute || state.route; // a test ride's own path (e.g. a segment) comes first
+    let guess = false;
     if (route && state.match) path = route.ahead(state.match.along, AHEAD);
+    // Live GPS without a route: a likely path, following the trail you're on. Only a guess; it redraws when you turn.
+    else if (!route && guessAllowed()) { path = traceAhead(state.match, GUESS); guess = true; }
 
     let chunks;
     if (path && path.cum[path.cum.length - 1] > 20) {
       chunks = await assessPath(path, { time: now(), asOf: state.asOf, speed: fix.speed, mode: state.mode });
+      if (guess) for (const c of chunks) c.guess = true;
     } else {
       // No route (or off it): assess the ground right here, on the way you're matched to.
       const tags = (!route && state.match && graph.ways.get(state.match.wayId)?.tags) || nearestWay(fix, 40)?.way.tags || null;
@@ -195,7 +223,7 @@ function shiftedChunks() {
  */
 function onWayNow(base) {
   const fix = state.fix;
-  if (!base.here || !fix || base.mapLoading) { state.onWay = null; return null; } // routes handle this in assessPath
+  if (!(base.here || base.guess) || !fix || base.mapLoading) { state.onWay = null; return null; } // routes handle this in assessPath
   const any = onAnyWay(fix, fix.accuracy, 100);
   if (!any) { state.onWay = null; return null; }
   const p = any.p, dist = any.dist, tags = any.tags;
@@ -243,6 +271,7 @@ function updateHere() {
     const last = state.history[state.history.length - 1];
     if (!last || state.traveled - last.traveled > 5) {
       state.history.push({ traveled: state.traveled, lat: state.fix.lat, lon: state.fix.lon, color: summary.level.color, confidence: summary.confidence, hazard: summary.hazard.risk });
+      if (state.live && state.trip && !state.fix.simulated) recordTrip(last, summary);
       if (last && state.traveled - last.traveled < 300) { // a big scrub jump leaves a gap, not a straight line
         const seg = [[last.lat, last.lon], [state.fix.lat, state.fix.lon]];
         const entry = state.history[state.history.length - 1];
@@ -443,6 +472,7 @@ function renderNow(chunks) {
 
   // What's coming
   const note = $('aheadNote');
+  const onTrail = chunks.length > 1 && chunks[1].guess ? 'If you keep going this way: ' : '';
   // A change worth flagging lasts at least 100 m, or is a big jump (e.g. a short mud hole).
   const change = chunks.find((c, i) => {
     if (c.d0 <= 30 || c.summary.best === summary.best || c.summary.confidence < 0.35) return false;
@@ -457,30 +487,41 @@ function renderNow(chunks) {
     let end = iceAhead.d1;
     for (const c of chunks) if (c.d0 >= iceAhead.d0 && hasHazard(c.summary.hazard)) end = c.d1; else if (c.d0 > iceAhead.d0) break;
     const k = ICE_KINDS[iceAhead.summary.hazard.kind]?.label || 'Ice';
-    note.innerHTML = `❄︎ <b>${k}</b> in ${fmtDist(iceAhead.d0)} for ~${fmtDist(end - iceAhead.d0)}` +
+    note.innerHTML = onTrail + `❄︎ <b>${k}</b> in ${fmtDist(iceAhead.d0)} for ~${fmtDist(end - iceAhead.d0)}` +
       (iceAhead.surface.bridge ? ' · bridge' : '') + ` · on ${esc(iceAhead.summary.level.label.toLowerCase())}`;
     note.classList.remove('hidden');
   } else if (change) {
     let end = change.d1;
     for (const c of chunks) if (c.d0 >= change.d0 && c.summary.best === change.summary.best) end = c.d1; else if (c.d0 > change.d0) break;
     const why2 = change.prior.reasons.find((r) => /flat|steep|clay|loam|silt|sand|gravel|rock/i.test(r));
-    note.innerHTML = `<b style="color:${change.summary.level.color}">⬤</b> <b>${change.summary.level.label}</b> in ${fmtDist(change.d0)}` +
+    note.innerHTML = onTrail + `<b style="color:${change.summary.level.color}">⬤</b> <b>${change.summary.level.label}</b> in ${fmtDist(change.d0)}` +
       ` for ~${fmtDist(end - change.d0)}` + (why2 ? ` · ${esc(why2)}` : '');
     note.classList.remove('hidden');
   } else if (chunks.length > 1) {
-    note.textContent = `Same conditions for the next ${fmtDist(chunks[chunks.length - 1].d1)}`;
+    note.textContent = onTrail + `Same conditions for the next ${fmtDist(chunks[chunks.length - 1].d1)}`;
     note.classList.remove('hidden');
   } else note.classList.add('hidden');
 
   drawStrip($('strip'), { chunks, history: state.history, traveled: state.traveled });
-  $('stripMeta').textContent = chunks.length > 1 ? `${fmtDist(chunks[chunks.length - 1].d1)} ahead`
-    : state.route || state.simRoute ? 'off the route' : 'load a route (GPX or A→B) to see what\'s ahead';
+  const guessing = chunks.length > 1 && chunks[1].guess;
+  if (!state.sim) $('stripTitle').textContent = guessing ? 'Likely path ahead' : 'Trail ahead';
+  $('stripMeta').textContent = guessing ? `${fmtDist(chunks[chunks.length - 1].d1)} this way · a guess`
+    : chunks.length > 1 ? `${fmtDist(chunks[chunks.length - 1].d1)} ahead`
+    : state.route || state.simRoute ? 'off the route'
+    : state.live ? (state.trip?.dist > 20 ? `recording · ${fmtDist(state.trip.dist)}` : 'start moving to see the likely path') + ' · or load a route'
+    : 'load a route (GPX or A→B) to see what\'s ahead';
 }
 
 function drawAhead() {
   aheadLayer.clearLayers();
   for (const c of state.chunks) {
     const ll = c.points.map((p) => [p.lat, p.lon]);
+    if (c.guess) { // a likely path: lighter and dashed, so it reads as a suggestion, not the way you must go
+      L.polyline(ll, { color: c.summary.level.color, weight: 5, opacity: 0.75, dashArray: '2 9', lineCap: 'round' })
+        .bindPopup(() => '<div class="pop-guess">Likely path (a guess: follows the way you\'re on)</div>' + popupHtml(c))
+        .addTo(aheadLayer);
+      continue;
+    }
     L.polyline(ll, { color: '#000', weight: 10, opacity: 0.35 }).addTo(aheadLayer);
     L.polyline(ll, { color: c.summary.level.color, weight: 6, opacity: 0.95 })
       .bindPopup(() => popupHtml(c))
@@ -560,6 +601,7 @@ $('btnGo').onclick = async () => {
   stopAll();
   resetRide();
   state.live = true;
+  state.trip = { t0: Date.now(), t1: null, pts: [], dist: 0, byLevel: ALL.map(() => 0), ice: 0 };
   $('btnGo').textContent = '■ GPS';
   $('btnGo').classList.add('on');
   state.follow = true;
@@ -572,6 +614,7 @@ $('btnGo').onclick = async () => {
 };
 
 function stopAll() {
+  const wasLive = state.live;
   state.source?.stop();
   state.source = null;
   state.live = false; state.sim = false;
@@ -579,7 +622,60 @@ function stopAll() {
   $('btnGo').textContent = '▶ GPS';
   $('btnGo').classList.remove('on');
   keepAwake(false);
+  if (wasLive && state.chunks[0]?.guess) { // the likely path only means something while you're moving
+    state.chunks = []; aheadLayer.clearLayers();
+    drawStrip($('strip'), { chunks: [], history: state.history, traveled: state.traveled });
+    $('stripTitle').textContent = 'Trail ahead'; $('stripMeta').textContent = 'GPS stopped'; $('aheadNote').classList.add('hidden');
+  }
+  if (wasLive && state.trip && !state.trip.t1) { state.trip.t1 = Date.now(); showTrip(state.trip); }
 }
+
+// ---------- Trip recording (live GPS, from ▶ GPS to ■ GPS) ----------
+// Held in memory only: nothing is saved unless you tap Save GPX. Starting GPS again starts a new trip.
+function recordTrip(last, summary) {
+  const t = state.trip, f = state.fix;
+  const step = last ? state.traveled - last.traveled : 0;
+  if (step > 0 && step < 300) { // a GPS jump isn't distance you covered
+    t.dist += step;
+    t.byLevel[summary.best] += step;
+    if (hasHazard(summary.hazard)) t.ice += step;
+  }
+  t.pts.push({ lat: f.lat, lon: f.lon, ele: f.alt ?? null, t: f.t || Date.now(), best: summary.best, ice: hasHazard(summary.hazard) });
+}
+
+function fmtDuration(ms) {
+  const m = Math.round(ms / 60000);
+  return m < 1 ? "under 1 min" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+function showTrip(t) {
+  if (t.dist < 20) { toast('GPS stopped'); return; }
+  const dur = t.t1 - t.t0;
+  const rows = ALL.map((lv, i) => ({ lv, d: t.byLevel[i] })).filter((r) => r.d > 0).sort((a, b) => b.d - a.d);
+  $('tripStats').textContent = `${fmtDist(t.dist)} · ${fmtDuration(dur)}` +
+    (dur > 60000 ? ` · ${(t.dist / 1000 / (dur / 3600000)).toFixed(1)} km/h` : '');
+  $('tripBar').innerHTML = rows.map((r) => `<span style="flex:${r.d};background:${r.lv.color}" title="${esc(r.lv.label)}"></span>`).join('');
+  $('tripRows').innerHTML = rows.map((r) =>
+    `<li><b style="color:${r.lv.color}">⬤</b> ${esc(r.lv.label)}<span>${fmtDist(r.d)} · ${Math.round((r.d / t.dist) * 100)}%</span></li>`).join('') +
+    (t.ice > 0 ? `<li><b style="color:${ICE.color}">❄︎</b> Ice flagged<span>${fmtDist(t.ice)}</span></li>` : '');
+  $('tripSheet').showModal();
+}
+
+$('tripSave').onclick = () => {
+  const t = state.trip;
+  if (!t) return;
+  const x = (v) => String(v).replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
+  const pts = t.pts.map((p) => `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}">` +
+    (p.ele != null ? `<ele>${p.ele.toFixed(1)}</ele>` : '') + `<time>${new Date(p.t).toISOString()}</time>` +
+    `<desc>${x(ALL[p.best].label + (p.ice ? ', ice flagged' : ''))}</desc></trkpt>`).join('\n');
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="dirtType" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+    `<trk><name>dirtType trip</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
+  a.download = `dirttype-trip-${new Date(t.t0).toLocaleDateString('en-CA')}.gpx`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
 
 function resetRide() {
   state.simRoute = null; state.ridePart = null;

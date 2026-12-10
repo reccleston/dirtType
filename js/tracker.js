@@ -12,7 +12,7 @@ export class LiveSource {
     this.id = navigator.geolocation.watchPosition(
       (pos) => {
         const c = pos.coords;
-        const fix = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, t: pos.timestamp, speed: c.speed, heading: c.heading };
+        const fix = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, t: pos.timestamp, speed: c.speed, heading: c.heading, alt: c.altitude };
         // Fill in speed and heading when the browser doesn't provide them.
         if (this.prev) {
           const d = haversine(this.prev, fix), dt = (fix.t - this.prev.t) / 1000;

@@ -180,6 +180,17 @@
     </form>
   </dialog>
 
+  <dialog id="tripSheet">
+    <form method="dialog">
+      <h3>Your trip</h3>
+      <div id="tripStats" class="trip-stats"></div>
+      <div id="tripBar" class="trip-bar"></div>
+      <ul id="tripRows" class="trip-rows"></ul>
+      <p class="trip-note">Not saved anywhere. Your track stays on the map until you start GPS again.</p>
+      <div class="trip-btns"><button type="button" id="tripSave">Save GPX</button><button value="close" class="primary">Done</button></div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>

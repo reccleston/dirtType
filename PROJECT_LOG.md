@@ -123,6 +123,25 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Likely path ahead on live GPS, and trip recording (2026-12-09, v19)
+
+- **Why:** v11 removed the guessed path because it felt like the app was telling the rider which way to go. It is useful when walking, so it's back in a softer form, and only during live GPS.
+- **Likely path:** with live GPS on and no route loaded, the app follows the way you're on for 1 km (it was 2 km before) and predicts the terrain along it. It is drawn as a light dotted line, the strip is titled "Likely path ahead · a guess", and the note starts with "If you keep going this way:".
+- **When it guesses:** only when it's fairly sure which way you're heading and that you're on the way.
+  - Direction comes from the GPS heading, or from where you were about 15 m ago, because walking pace often gives no heading.
+  - You must be within 30 m of the way, and the on-way estimate must be at least 50%.
+  - Turning onto another way, or turning around, redraws it at once.
+  - A loaded route still takes priority, and test rides never guess.
+- **Recording:** ▶ GPS starts recording the journey and the terrain under each step. ■ GPS stops it and opens "Your trip": distance, time, average speed, a bar of terrain by distance, distance per type, and ice flagged.
+  - **Save GPX** downloads the track, with each point's terrain in `<desc>`.
+  - GPS jumps over 300 m don't count as distance.
+- **Privacy:** the trip is kept only in memory. Nothing is stored unless you tap Save GPX, and starting GPS again starts a new trip.
+- **Test:** a simulated walk on the demo route's first 1.5 km in a desktop browser, with no GPS heading.
+  - Once the trail map loaded, the likely path showed 965–993 m ahead.
+  - Stopping cleared it and showed the trip (Tacky 55%, Road 45%).
+  - The GPX export had 232 points.
+  - Not yet tried on the phone.
+
 ## One Start/Stop button for route rides; uploaded routes can be scrolled right away (2026-12-09)
 
 - **User asked for:** having both "Stop" and "Replay route" (which only jumped back to the start) was confusing. They wanted a single Start/Stop that resumes from wherever you are, including after scrolling. Uploaded GPX routes should be scrollable just like the demo.

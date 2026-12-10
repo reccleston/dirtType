@@ -62,7 +62,7 @@ export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, beh
   // Ahead: predicted
   for (const c of chunks) {
     const s = summaryOf(c);
-    drawBand(ctx, x(c.d0), x(c.d1), top, bandH, s.level.color, s.confidence, 1);
+    drawBand(ctx, x(c.d0), x(c.d1), top, bandH, s.level.color, s.confidence, c.guess ? 0.6 : 1); // a likely path draws lighter
     drawIceStripes(ctx, x(c.d0), top, x(c.d1) - x(c.d0) + 0.5, bandH, s.hazard?.risk);
   }
 
