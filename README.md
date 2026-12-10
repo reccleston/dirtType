@@ -2,7 +2,7 @@
 
 See the ground you're biking or hiking on right now, and what's coming up on the trail ahead. Dirt runs firm → tacky → soft → muddy → sloppy, and pavement is its own type, **Road**. Ice is a separate **❄ flag** (blue stripes) that can sit on top of any of them: black ice on a road, or frozen ground on a trail.
 
-It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and soil moisture, and slope from AWS Terrain Tiles (USGS elevation). When you turn it on, your phone's vibration sharpens the estimate. Your own reports also correct it. Every prediction lists why.
+It combines OpenStreetMap trail surfaces, USDA soil texture, Open-Meteo rain and soil moisture, slope and which way the ground faces from AWS Terrain Tiles (USGS elevation), and tree cover from the NLCD Tree Canopy layer (lower 48 US states). When you turn it on, your phone's vibration sharpens the estimate. Your own reports also correct it. Every prediction lists why.
 
 ## Use it
 
@@ -14,7 +14,7 @@ Open **https://reccleston.github.io/dirtType/** in your phone's browser. There's
 
 It works anywhere you have signal. The app and the map tiles you've already seen also work offline.
 
-**Privacy in the app:** a GPX you load is read on the phone and never saved or uploaded; it's gone when you close the app. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass mirrors, Open-Meteo, AWS terrain tiles, the OSM tile server and USDA soil data; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them (your reports and settings stay).
+**Privacy in the app:** a GPX you load is read on the phone and never saved or uploaded; it's gone when you close the app. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass mirrors, Open-Meteo, AWS terrain tiles, the OSM tile server, USDA soil data and the MRLC tree canopy server; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail, tree canopy and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them (your reports and settings stay).
 
 Personal GPX routes go in `routes/`, which is git-ignored, so they never leave your computer. The only published route is the demo, `samples/calmer-than.gpx`, a copy with the author and Strava metadata removed.
 
@@ -35,7 +35,7 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 
 1. Mount the phone and tap **▶ GPS**. Allow Location. The screen stays awake while tracking, because phone browsers pause GPS when the screen locks.
 2. Optional: tap **〰 Vibe** (and allow Motion if your phone asks). For the first ~20 s of riding it learns your normal vibration. After that, ground that feels softer or harsher than usual moves the estimate. When it agrees with the map, certainty goes up.
-3. The top card shows the condition here and how sure it is. The bars show the probability of each condition; dashed lines mark the map-only estimate.
+3. The top card shows the condition here and how sure it is. The bars show the probability of each condition; dashed lines mark the map-only estimate. A **Later** line shows what changes over the next ~18 hours right where you are, for example "❄︎ Black ice likely after 9 pm", "Frost tomorrow 7–8 am" or "Turns Muddy from 3 pm". It's hidden when nothing changes.
 4. With a route loaded (a GPX file or A→B), the **Trail ahead** strip shows the next 2 km of it: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m". Without a route, live GPS shows a **likely path**: the next 1 km of the way you're on, as a light dotted line marked "a guess". It only appears once the app is fairly sure which way you're heading and that you're on the way, and it redraws when you turn. Test rides never guess.
 5. **▶ GPS records your trip** until you tap **■ GPS**. Then "Your trip" shows the distance, time and terrain by type, with **Save GPX** to download the track with terrain per point. The trip is kept in memory only; nothing is saved unless you tap Save GPX.
 6. Tap **✎ Report** to log what the ground is really like (any of the types, including Road, or **❄ Icy/frozen**). Reports override predictions nearby for about a day, and wetter weather extends that.
@@ -53,6 +53,8 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 ## Roads and ice
 
 Roads ice when the **surface** is at or below 0 °C and there is water on it. The app estimates the surface temperature hour by hour: clear, calm nights make pavement colder than the air, sun warms it, and bridges, higher ground and shaded north-facing slopes stay colder. The water comes from recent rain, snow, freezing rain, frost, or snowmelt that refreezes after dark. Tap anything on the map to see a 24-hour bar for that spot.
+
+Shade matters both ways. **Trees and north-facing slopes** keep dirt wet longer after rain (less sun and wind), though leaves catch part of a light shower. On roads, shade keeps ice from melting in the day, while trees overhead also stop the pavement losing heat to the sky at night, so there's less frost under them. The road surface model was checked against real pavement sensors (see `PROJECT_LOG.md`).
 
 ## Testing without going outside
 
@@ -81,6 +83,8 @@ The test tools are in the right-hand panel on a computer, or under ⚙︎ on a p
 | `js/soil.js` | USDA Soil Data Access lookups |
 | `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
+| `js/canopy.js` | Tree canopy cover (NLCD 2021, 30 m) from MRLC, in ~2 km cells saved on the device |
+| `tools/rwis-check.mjs` | Checks the road surface temperature model against Iowa DOT road sensors: `node tools/rwis-check.mjs [start] [end] [stations] [--fit]` |
 | `js/lookahead.js` | Snaps you to a trail or to a loaded route |
 | `js/assess.js` | Runs the model over trail stretches |
 | `js/tracker.js` | Live GPS, replay, GPX |

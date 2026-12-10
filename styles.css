@@ -300,3 +300,9 @@ button.wide { width: 100%; margin: 6px 0; padding: 11px; }
 .trip-btns { display: flex; gap: 8px; }
 .trip-btns button { flex: 1; }
 .pop-guess { font-size: 12px; opacity: .8; margin-bottom: 4px; }
+
+/* Later today, on the now card: "❄︎ Black ice likely from 9 pm to 8 am · Muddy from 3 pm" */
+.outlook { font-size: 12.5px; color: var(--muted); margin: 4px 0 2px; line-height: 1.35; }
+.outlook b { color: var(--text); font-weight: 650; }
+.outlook .ice { color: #b8d6f2; }
+.outlook.hidden { display: none; }

@@ -145,7 +145,7 @@ class Series {
 
   /**
    * Summary at time t (ms). tauHours sets how fast past rain stops mattering,
-   * which depends on how well the soil drains. ctx: { elevation, shade (0..1) }
+   * which depends on how well the soil drains. ctx: { elevation, shade (0..1, north-facing), canopy (0..1, tree cover) }
    */
   at(t, tauHours = 36, ctx = {}) {
     const i = this.index(t);
@@ -157,12 +157,18 @@ class Series {
       return s;
     };
     // Antecedent precipitation index: older rain counts less, and drying (ET) speeds that up.
+    // Trees catch some rain before it reaches the ground (most of a light shower, little of a downpour),
+    // and block the sun and wind that dry it.
+    const canopy = ctx.canopy || 0;
+    const block = 1 - (1 - (ctx.shade || 0)) * (1 - 0.85 * canopy);
     let api = 0;
     for (let k = i, age = 0; k >= 0 && age < 144; k--, age++) {
-      api += (this.precip[k] ?? 0) * Math.exp(-age / tauHours);
+      const p = this.precip[k] ?? 0;
+      const caught = Math.min(p, canopy * 0.5); // up to ~0.5 mm an hour held in the leaves
+      api += (p - caught) * Math.exp(-age / tauHours);
     }
     const et24 = sum(this.et0, i - 23, i);
-    api = Math.max(0, api - et24 * 0.5 * (1 - (ctx.shade || 0) * 0.5));
+    api = Math.max(0, api - et24 * 0.5 * (1 - block * 0.6));
 
     const soilAt = (k) => (this.soilT[k] ?? 5) + dT - shadeCold;
     const soilNow = soilAt(i);

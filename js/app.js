@@ -20,7 +20,7 @@ const AHEAD = 2000; // meters to look ahead along a loaded route
 const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v20 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v21 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -430,6 +430,7 @@ function renderNow(chunks) {
       (summary.hazard.why?.length ? ` <span>${esc(summary.hazard.why.filter((w) => !/^Surface/.test(w)).slice(0, 2).join(', '))}</span>` : '');
     hz.classList.remove('hidden');
   } else hz.classList.add('hidden');
+  renderOutlook(base, summary);
   $('nowLabel').textContent = lvl.label;
   const bits = [base.surface.name, base.surface.label, !base.surface.paved && base.soil?.texture].filter(Boolean);
   $('nowSub').textContent = base.mapLoading
@@ -510,6 +511,55 @@ function renderNow(chunks) {
     : state.route || state.simRoute ? 'off the route'
     : state.live ? (state.trip?.dist > 20 ? `recording · ${fmtDist(state.trip.dist)}` : 'start moving to see the likely path') + ' · or load a route'
     : 'load a route (GPX or A→B) to see what\'s ahead';
+}
+
+/**
+ * Later today, right here: when ice comes or goes, and when the ground changes (e.g. after rain, or frozen
+ * ground thawing to mud). From the same model run hour by hour; cached per spot and hour, since this runs on every fix.
+ */
+let outlookKey = null;
+function renderOutlook(base, summary) {
+  const el = $('outlook');
+  const t0 = now();
+  const key = base.wxSeries ? `${base.p.lat.toFixed(4)},${base.p.lon.toFixed(4)},${base.surface.label},${Math.floor(t0 / 3600e3)},${summary.best},${hasHazard(summary.hazard)}` : null;
+  if (key === outlookKey) return;
+  outlookKey = key;
+  if (!key) { el.classList.add('hidden'); return; }
+  const tl = timeline(base, t0, 18).slice(1); // the next 17 hours after this one
+  const bits = [];
+  const fmtAt = (t) => { // "9 pm", or "tomorrow 8 am" when it's past midnight
+    const d = new Date(t), today = new Date(t0);
+    return (d.getDate() !== today.getDate() ? 'tomorrow ' : '') + fmtHour(t);
+  };
+  // Ice: when it starts, or when it ends if it's icy now
+  const iceNow = hasHazard(summary.hazard);
+  const wins = riskWindows(tl.map((h) => ({ ...h.hazard, t: h.t })), 0.3);
+  if (iceNow) {
+    const clear = tl.find((h) => !hasHazard(h.hazard));
+    bits.push(clear ? `<span class="ice">❄︎ Icy until <b>${fmtAt(clear.t)}</b></span>` : '<span class="ice">❄︎ Icy for the next 18 h</span>');
+  } else if (wins.length) {
+    const w = wins[0];
+    const k = (ICE_KINDS[w.kind]?.label || 'Ice').replace(/, so watch for ice$/, '');
+    const day = (t) => new Date(t).toDateString();
+    const when = w.end >= tl[tl.length - 1].t + 3600e3 ? `after <b>${fmtAt(w.start)}</b>` // still icy at the end of the outlook
+      : day(w.start) === day(w.end) ? `<b>${fmtAt(w.start).replace(new RegExp(` ${fmtHour(w.end).split(' ')[1]}$`), '')}–${fmtHour(w.end)}</b>` // "tomorrow 7–8 am"
+      : `from <b>${fmtAt(w.start)}</b> until ${fmtAt(w.end)}`;
+    bits.push(`<span class="ice">❄︎ ${esc(k)} ${when}</span>`);
+  }
+  // Ground: the first lasting change (at least 2 hours), on dirt only. Pavement stays Road.
+  if (summary.best !== ROAD_INDEX) {
+    for (let i = 0; i < tl.length - 1; i++) {
+      const b = tl[i].summary.best;
+      if (b !== summary.best && b !== ROAD_INDEX && tl[i + 1].summary.best === b && tl[i].summary.confidence >= 0.35) {
+        const lv = ALL[b];
+        const verb = tl[i].hazard?.kind === 'frozenGround' ? 'Freezes' : b < summary.best ? 'Dries to' : 'Turns'; // frozen dirt is firm, not dry
+        bits.push(`<b style="color:${lv.color}">⬤</b> ${verb} <b>${esc(lv.label)}</b> ${b < summary.best ? 'by' : 'from'} ${fmtAt(tl[i].t)}`);
+        break;
+      }
+    }
+  }
+  el.innerHTML = bits.length ? 'Later: ' + bits.join(' · ') : '';
+  el.classList.toggle('hidden', !bits.length);
 }
 
 function drawAhead() {
@@ -944,7 +994,8 @@ function resetNowCard() {
     bar.querySelector('.fill').style.height = '0%';
     bar.querySelector('.ghost').style.display = 'none';
   }
-  for (const id of ['hazard', 'vibeLine', 'aheadNote']) $(id).classList.add('hidden');
+  for (const id of ['hazard', 'outlook', 'vibeLine', 'aheadNote']) $(id).classList.add('hidden');
+  outlookKey = null;
   $('whyList').innerHTML = '';
   drawStrip($('strip'), { chunks: [], history: [], traveled: 0 });
   $('stripTitle').textContent = 'Trail ahead';

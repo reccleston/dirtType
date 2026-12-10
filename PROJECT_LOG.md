@@ -123,6 +123,51 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Tree canopy, slope direction, road sensors and a "Later" outlook (2026-12-09, v21)
+
+- **Tree canopy (NLCD 2021, 30 m):**
+  - Read from MRLC's map server as plain-text grids, in 0.02° (~2 km) cells. It's free, needs no key, allows browser requests, and takes about 0.4 s and 20–30 KB per cell.
+  - At most 4 downloads run at once. Cells are saved in IndexedDB, which "Clear saved places" deletes. Areas with no data are remembered as 'none'.
+  - Each spot averages 3×3 pixels (~70 m), so a trail's own gap in the trees still reads as woods.
+  - Outside the lower 48 the value is 255 (no data), so canopy is null and the model ignores it.
+  - Test values: Fells woods 93%, an open field 12%, Montreal unknown.
+- **Dirt:**
+  - Leaves catch up to ~0.5 mm/h of rain, times the canopy fraction.
+  - Drying (ET) is cut by a combined "sun block" from north-facing shade and canopy.
+  - New Why lines: "Under trees (93% canopy), so it dries slowly", "Open sky, so it dries faster", "North-facing slope, so it stays wet longer".
+- **Slope direction for single spots:** a tapped spot, the live "here" spot and painted trails now get north-facing shade from two extra elevation samples 60 m north and south. Routes already had it.
+- **Road ice:**
+  - Sun gain is cut by the sun block.
+  - Night cooling is cut by up to 60% under canopy (trees block the cold sky).
+  - Why line: "Under trees (…): less frost" at night, or "little sun to melt it" by day.
+- **Checked against real pavement sensors** (`tools/rwis-check.mjs`, Iowa DOT RWIS via the Iowa Environmental Mesonet, hourly median of tfs0, with weather from the Open-Meteo archive):
+  - **Before:** too cold on clear, calm nights (bias −2.4 to −3.3 °C) and too cool in strong sun.
+  - **Fit on 5 Jan – 15 Feb 2026** (12 stations, 8,016 hours), pavement only:
+    - Night cooling 1.5·clear·calm + 0.4 (was 3).
+    - Day gain 14 (was 10).
+    - Pull 20% toward the last 24 h mean air temperature (heat stored in the pavement).
+  - **Checked on held-out winters:**
+
+    | Period | MAE (°C) | Near 0 °C MAE (°C) | Freezing caught |
+    |---|---|---|---|
+    | Dec 2024 – Feb 2025 (13,999 h) | 2.39 → 2.13 | 1.77 → 1.55 | 97% → 95% |
+    | 15 Nov 2025 – 4 Jan 2026 (8,246 h) | 1.72 → 1.50 | 1.48 → 1.23 | 94% → 95% |
+
+  - Plain air temperature as a baseline: MAE 2.87 and 1.99 °C.
+  - Dirt surfaces keep the old coefficients, because there's no sensor data to fit them.
+  - Limits: these are highway sensors (treated, traffic-warmed) in one state. Freezing rain and snow cover aren't tested, only temperature.
+- **"Later" line on the top card:**
+  - Runs the same model hour by hour for the next 17 hours at your spot.
+  - Ice: "Icy until 10 am", "Frost tomorrow 7–8 am", "Black ice likely after 9 pm", or "Frozen ground from 7 pm until tomorrow 9 am".
+  - Ground: the first change lasting at least 2 h, on dirt only. For example "Turns Muddy from 3 pm", "Dries to Tacky by 2 pm", or "Freezes Firm by 7 pm".
+  - Recomputed only when the spot, the hour or the headline changes. Hidden when nothing changes.
+- **Test (desktop browser):**
+  - Demo ride, A→B pieces and painted trails all run with canopy: 40/40 route stretches and 107 painted ways.
+  - With "as of" set to 2 Dec 2026 at 4 pm, an open road showed "Frost tomorrow 7–8 am", and the same road under 93% canopy showed nothing.
+  - An open dirt track showed "Frozen ground from 7 pm until tomorrow 9 am · Freezes Firm by 7 pm".
+  - The full demo-route analysis couldn't finish, because Overpass was failing: overpass-api.de returns "permanently banned" for this network, and private.coffee returned 500s.
+  - The "as of" setting only reaches about 3 months back; the Open-Meteo forecast API returns 400 for older dates. That limit was already there.
+
 ## Clear and new routes start fresh (2026-12-09, v20)
 
 - **Before:** Clear removed only the route line. The test rider, its colored trail, the Trail ahead graph and the top card stayed where the route had been.
@@ -334,10 +379,9 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - Test on a real iPhone ride: tune vibration for a handlebar mount versus a pocket.
 - Offline pre-download of an area (trails, soil, tiles) before a ride. This is the real fix for Overpass latency: the first visit to an area would never wait on it.
 - Learn per-trail corrections from reports, such as "this trail is always wetter than predicted".
-- Canopy and aspect (north-facing slopes stay wet longer) and the NLCD tree canopy layer.
 - Native iOS wrapper if screen-off tracking is needed.
-- Road ice: add the NLCD tree canopy layer for shade, and check the model against real road weather stations (RWIS / MesoWest have road surface temperatures).
-- Show the ice and time-of-day outlook on the live "now" card too, for example "this road ices after 9 pm".
+- Validate the dirt/frost side of the surface model too (soil temperature networks such as SCAN/USCRN), not just pavement.
+- More trail-map (Overpass) servers or a fallback: overpass-api.de now refuses requests from the development network (see v21).
 - Compare BRouter alternatives (`alternativeidx` 1–3) to choose the driest or least icy option.
 
 ## Progress

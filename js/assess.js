@@ -4,6 +4,7 @@ import { graph, surfaceInfo, wayPoints, mapLoadingAt, blendOffWay } from './osm.
 import { getSoil } from './soil.js';
 import { getWeather } from './weather.js';
 import { getElevations } from './elevation.js';
+import { canopyWithin } from './canopy.js';
 import { bestWayFor, onAnyWay } from './lookahead.js';
 import { pointAt, haversine, bearing } from './geo.js';
 import { prior, priorDist, fuse, summarize, fuseHazard } from './model.js';
@@ -22,14 +23,24 @@ const within = (promise, ms, fallback) =>
  * soilWait: how long (ms) to wait for the soil survey before going on without it.
  * The USDA service sometimes takes 10 s+; the estimate is still useful without soil and is refreshed when it arrives.
  */
+/** Ground rising to the south faces north and gets little winter sun: elevation 60 m north (eN) and south (eS). */
+function northShade(eN, eS) {
+  return eN != null && eS != null ? Math.max(0, Math.min(0.8, ((eS - eN) / 120) * 3)) : 0;
+}
+
 export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null, soilWait = 1500, onWay = null, wayDist = 0, nearTags = null }) {
   const surface = blendOffWay(surfaceInfo(tags), onWay, wayDist, nearTags);
-  const [soil, wxSeries, elev] = await Promise.all([
+  const needShade = ctx?.shade === undefined; // a single spot: work out which way the ground faces here
+  const dLat = 60 / 111000;
+  const [soil, wxSeries, elev, canopy, ns] = await Promise.all([
     within(getSoil(p), soilWait, null),
     getWeather(p, asOf).catch(() => null),
     ctx?.elevation !== undefined ? Promise.resolve([ctx.elevation]) : getElevations([p]),
+    ctx?.canopy !== undefined ? Promise.resolve(ctx.canopy) : canopyWithin(p, soilWait > 5000 ? 10000 : 2500),
+    needShade ? getElevations([{ lat: p.lat + dLat, lon: p.lon }, { lat: p.lat - dLat, lon: p.lon }]).catch(() => [null, null]) : null,
   ]);
-  const c = { ...(ctx || {}), elevation: elev[0] };
+  const c = { ...(ctx || {}), elevation: elev[0], canopy };
+  if (needShade) c.shade = northShade(ns[0], ns[1]);
   const a = { p, surface, soil, wxSeries, slopePct, ctx: c, evidence };
   return Object.assign(a, evaluate(a, time));
 }
@@ -118,7 +129,7 @@ export async function assessPath(path, opts) {
         const k = Math.min(sampleIdx.length - 1, Math.floor(i / every));
         const eN = nsElev[2 * k], eS = nsElev[2 * k + 1];
         // Ground rising to the south faces north and gets little winter sun.
-        if (eN != null && eS != null) shade = Math.max(0, Math.min(0.8, ((eS - eN) / 120) * 3));
+        shade = northShade(eN, eS);
       }
       const etaS = opts.etaAt ? opts.etaAt(dm) : speed > 0.5 ? d0 / speed : 0;
       const eleMid = elev[i] != null && elev[i + 1] != null ? (elev[i] + elev[i + 1]) / 2 : elev[i];

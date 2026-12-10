@@ -103,6 +103,13 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {} }) {
     if (wx.rain72 >= 1) reasons.push(`${wx.rain72.toFixed(0)} mm rain in last 72 h (${wx.rain24.toFixed(0)} mm in 24 h)`);
     else reasons.push('Little or no rain in last 72 h');
     if (smAvg != null) reasons.push(`Surface soil moisture ${(smAvg * 100).toFixed(0)}% → ${wetWord(wetness)}`);
+    // Shade: trees and north-facing slopes keep the sun and wind off, so rain lingers (already in the drying math)
+    if (natural) {
+      const wetish = wetness > 0.35 && wx.rain72 >= 1;
+      if (ctx.canopy != null && ctx.canopy >= 0.5) reasons.push(`Under trees (${Math.round(ctx.canopy * 100)}% canopy)` + (wetish ? ', so it dries slowly' : ''));
+      else if (ctx.canopy != null && ctx.canopy < 0.15 && wetish) reasons.push('Open sky, so it dries faster');
+      if ((ctx.shade || 0) > 0.3) reasons.push('North-facing slope' + (wetish ? ', so it stays wet longer' : ''));
+    }
     // Ice and frost. Paved surfaces go by road ice risk, and dirt by frozen soil.
     const ice = iceAt(wxSeries, wxSeries.index(time), { ...ctx, paved: surface.paved, bridge: ctx.bridge ?? surface.bridge, tunnel: surface.tunnel });
     factors.ice = ice;

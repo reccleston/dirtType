@@ -24,21 +24,35 @@ export const ICE_KINDS = {
 };
 
 /**
+ * How much direct sun a spot misses, 0..1: from the slope facing away from the sun (shade) and tree cover (canopy).
+ */
+export function sunBlock(ctx = {}) {
+  return 1 - (1 - (ctx.shade || 0)) * (1 - 0.85 * (ctx.canopy || 0));
+}
+
+/**
  * Estimated surface temperature (°C) for one hour.
- * ctx: { paved, bridge, shade (0..1), elevation }
+ * h: one hour of weather, with air24 (mean air temperature over the last 24 h) when known.
+ * ctx: { paved, bridge, shade (0..1, north-facing), canopy (0..1, tree cover), elevation }
+ *
+ * Pavement coefficients were fitted to Iowa DOT road sensors (RWIS) over winter 2026 and checked on two other
+ * winters (see tools/rwis-check.mjs and PROJECT_LOG.md). Pavement stores heat, so it follows the last day's air
+ * temperature as well as the current one, and cools less on clear nights than the old guess said.
  */
 export function surfaceTemp(h, ctx = {}) {
   const calm = 1 / (1 + h.wind / 15); // wind mixes warmer air down and limits cooling
   const clear = 1 - h.cloud / 100;
+  const sky = 1 - 0.6 * (ctx.canopy || 0); // trees overhead block the cold night sky
   let ts = h.airT;
+  if (ctx.paved && h.air24 != null) ts += 0.2 * (h.air24 - h.airT); // heat stored in the pavement
   if (h.sw < 20) {
     // Night: radiative cooling
-    ts -= (ctx.paved ? 3 : 2.5) * clear * calm + 0.4;
+    ts -= ((ctx.paved ? 1.5 : 2.5) * clear * calm + 0.4) * sky;
     if (ctx.bridge) ts -= 1.5;
   } else {
-    // Day: sun warms dark pavement more than dirt, but not in shade
-    const gain = ctx.paved ? 10 : 5;
-    ts += (h.sw / 1000) * gain * (1 - (ctx.shade || 0) * 0.85);
+    // Day: sun warms dark pavement more than dirt, but not in shade or under trees
+    const gain = ctx.paved ? 14 : 5;
+    ts += (h.sw / 1000) * gain * (1 - sunBlock(ctx));
     if (ctx.bridge) ts -= 0.7;
   }
   return ts;
@@ -51,13 +65,17 @@ export function surfaceTemp(h, ctx = {}) {
 export function iceAt(series, i, ctx = {}) {
   const h = series.hour(i, ctx.elevation);
   if (ctx.tunnel) return { risk: 0, kind: 'none', ts: h.airT, why: ['Tunnel or covered'], t: h.t };
+  let s24 = 0, n24 = 0;
+  for (let k = Math.max(0, i - 23); k <= i; k++) { s24 += series.hour(k, ctx.elevation).airT; n24++; }
+  h.air24 = s24 / n24;
   const ts = surfaceTemp(h, ctx);
+  const block = sunBlock(ctx);
 
   // How wet is the surface? Rain in the last few hours, drying faster on pavement in sun and wind.
   let wet = 0;
   for (let k = i, age = 0; k >= 0 && age < 12; k--, age++) {
     const hk = series.hour(k, ctx.elevation);
-    const tau = (ctx.paved ? 3 : 6) * (hk.airT < 2 ? 2 : 1) * (1 + (ctx.shade || 0)); // cold, shaded spots stay wet
+    const tau = (ctx.paved ? 3 : 6) * (hk.airT < 2 ? 2 : 1) * (1 + block); // cold, shaded spots stay wet
     wet += hk.precip * Math.exp(-age / tau);
   }
   let snowRecent = 0;
@@ -89,6 +107,7 @@ export function iceAt(series, i, ctx = {}) {
     why.push(`Surface ≈ ${ts.toFixed(1)} °C (air ${h.airT.toFixed(1)} °C)`);
     if (ctx.bridge) why.push('Bridge, which freezes first');
     if ((ctx.shade || 0) > 0.3) why.push('Shaded, north-facing slope');
+    if ((ctx.canopy || 0) > 0.4) why.push(`Under trees (${Math.round(ctx.canopy * 100)}% cover): ${h.sw < 20 ? 'less frost' : 'little sun to melt it'}`);
     const dT = series.tempOffset(ctx.elevation);
     if (dT < -0.8) why.push(`${Math.round(-dT / 0.0065)} m above the forecast grid, so colder`);
   }
