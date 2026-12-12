@@ -311,3 +311,12 @@ button.wide { width: 100%; margin: 6px 0; padding: 11px; }
 .outlook b { color: var(--text); font-weight: 650; }
 .outlook .ice { color: #b8d6f2; }
 .outlook.hidden { display: none; }
+
+/* Bike computer export in the route panel */
+.rp-bike { margin: 12px 0 4px; }
+.rp-bike h4 { margin: 0 0 6px; }
+.rp-bike-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.rp-bike-btns button { flex: 1 1 160px; }
+#rpGarminBox textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: var(--card2, #222); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin: 4px 0; word-break: break-all; }
+#rpGarminBox .hidden, #rpGarminBox textarea.hidden { display: none; }
+.small { font-size: 12.5px; }

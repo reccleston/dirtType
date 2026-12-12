@@ -1,0 +1,6 @@
+<strings>
+    <string id="AppName">dirtType</string>
+    <string id="CodeTitle">Terrain code (from dirtType)</string>
+    <string id="Code2Title">Terrain code, part 2 (long routes only)</string>
+    <string id="AheadTitle">Look ahead (km)</string>
+</strings>

@@ -10,6 +10,7 @@ import { drawHeatmap, heatmapHit, cellColor } from './heatmap.js';
 import { ALL, ROAD_INDEX, ICE, hasHazard } from './model.js';
 import { ICE_KINDS, riskWindows, fmtWindow, fmtHour } from './roadwx.js';
 import { fmtDist, cumulative, slice, nearestOnPolyline } from './geo.js';
+import { garminCode, fitCourse } from './bikeexport.js';
 
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
@@ -188,6 +189,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       (iceM > 0 ? `<span><i class="ice-swatch"></i>❄︎ icy on your trip: ${fmtDist(iceM)}</span>` : '') + '</div>';
 
     renderIce(departT);
+    $('rpGarminBox').classList.add('hidden'); // a new result needs a new code
     drawRouteOnMap();
     redrawCanvases();
     renderSegments();
@@ -565,6 +567,38 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     panel.addEventListener('touchend', end);
     panel.addEventListener('touchcancel', end);
   }
+
+  // ---- Bike computer export (js/bikeexport.js): the same terrain as shown here, for the trip as planned ----
+  $('rpFit').onclick = () => {
+    if (!st.res) return;
+    const { route, chunks } = st.res;
+    try {
+      const bytes = fitCourse(route, chunks, (st.gpx?.name || 'dirtType route').slice(0, 15), st.res.start + st.departRow * 3600e3);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.ant.fit' }));
+      a.download = `dirttype-course${st.seg ? '-segment' : ''}.fit`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('Course saved. Import it in the Wahoo or Garmin Connect app');
+    } catch (e) { toast("Couldn't make the course file: " + e.message); }
+  };
+  $('rpGarmin').onclick = () => {
+    if (!st.res) return;
+    const box = $('rpGarminBox');
+    if (!box.classList.contains('hidden')) { box.classList.add('hidden'); return; }
+    const g = garminCode(st.res.chunks, st.res.route.length);
+    $('rpGarminCode').value = g.parts[0];
+    $('rpGarminCode2').value = g.parts[1];
+    for (const id of ['rpGarminCode2', 'rpGarminCopy2', 'rpGarminTwo']) $(id).classList.toggle('hidden', !g.parts[1]);
+    box.classList.remove('hidden');
+    if (g.smoothedTo) toast(`Long route: stretches under ${fmtDist(g.smoothedTo)} were merged to fit the code`);
+  };
+  const copy = (id) => {
+    const t = $(id);
+    (navigator.clipboard?.writeText(t.value) ?? Promise.reject()).then(() => toast('Copied'), () => { t.select(); document.execCommand?.('copy'); toast('Copied'); });
+  };
+  $('rpGarminCopy').onclick = () => copy('rpGarminCode');
+  $('rpGarminCopy2').onclick = () => copy('rpGarminCode2');
 
   /** The full route's results, cut to d0–d1 and measured from the segment's start (you leave at the chosen time from there) */
   function segmentResult(d0, d1) {

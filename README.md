@@ -49,6 +49,17 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 
 It never asks two servers for the same thing, runs at most 2 requests at once, and waits a minute before retrying a trail-map area that failed. If every server is resting, it uses OpenFreeMap's map tiles instead. Those have every road and trail, but only "paved" or "unpaved" rather than dirt, gravel and so on. Popups then say "OSM via OpenFreeMap (simplified)". Settings shows which source is in use and which servers are resting.
 
+## On a bike computer (Garmin, Wahoo)
+
+After analyzing a route, the route panel's **Bike computer** section offers two exports:
+- **⬇ Course file (.fit):** a course with a cue at every terrain change ("Muddy 400m"). It works on Wahoo
+  ELEMNT (cue list) and Garmin Edge (Up Ahead).
+- **Garmin code:** for the dirtType Connect IQ data field. It shows the ground here, the next change and a
+  colour strip of the next 2 km, on its own data page.
+
+See `bike/README.md`. The web app does the terrain work, so improvements reach the bike computers with the
+next export.
+
 ## Search and A→B
 
 - **Search** (top of the map): a city, an address, a place, or coordinates like `40.01, -105.27`. Choosing a result drops a pin with buttons for *Check ground*, *Start (A)* and *End (B)*.
@@ -93,6 +104,9 @@ The test tools are in the right-hand panel on a computer, or under ⚙︎ on a p
 | `js/soil.js` | USDA Soil Data Access lookups |
 | `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
+| `js/bikeexport.js` | Bike computer exports: Garmin code and FIT course with terrain cues (`bike/FORMAT.md`) |
+| `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
+| `tools/fit-check.mjs` | Offline check of both bike exports |
 | `js/canopy.js` | Tree canopy cover (NLCD 2021, 30 m) from MRLC, in ~2 km cells saved on the device |
 | `tools/rwis-check.mjs` | Checks the road surface temperature model against Iowa DOT road sensors: `node tools/rwis-check.mjs [start] [end] [stations] [--fit]` |
 | `js/lookahead.js` | Snaps you to a trail or to a loaded route |

@@ -163,6 +163,19 @@
     <div id="rpResults" class="hidden">
       <div id="rpSummary" class="rp-summary"></div>
       <button id="rpRide" class="primary wide">▶ Ride this route</button>
+      <div id="rpBike" class="rp-bike">
+        <h4>Bike computer</h4>
+        <div class="rp-bike-btns">
+          <button id="rpFit" title="A course file with a cue at every terrain change. Wahoo: cue list. Garmin Edge: Up Ahead.">⬇ Course file (.fit)</button>
+          <button id="rpGarmin" title="For the dirtType data field on a Garmin Edge">Garmin code</button>
+        </div>
+        <div id="rpGarminBox" class="hidden">
+          <p class="muted small">In the Garmin Connect app: dirtType data field → Settings → paste into <b>Terrain code</b><span id="rpGarminTwo"> (and the second box into <b>part 2</b>)</span>.</p>
+          <textarea id="rpGarminCode" readonly rows="3"></textarea>
+          <textarea id="rpGarminCode2" readonly rows="3"></textarea>
+          <button id="rpGarminCopy">Copy</button> <button id="rpGarminCopy2">Copy part 2</button>
+        </div>
+      </div>
       <div id="rpBreakdown"></div>
       <div id="rpIce" class="ice-card hidden"></div>
       <div class="strip-head"><span>Along the route, when you get there</span><span id="rpStripMeta"></span></div>

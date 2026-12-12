@@ -123,6 +123,47 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Bike computers: Garmin data field and Wahoo course cues (2026-12-12, v24)
+
+- **Ask:** a page on a Garmin or Wahoo bike computer, reached with its page button, that reads out the terrain
+  ahead for a given distance and what's coming up. Changes to the web app should still reach the bike
+  computer versions.
+- **Research (Dec 2026):**
+  - Wahoo has no SDK for third-party data fields or pages on ELEMNT. Its developer tools cover phone apps
+    and the cloud API only.
+  - Wahoo does show custom points from route files in the cue sheet by name (ACE, BOLT 3, ROAM 3, firmware
+    301724+).
+  - Garmin Connect IQ data fields can't make web requests in the foreground. Background requests are
+    limited to about 8 KB and run at most every 5 minutes.
+  - Settings strings entered in Garmin Connect or Express are limited to about 800 characters.
+  - The terrain model (Overpass, soil, weather) could never run on the device anyway.
+- **Design:** the web app stays the only place terrain is worked out, and the devices read an export:
+  - **Garmin:** a Connect IQ data field (`bike/garmin/`) reads a `DT1` code pasted into its settings
+    (`bike/FORMAT.md`).
+    - The code is a state and a 50 m-unit length per stretch, about 200 characters for the 28 km demo route.
+    - It holds no coordinates.
+    - Position along the route is course length minus distanceToDestination when navigating, otherwise
+      elapsedDistance.
+    - It draws the ground here, the next change within the look-ahead distance (setting, default 2 km),
+      and a colour strip. It supports metric and statute units and scales to the field size.
+  - **Wahoo (and Garmin natively):** a FIT course (`bike/wahoo/fitcourse.js`) with a `course_point` at each
+    terrain stretch of 150 m or more, named like "Muddy 400m" or "Road+ice 1.2km" (type `danger` when icy).
+  - `js/bikeexport.js` builds both from the route panel's results at the chosen departure time. The route
+    panel has a **Bike computer** section: "⬇ Course file (.fit)" and "Garmin code" (two fields when longer
+    than 780 characters, with copy buttons).
+- **Tests:**
+  - `tools/fit-check.mjs`: the Garmin code round-trips (100% agreement at 50 m steps, 202 characters).
+  - The FIT file decodes with an independent reader: header and file CRCs, data size, 787 records,
+    38 cues with names of 15 bytes or less, distance and time increasing.
+  - In the browser, with every outside request blocked, the demo GPX analyzed. Both buttons worked:
+    a `.fit` file with ".FIT" magic, and a code that decodes to the route length.
+- **Not yet done:**
+  - The Connect IQ project has not been compiled: there's no SDK or Java on this machine, and the SDK needs
+    a Garmin developer account.
+  - Neither export has been tried on a real Edge or ELEMNT.
+- **Repo notes:** a `CLAUDE.md` now holds the working rules, so a new session can pick this up. Connect IQ build
+  output and keys are git-ignored.
+
 ## Route panel: bigger arrow, swipe to hide and show; overpass-api.de dropped (2026-12-12, v23)
 
 - **Arrow:** the tiny ▾ after the title is now a 44×40 button with a centred chevron. It points down to hide the details and up to show them.

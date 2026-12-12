@@ -1,0 +1,11 @@
+<settings>
+    <setting propertyKey="@Properties.code" title="@Strings.CodeTitle">
+        <settingConfig type="alphaNumeric" />
+    </setting>
+    <setting propertyKey="@Properties.code2" title="@Strings.Code2Title">
+        <settingConfig type="alphaNumeric" />
+    </setting>
+    <setting propertyKey="@Properties.aheadKm" title="@Strings.AheadTitle">
+        <settingConfig type="numeric" min="0.5" max="10" />
+    </setting>
+</settings>

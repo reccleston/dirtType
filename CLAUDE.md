@@ -1,0 +1,49 @@
+# dirtType: working notes
+
+A phone web app (PWA, plain ES modules + Leaflet, no build step) that shows the ground on a trail or road now
+and ahead: Firm, Tacky, Soft, Muddy, Sloppy, Road, plus an ice flag. It's hosted on GitHub Pages from `main`
+at https://reccleston.github.io/dirtType/. The bike computer versions are in `bike/`.
+
+Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and test, newest first), then
+`bike/README.md` and `bike/FORMAT.md`.
+
+## Run and check
+
+- `node serve.mjs`, then http://localhost:5173. HTTPS on port 5174 is for a phone on the same Wi-Fi.
+- `node tools/fit-check.mjs`: bike computer exports (Garmin code round-trip, FIT course decode). Offline.
+- `node tools/rwis-check.mjs [start] [end] [stations] [--fit]`: road surface model against Iowa DOT
+  pavement sensors. Uses IEM and the Open-Meteo archive; run it rarely.
+- Garmin data field: `bike/garmin/README.md`. It needs the Connect IQ SDK and hasn't been compiled yet.
+
+## Every release
+
+- Bump `APP_VERSION` in `js/app.js` and `VERSION` in `sw.js` together. Add any new JS file to `SHELL` in `sw.js`.
+- Update `README.md` and add a `PROJECT_LOG.md` entry: what changed, why, and what was tested.
+- Commits use the GitHub noreply address that is already in `git config`. Pushing to `main` deploys. It's fine
+  to hold commits and push in batches; say when something isn't live yet.
+
+## Privacy (the owner's standing instructions)
+
+- Never put the owner's name, email or location in files or commits. Don't publish places, coordinates or
+  street names from personal routes. `routes/` is git-ignored and only `samples/calmer-than.gpx` is published.
+- Uploaded GPX files are never stored or uploaded. "Clear saved places" must delete every cached place.
+- A removed place-specific request is not to be logged.
+
+## Public servers: be gentle
+
+The app relies on free services: Overpass (private.coffee, kumi.systems), OpenFreeMap, Open-Meteo, AWS
+terrain tiles, USDA soil, MRLC canopy, BRouter, Nominatim and Photon.
+
+- Don't contact services that have warned or blocked us unless needed. overpass-api.de banned the dev
+  network and was removed. Open-Meteo has sent 429s; it's needed for weather, but leave it out of tests that
+  aren't about weather.
+- For UI tests, block outside requests in the test page by overriding `window.fetch` for other origins.
+  Mock server replies to test failure paths. Don't wipe caches between tests.
+- `js/osm.js` uses one server at a time, rests servers that fail, and falls back to OpenFreeMap. Keep it that way.
+
+## Bike computers
+
+The web app does all terrain work. `js/bikeexport.js` turns the route panel's results into a Garmin code and
+a FIT course with terrain cues (formats in `bike/FORMAT.md`). Model changes reach the devices with the next
+export. Only a format change needs device code changes: bump the format version, and keep
+`bike/garmin/source/Profile.mc` and `decodeCode` in step.

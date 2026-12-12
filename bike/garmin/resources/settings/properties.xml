@@ -1,0 +1,6 @@
+<properties>
+    <!-- Pasted from dirtType's route panel: "Garmin data field code". Format: bike/FORMAT.md -->
+    <property id="code" type="string"></property>
+    <property id="code2" type="string"></property>
+    <property id="aheadKm" type="float">2.0</property>
+</properties>
