@@ -505,12 +505,66 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const coverR = narrow() ? 0 : Math.max(0, mapBox.right - panel.left);
     map.fitBounds(b, { paddingTopLeft: [20, 70], paddingBottomRight: [20 + coverR, 34 + coverB], maxZoom: 16 });
   }
-  // Tap the title to collapse (see the map) or expand (see the details)
-  $('rpTitle').parentElement.onclick = () => {
+  // Phone: hide the details to see the map (peek), or show them again. Tap the title or the arrow, or swipe the sheet.
+  function setPeek(on) {
     if (!narrow() || st.picking || st.segPicking) return;
-    $('routePanel').classList.toggle('peek');
-    setTimeout(() => { redrawCanvases(); if ($('routePanel').classList.contains('peek')) fitShown(); }, 260);
-  };
+    const panel = $('routePanel');
+    if (panel.classList.contains('peek') === on) return;
+    panel.classList.toggle('peek', on);
+    if (on) panel.scrollTop = 0;
+    $('rpToggle').title = on ? 'Show details' : 'Hide details to see the map';
+    $('rpToggle').setAttribute('aria-label', on ? 'Show details' : 'Hide details');
+    setTimeout(() => { redrawCanvases(); if (on) fitShown(); }, 260);
+  }
+  let swipedAt = 0;
+  const togglePeek = () => { if (Date.now() - swipedAt > 400) setPeek(!$('routePanel').classList.contains('peek')); };
+  $('rpTitle').parentElement.onclick = togglePeek;
+  $('rpToggle').onclick = togglePeek;
+
+  // Swipe: down on the handle or header (or anywhere once the details are scrolled to the top) hides them;
+  // up on the collapsed sheet shows them. The sheet follows the finger, then settles.
+  {
+    const panel = $('routePanel');
+    let drag = null;
+    panel.addEventListener('touchstart', (e) => {
+      if (!narrow() || e.touches.length !== 1 || st.picking || st.segPicking) return;
+      if (e.target.closest('input, select, textarea, canvas, .leaflet-container')) return;
+      const t = e.touches[0];
+      const onHead = !!e.target.closest('.rp-head, .rp-grab');
+      drag = { y0: t.clientY, x0: t.clientX, t0: Date.now(), dy: 0, onHead, top: panel.scrollTop <= 0, peek: panel.classList.contains('peek'), live: false };
+    }, { passive: true });
+    panel.addEventListener('touchmove', (e) => {
+      if (!drag) return;
+      const t = e.touches[0];
+      const dy = t.clientY - drag.y0, dx = t.clientX - drag.x0;
+      if (!drag.live) {
+        if (Math.abs(dy) < 8 || Math.abs(dx) > Math.abs(dy)) return; // not a vertical swipe (yet)
+        // Expanded: only a pull down from the header, or from the top of the scrolled details, moves the sheet.
+        // Anything else is ordinary scrolling of the details.
+        const ok = drag.peek ? true : dy > 0 && (drag.onHead || drag.top);
+        if (!ok) { drag = null; return; }
+        drag.live = true;
+        panel.classList.add('dragging');
+      }
+      drag.dy = dy;
+      e.preventDefault(); // the sheet moves, not the page
+      panel.style.transform = drag.peek ? `translateY(${Math.min(0, dy) * 0.35}px)` : `translateY(${Math.max(0, dy)}px)`;
+    }, { passive: false });
+    const end = () => {
+      if (!drag) return;
+      const { live, dy, t0, peek } = drag;
+      drag = null;
+      if (!live) return;
+      panel.classList.remove('dragging');
+      panel.style.transform = '';
+      const fast = Math.abs(dy) / Math.max(1, Date.now() - t0) > 0.5; // a flick counts even if short
+      if (!peek && (dy > 70 || (fast && dy > 20))) setPeek(true);
+      else if (peek && (dy < -40 || (fast && dy < -15))) setPeek(false);
+      swipedAt = Date.now(); // a swipe isn't also a tap on the title
+    };
+    panel.addEventListener('touchend', end);
+    panel.addEventListener('touchcancel', end);
+  }
 
   /** The full route's results, cut to d0–d1 and measured from the segment's start (you leave at the chosen time from there) */
   function segmentResult(d0, d1) {

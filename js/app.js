@@ -20,7 +20,7 @@ const AHEAD = 2000; // meters to look ahead along a loaded route
 const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v22 · 2026-12-09'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v23 · 2026-12-12'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',

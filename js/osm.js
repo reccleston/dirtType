@@ -9,7 +9,6 @@ import { vectorArea } from './vectortiles.js';
 // OpenFreeMap's vector tiles instead (less detail, no rate limit). See PROJECT_LOG.md (v22) for why.
 const SERVERS = [
   { id: 'coffee', name: 'private.coffee', url: 'https://overpass.private.coffee/api/interpreter' },
-  { id: 'fossgis', name: 'overpass-api.de', url: 'https://overpass-api.de/api/interpreter' },
   { id: 'kumi', name: 'kumi.systems', url: 'https://overpass.kumi.systems/api/interpreter' },
 ];
 const TILE = 0.04; // degrees (~4 km): few, larger requests are kinder to Overpass's rate limit

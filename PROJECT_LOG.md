@@ -123,6 +123,21 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Route panel: bigger arrow, swipe to hide and show; overpass-api.de dropped (2026-12-12, v23)
+
+- **Arrow:** the tiny ▾ after the title is now a 44×40 button with a centred chevron. It points down to hide the details and up to show them.
+- **Swipe (phones):** the route panel works like a bottom sheet, with a grab handle on top.
+  - Swipe down on the handle or header to hide the details. Swiping down inside the details also hides them, but only once they're scrolled to the top; otherwise it scrolls as before.
+  - Swipe up on the collapsed panel to show the details.
+  - The panel follows your finger while dragging. A quick flick counts even if it's short.
+  - A swipe isn't also counted as a tap on the title.
+  - Input fields and graphs keep their own touch behaviour.
+- **overpass-api.de removed** from the trail-map servers, at the user's request: don't contact services that have warned or blocked us unless we have to. The servers are now private.coffee and kumi.systems, then OpenFreeMap.
+- **Test:** browser at 375×812 with every outside request blocked, so no data servers were contacted.
+  - Tap: the panel collapsed to 92 px.
+  - Swipe up: expanded. Swipe down on the header: collapsed.
+  - Swipe down from the top of the details: collapsed.
+
 ## Trail map: one server at a time, resting failures, OpenFreeMap fallback (2026-12-09, v22)
 
 - **Why:** during development, overpass-api.de began answering this network with "permanently banned". The old loader made the most of whichever mirror was fastest, which is rude to shared servers:
