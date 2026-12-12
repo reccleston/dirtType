@@ -2,10 +2,10 @@
 //  - builds a course from the demo GPX with made-up terrain, writes it, then decodes it with an independent
 //    FIT reader (header, CRCs, every definition and data message) and checks records and cues;
 //  - round-trips the Garmin code through decodeCode, which mirrors bike/garmin/source/Profile.mc.
-// Run: node tools/fit-check.mjs [out.fit]   (writes the .fit only if a path is given)
+// Run: node tools/fit-check.mjs [out-folder]   (writes test-course.fit/.tcx/.gpx there if given)
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { garminCode, decodeCode, fitCourse, terrainRuns } from '../js/bikeexport.js';
+import { garminCode, decodeCode, fitCourse, tcxCourse, gpxCourse, terrainRuns } from '../js/bikeexport.js';
 import { crc16 } from '../bike/wahoo/fitcourse.js';
 import { cumulative } from '../js/geo.js';
 
@@ -39,11 +39,13 @@ const stateAt = (runs, d) => runs.find((r) => d >= r.d0 && d < r.d1);
 let agree = 0, n = 0;
 for (let d = 25; d < length - 50; d += 50) { const a = stateAt(raw, d), b = stateAt(dec.runs, d); n++; if (a && b && a.best === b.best && a.ice === b.ice) agree++; }
 check(agree / n > 0.9, `code matches the analysis at ${Math.round((agree / n) * 100)}% of 50 m steps`);
+console.log('  test code for the Garmin simulator:', g.code);
 check(g.parts[0].length <= 780 && g.parts[1].length <= 780 && /^[0-9A-Z]+$/.test(g.code), `code is ${g.code.length} chars (${g.parts.filter(Boolean).length} field(s)), letters and digits only`);
 
 // ---- FIT course ----
 const fit = fitCourse(route, chunks, 'calmer than!');
-if (process.argv[2]) writeFileSync(process.argv[2], fit);
+const outDir = process.argv[2];
+if (outDir) writeFileSync(`${outDir}/test-course.fit`, fit);
 const dv = new DataView(fit.buffer);
 const hsize = fit[0], dataSize = dv.getUint32(4, true);
 check(hsize === 14 && String.fromCharCode(...fit.slice(8, 12)) === '.FIT', 'header: 14 bytes, ".FIT"');
@@ -94,5 +96,12 @@ check(mono, 'record distance and time never go backwards');
 check(cues.length > 5 && cues.every((c) => c[6].length > 0 && new TextEncoder().encode(c[6]).length <= 15), `${cues.length} cues, names fit 16 bytes`);
 console.log('  first cues:', cues.slice(0, 6).map((c) => `${(c[4] / 100000).toFixed(2)} km ${c[6]}${c[5] === 5 ? ' (danger)' : ''}`).join(' | '));
 console.log('  messages:', JSON.stringify(counts));
+// ---- TCX and GPX (same cues) ----
+const tcx = tcxCourse(route, chunks, 'calmer than!'), gpxOut = gpxCourse(route, chunks, 'calmer than!');
+if (outDir) { writeFileSync(`${outDir}/test-course.tcx`, tcx); writeFileSync(`${outDir}/test-course.gpx`, gpxOut); }
+const tNames = [...tcx.matchAll(/<CoursePoint><Name>([^<]*)<\/Name>/g)].map((m) => m[1]);
+check(tNames.length === cues.length && tNames.every((n) => n.length <= 10), `TCX: ${tNames.length} course points, names 10 chars or less (${tNames.slice(0, 3).join(' | ')})`);
+check((tcx.match(/<Trackpoint>/g) || []).length === points.length && !/NaN|undefined/.test(tcx), 'TCX: every route point, no NaN');
+check((gpxOut.match(/<wpt /g) || []).length === cues.length && (gpxOut.match(/<trkpt /g) || []).length === points.length && !/NaN|undefined/.test(gpxOut), 'GPX: a waypoint per cue and every route point');
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');
 process.exit(fails ? 1 : 0);

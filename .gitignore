@@ -12,3 +12,5 @@ bike/garmin/bin/
 *.pem
 *.prg
 *.iq
+# Test courses made by tools/fit-check.mjs (regenerate any time)
+bike/test-files/

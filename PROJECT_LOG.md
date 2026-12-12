@@ -123,6 +123,22 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Bike computers: ROAM testing, .tcx and .gpx courses (2026-12-12, v25)
+
+- **Ask:** the owner has a Wahoo ELEMNT ROAM, no Garmin, and wants to test with it. Keep the Garmin
+  testing knowledge.
+- **Research:** Wahoo documents custom points from route files only for ACE, BOLT 3 and ROAM 3. A forum
+  thread asks for it on ROAM v2, so it likely isn't there. A rider reports FIT course points showing on a
+  BOLT v2, and others say TCX cues work more reliably than GPX waypoints.
+- **Change:** the same course can now be saved as .tcx (CoursePoints, names cut to the 10-character limit,
+  full text in Notes) and .gpx (a waypoint per cue), from links under the .fit button.
+  `tools/fit-check.mjs [folder]` writes all three as test files and prints a Garmin test code.
+- **Test plan:** `bike/wahoo/README.md` (ROAM at home, then on a ride) and `bike/garmin/README.md`
+  (Connect IQ simulator, since there's no Garmin to hand).
+- **Tested:** fit-check passes (TCX: 38 points, names ≤ 10; GPX: 38 waypoints, 787 track points; both are
+  well-formed XML). In the browser with outside requests blocked, all three downloads worked.
+- **Not yet done:** the ROAM test itself. Record the model, firmware, and which formats show cues here.
+
 ## Bike computers: Garmin data field and Wahoo course cues (2026-12-12, v24)
 
 - **Ask:** a page on a Garmin or Wahoo bike computer, reached with its page button, that reads out the terrain

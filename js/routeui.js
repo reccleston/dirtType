@@ -10,7 +10,7 @@ import { drawHeatmap, heatmapHit, cellColor } from './heatmap.js';
 import { ALL, ROAD_INDEX, ICE, hasHazard } from './model.js';
 import { ICE_KINDS, riskWindows, fmtWindow, fmtHour } from './roadwx.js';
 import { fmtDist, cumulative, slice, nearestOnPolyline } from './geo.js';
-import { garminCode, fitCourse } from './bikeexport.js';
+import { garminCode, fitCourse, tcxCourse, gpxCourse } from './bikeexport.js';
 
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
@@ -569,19 +569,23 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   }
 
   // ---- Bike computer export (js/bikeexport.js): the same terrain as shown here, for the trip as planned ----
-  $('rpFit').onclick = () => {
+  const saveCourse = (make, ext, type) => (ev) => {
+    ev?.preventDefault();
     if (!st.res) return;
     const { route, chunks } = st.res;
     try {
-      const bytes = fitCourse(route, chunks, (st.gpx?.name || 'dirtType route').slice(0, 15), st.res.start + st.departRow * 3600e3);
+      const data = make(route, chunks, (st.gpx?.name || 'dirtType route').slice(0, 15), st.res.start + st.departRow * 3600e3);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.ant.fit' }));
-      a.download = `dirttype-course${st.seg ? '-segment' : ''}.fit`;
+      a.href = URL.createObjectURL(new Blob([data], { type }));
+      a.download = `dirttype-course${st.seg ? '-segment' : ''}.${ext}`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       toast('Course saved. Import it in the Wahoo or Garmin Connect app');
     } catch (e) { toast("Couldn't make the course file: " + e.message); }
   };
+  $('rpFit').onclick = saveCourse(fitCourse, 'fit', 'application/vnd.ant.fit');
+  $('rpTcx').onclick = saveCourse(tcxCourse, 'tcx', 'application/vnd.garmin.tcx+xml');
+  $('rpGpxOut').onclick = saveCourse(gpxCourse, 'gpx', 'application/gpx+xml');
   $('rpGarmin').onclick = () => {
     if (!st.res) return;
     const box = $('rpGarminBox');

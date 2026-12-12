@@ -53,7 +53,8 @@ It never asks two servers for the same thing, runs at most 2 requests at once, a
 
 After analyzing a route, the route panel's **Bike computer** section offers two exports:
 - **⬇ Course file (.fit):** a course with a cue at every terrain change ("Muddy 400m"). It works on Wahoo
-  ELEMNT (cue list) and Garmin Edge (Up Ahead).
+  ELEMNT (cue list) and Garmin Edge (Up Ahead). If your computer doesn't show the cues, the same course is offered as .tcx
+  and .gpx.
 - **Garmin code:** for the dirtType Connect IQ data field. It shows the ground here, the next change and a
   colour strip of the next 2 km, on its own data page.
 

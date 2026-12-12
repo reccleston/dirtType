@@ -98,20 +98,70 @@ export function decodeCode(code) {
 const CUE_NAMES = ['Firm', 'Tacky', 'Soft', 'Muddy', 'Sloppy', 'Road'];
 function fmtShort(m) { return m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 0 : 1)}km` : `${Math.round(m / 10) * 10}m`; }
 
-/**
- * FIT course with a cue where the terrain changes: "Muddy 400m", "Road+ice 1.2km".
- * route: { points, cum, length, etaAt? } as in the route panel. Short stretches (< 150 m, or < 50 m if icy)
- * are folded in so the cue list stays readable.
- */
-export function fitCourse(route, chunks, name, departMs = Date.now()) {
+/** Route points with distance and planned time, and one cue per terrain stretch of 150 m or more. */
+function courseData(route, chunks, departMs) {
   const runs = smoothRuns(terrainRuns(chunks), 150);
   const at = (d) => departMs + (route.etaAt ? route.etaAt(d) : d / 5) * 1000;
   const points = route.points.map((p, i) => ({ lat: p.lat, lon: p.lon, ele: p.ele ?? null, dist: route.cum[i], time: at(route.cum[i]) }));
-  const coursePoints = runs.map((r) => {
+  const cues = runs.map((r) => {
     const p = pointAt(route.points, route.cum, Math.min(r.d0 + 1, route.length));
-    const label = CUE_NAMES[r.best] + (r.ice ? '+ice' : '');
-    return { lat: p.lat, lon: p.lon, dist: r.d0, time: at(r.d0), name: `${label} ${fmtShort(r.d1 - r.d0)}`, type: r.ice ? POINT.danger : POINT.generic };
+    const len = fmtShort(r.d1 - r.d0);
+    return {
+      lat: p.lat, lon: p.lon, dist: r.d0, time: at(r.d0), ice: r.ice,
+      name: `${CUE_NAMES[r.best]}${r.ice ? '+ice' : ''} ${len}`,                   // up to 15 bytes (FIT)
+      short: `${SHORT_NAMES[r.best]}${r.ice ? '!' : ''} ${len}`.slice(0, 10),       // TCX allows 10
+      text: `${CUE_NAMES[r.best]}${r.ice ? ', icy,' : ''} for ${len}`,
+      type: r.ice ? POINT.danger : POINT.generic,
+    };
   });
-  return encodeCourse({ name: name || 'dirtType', points, coursePoints });
+  return { points, cues };
+}
+const SHORT_NAMES = ['Firm', 'Tacky', 'Soft', 'Muddy', 'Slop', 'Road'];
+
+/**
+ * FIT course with a cue where the terrain changes: "Muddy 400m", "Road+ice 1.2km".
+ * route: { points, cum, length, etaAt? } as in the route panel. Short stretches (< 150 m) are folded in
+ * so the cue list stays readable.
+ */
+export function fitCourse(route, chunks, name, departMs = Date.now()) {
+  const { points, cues } = courseData(route, chunks, departMs);
+  return encodeCourse({ name: name || 'dirtType', points, coursePoints: cues });
 }
 
+const xml = (s) => String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]);
+const iso = (ms) => new Date(Math.round(ms / 1000) * 1000).toISOString().replace('.000Z', 'Z');
+
+/** The same course as TCX (CoursePoints). Some Wahoo units are said to show TCX cues more reliably than GPX. */
+export function tcxCourse(route, chunks, name, departMs = Date.now()) {
+  const { points, cues } = courseData(route, chunks, departMs);
+  const a = points[0], b = points[points.length - 1];
+  const pos = (p) => `<Position><LatitudeDegrees>${p.lat.toFixed(6)}</LatitudeDegrees><LongitudeDegrees>${p.lon.toFixed(6)}</LongitudeDegrees></Position>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+<Courses><Course>
+<Name>${xml((name || 'dirtType').slice(0, 15))}</Name>
+<Lap><TotalTimeSeconds>${Math.round((b.time - a.time) / 1000)}</TotalTimeSeconds><DistanceMeters>${b.dist.toFixed(1)}</DistanceMeters>
+<BeginPosition><LatitudeDegrees>${a.lat.toFixed(6)}</LatitudeDegrees><LongitudeDegrees>${a.lon.toFixed(6)}</LongitudeDegrees></BeginPosition>
+<EndPosition><LatitudeDegrees>${b.lat.toFixed(6)}</LatitudeDegrees><LongitudeDegrees>${b.lon.toFixed(6)}</LongitudeDegrees></EndPosition>
+<Intensity>Active</Intensity></Lap>
+<Track>
+${points.map((p) => `<Trackpoint><Time>${iso(p.time)}</Time>${pos(p)}${p.ele != null ? `<AltitudeMeters>${p.ele.toFixed(1)}</AltitudeMeters>` : ''}<DistanceMeters>${p.dist.toFixed(1)}</DistanceMeters></Trackpoint>`).join('\n')}
+</Track>
+${cues.map((c) => `<CoursePoint><Name>${xml(c.short)}</Name><Time>${iso(c.time)}</Time>${pos(c)}<PointType>${c.ice ? 'Danger' : 'Generic'}</PointType><Notes>${xml(c.text)}</Notes></CoursePoint>`).join('\n')}
+</Course></Courses>
+</TrainingCenterDatabase>
+`;
+}
+
+/** The same course as GPX: the track plus a waypoint per cue. */
+export function gpxCourse(route, chunks, name, departMs = Date.now()) {
+  const { points, cues } = courseData(route, chunks, departMs);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="dirtType" xmlns="http://www.topografix.com/GPX/1/1">
+${cues.map((c) => `<wpt lat="${c.lat.toFixed(6)}" lon="${c.lon.toFixed(6)}"><name>${xml(c.name)}</name><desc>${xml(c.text)}</desc><type>${c.ice ? 'Danger' : 'Generic'}</type></wpt>`).join('\n')}
+<trk><name>${xml(name || 'dirtType')}</name><trkseg>
+${points.map((p) => `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}">${p.ele != null ? `<ele>${p.ele.toFixed(1)}</ele>` : ''}</trkpt>`).join('\n')}
+</trkseg></trk>
+</gpx>
+`;
+}

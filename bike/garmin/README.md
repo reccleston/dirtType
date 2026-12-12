@@ -34,6 +34,25 @@ The device does no terrain calculation and needs no internet.
    beta) through the Garmin Connect app. Before publishing, you can paste a code by editing the field's
    default in `resources/settings/properties.xml` and rebuilding.
 
+## Testing without a Garmin
+
+The owner has no Garmin, so the field is tested in Garmin's simulator, which comes with the SDK and needs no
+device:
+1. Install the SDK (steps above), then "Monkey C: Run" and choose an Edge, such as edge840.
+2. Get a code: analyze a route in the web app and tap **Garmin code**, or use the test route's code from
+   the test code that `node tools/fit-check.mjs` prints (the demo route with made-up terrain).
+3. In the simulator: File → Edit Application Settings (or App Settings Editor), paste into **Terrain code**,
+   and save. The field should switch from "Add a terrain code" to the terrain.
+4. Simulate riding: Simulation → Activity Data, start the activity and play back a FIT. Use the course
+   exported from the web app, so distance grows along the route. Also try Simulation → FIT Data → Simulate
+   Data for random values.
+5. Check each field layout (Settings → Data Field Layout): 1 field, 2 fields, 3+ fields. Check light and
+   dark background, and Settings → Units → statute (miles).
+6. Check what it shows: no code; a bad code; before the timer starts; mid-route; past the end; an icy stretch
+   (G–L states).
+
+Anyone with an Edge can then sideload `bin/dirtType.prg` (step 5 above) for a real test.
+
 ## Files
 
 - `source/Profile.mc`: reads the code. It mirrors `decodeCode` in `../../js/bikeexport.js`.

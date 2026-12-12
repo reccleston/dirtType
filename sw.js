@@ -1,7 +1,7 @@
 // Service worker: keep the app shell, recently seen map tiles and terrain tiles available offline.
 // Live data (weather, soil, trail map) always goes to the network; the app caches what it needs itself.
 
-const VERSION = 'dirttype-v24';
+const VERSION = 'dirttype-v25';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'samples/calmer-than.gpx', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/assess.js', 'js/canopy.js', 'js/vectortiles.js', 'js/bikeexport.js', 'bike/wahoo/fitcourse.js', 'js/elevation.js', 'js/geo.js', 'js/lookahead.js', 'js/model.js',
