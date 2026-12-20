@@ -42,7 +42,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v35 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v36 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -518,8 +518,8 @@ function renderSimBar() {
   // Riding an A→B or GPX result with its panel closed: a way back to the route options (or the route's details)
   const n = routeUI.routeCount();
   $('simRoutes').classList.toggle('hidden', !n || routeUI.isOpen());
-  $('simRoutes').textContent = n > 1 ? '‹ Routes' : '‹ Details';
   $('simRoutes').title = n > 1 ? 'Back to the route options, to compare them' : 'Back to the terrain along this route';
+  $('simRoutes').setAttribute('aria-label', n > 1 ? 'Back to the routes' : 'Back to the route details');
   if (!scrub.active) setRideLabel(src.along, src.length); // don't fight the finger
 }
 $('simPause').onclick = () => {
