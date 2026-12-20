@@ -2,7 +2,7 @@
 // node tools/explore-check.mjs
 // Made-up map on open ground: a 2 km road running east, with trails off it.
 
-const { findLoop, spliceLoop, routeIndex } = await import('../js/explore.js');
+const { findLoop, findLoopVia, spliceLoop, routeIndex, onRoute } = await import('../js/explore.js');
 const { cumulative } = await import('../js/geo.js');
 
 let fails = 0;
@@ -84,6 +84,22 @@ ok(findLoop(graph, route, at(1300, 1205), graph.ways.get(7), { maxLeg: 300 }).er
 const route2 = { points: pts, cum: cumulative(pts) };
 const l3 = findLoop(graph, route2, at(1500, 280), graph.ways.get(5));
 ok(!l3.error && near(l3.length, 560, 40), `a second trail can be added to the explored route (got ${l3.length?.toFixed(0)} m)`);
+
+// 7. Several points, in order: up the loop trail, round the long way, back to the route at 1800 m
+const via = findLoopVia(graph, route, [{ p: at(700, 305), way: graph.ways.get(3) }, { p: at(1300, 1195), way: graph.ways.get(7) }]);
+ok(!via.error, 'a loop through two tapped points is found');
+ok(near(via.a0, 500, 20) && near(via.a1, 1800, 20), `it leaves at ~500 m and rejoins at ~1800 m (got ${via.a0?.toFixed(0)}, ${via.a1?.toFixed(0)})`);
+ok(near(via.length, 3700, 60), `through both points it's ~3.7 km (got ${via.length?.toFixed(0)})`);
+const viaPts = spliceLoop(route.points, route.cum, via);
+let viaJump = 0;
+for (let i = 1; i < viaPts.length; i++) viaJump = Math.max(viaJump, cumulative([viaPts[i - 1], viaPts[i]])[1]);
+ok(viaJump < 60, `no jumps in the route through both points (longest step ${viaJump.toFixed(0)} m)`);
+// Tapped in the other order: the same loop, ridden the same way along the route
+const viaR = findLoopVia(graph, route, [{ p: at(1300, 1195), way: graph.ways.get(7) }, { p: at(700, 305), way: graph.ways.get(3) }]);
+ok(!viaR.error && near(viaR.a0, 500, 20) && near(viaR.a1, 1800, 20), 'tapping the points in the other order gives the same loop');
+// A point on an unconnected trail can't be linked
+ok(findLoopVia(graph, route, [{ p: at(700, 305), way: graph.ways.get(3) }, { p: at(3200, 2000), way: graph.ways.get(6) }]).error === 'noLink', "a point that can't be reached from the one before says so");
+ok(onRoute(route, at(1000, 10)) && !onRoute(route, at(1000, 80)), 'a tap 10 m from the route is on it, 80 m is not');
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nAll explore checks passed');
 process.exit(fails ? 1 : 0);

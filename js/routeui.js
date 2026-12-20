@@ -4,7 +4,7 @@
 import { planRoute, gpxRoute, PROFILES, TERRAIN_ROUTER } from './route.js';
 import { assessPath, evaluate } from './assess.js';
 import { ensureArea, graph, isTrail, onGraphChange } from './osm.js';
-import { findLoop, spliceLoop } from './explore.js';
+import { findLoopVia, spliceLoop, snapToWay, onRoute as nearRouteNow, MAX_POINTS } from './explore.js';
 import { attachSearch } from './search.js';
 import { drawStrip, stripDistanceAt } from './strip.js';
 import { drawHeatmap, heatmapHit, cellColor } from './heatmap.js';
@@ -762,7 +762,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $('rpSegPick').textContent = st.segPicking ? 'Cancel' : st.seg ? '📍 Pick another segment' : '📍 Pick a segment';
     $('rpRide').textContent = st.seg ? `▶ Ride this segment (${fmtDist(st.seg.d0)}–${fmtDist(st.seg.d1)})` : '▶ Ride this route';
     $('rpSegInfo').textContent = st.explore
-      ? 'Exploring: tap the map near your route to check the ground, then add a trail. Its smallest loop back to the route is added.'
+      ? `Exploring: tap blue trails near your route to drop up to ${MAX_POINTS} points (the ground there shows too), then Connect. The smallest loop through them and back to the route is added.`
       : st.segPicking
       ? (st.segPicking.length ? 'Now tap where the segment ends.' : 'Tap the route where the segment starts.')
       : st.seg ? `Segment ${fmtDist(st.seg.d0)} → ${fmtDist(st.seg.d1)} of ${fmtDist(full?.length ?? 0)}. Drag the pins along the route to adjust.`
@@ -980,78 +980,127 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     return { ...F, route, chunks };
   }
 
-  // ---- Explore off an uploaded route: check the ground nearby, then add a trail as the smallest loop back to the route ----
-  // The route with its additions is drawn over the original: each added stretch glows, and any bit of the
-  // original it skips stays on the map as a grey dashed line. Undo, Keep or Stop at any time.
+  // ---- Explore off an uploaded route: check the ground nearby, then add trails to it ----
+  // Tap a trail to drop a numbered point on it (up to 4, tapped in the order you'd ride them), then Connect:
+  // the app joins the points along mapped ways and back to the route by the smallest loop. With 4 points it
+  // connects by itself. Each addition is drawn over the original route: the new stretch glows, and any bit of the
+  // original it skips stays on the map as a grey dotted line. Undo, Keep or Discard at any time.
   map.createPane('explorePane').style.zIndex = 390; // under the route's own lines (overlayPane is 400)
-  const exploreLayer = L.layerGroup().addTo(map);
-  const trailsLayer = L.layerGroup().addTo(map);
+  const exploreLayer = L.layerGroup().addTo(map); // added loops
+  const trailsLayer = L.layerGroup().addTo(map); // trails you can tap
+  const pendingLayer = L.layerGroup().addTo(map); // points tapped but not connected yet
 
   $('rpExplore').onclick = () => {
     if (st.explore) { endExplore(); return; }
     if (!st.full) { toast('Wait for the route to finish loading'); return; }
     if (st.seg) { st.seg = null; removePins(); st.res = st.full; render(); }
     st.segPicking = null;
-    st.explore = { base: { name: st.gpx.name, points: st.gpx.points }, adds: [], busy: false };
+    st.explore = { base: { name: st.gpx.name, points: st.gpx.points }, adds: [], pending: [], busy: false };
     $('routePanel').classList.add('exploring');
     segUi();
     close(); // the map is the point now; the Route button brings the details back
+    if (map.getZoom() < 14) map.setZoom(14); // close enough to see and tap trails
     exploreBar();
     showTrails();
-    if (map.getZoom() < 14) toast('Zoom in near your route to see the trails you can add');
+    loadAround();
   };
 
+  const curRoute = () => { const pts = st.gpx.points; return { points: pts, cum: cumulative(pts) }; };
+
   function exploreTap(p) {
-    if (st.explore.busy) { toast('Still checking the last trail…'); return; }
+    const ex = st.explore;
+    if (ex.busy) { flash('Still connecting the last points…'); return; }
     checkGround(p, (nw) => {
-      if (!nw || !st.explore) return null;
-      const pts = st.gpx.points;
-      if ((nearestOnPolyline(pts, cumulative(pts), p)?.dist ?? Infinity) < 25) return null; // on the route already
-      const name = nw.way.tags.name;
-      return { label: `➕ Add ${name ? esc(name) : 'this ' + (isTrail(nw.way.tags) ? 'trail' : 'road')} to the route`, run: () => addTrail(p, nw.way) };
+      if (st.explore !== ex) return null;
+      if (!nw) return { note: 'No mapped trail here. Tap one of the <b class="ex-blue">blue lines</b> to add a point.' };
+      if (nearRouteNow(curRoute(), p)) return { note: 'This is on your route. Tap a <b class="ex-blue">blue trail</b> off it to add a point.' };
+      if (ex.pending.length >= MAX_POINTS) return { note: `You have ${MAX_POINTS} points. Tap Connect, or Clear to start over.` };
+      const pt = addPoint(p, nw.way);
+      const n = ex.pending.length, name = nw.way.tags.name;
+      const what = name ? esc(name) : isTrail(nw.way.tags) ? 'this trail' : 'this road';
+      const note = `<b class="ex-blue">Point ${n} of ${MAX_POINTS}</b> on ${what}. ` +
+        (n < MAX_POINTS ? 'Tap another trail to go further, or Connect in the bar below.' : 'Connecting…');
+      if (n >= MAX_POINTS) setTimeout(connect, 600); // all four: connect straight away
+      return { note, label: '✕ Remove this point', run: () => removePoint(pt) };
     });
   }
 
-  async function addTrail(p, way) {
+  function addPoint(p, way) {
     const ex = st.explore;
-    if (!ex || ex.busy) return;
+    const g = snapToWay(graph, way, p);
+    const pt = { p: g ? g.p : p, way };
+    ex.pending.push(pt);
+    drawPending(); exploreBar();
+    return pt;
+  }
+  function removePoint(pt) {
+    const ex = st.explore;
+    if (!ex) return;
+    ex.pending = ex.pending.filter((x) => x !== pt);
+    drawPending(); exploreBar();
+  }
+
+  /** The tapped points (numbered rings) and the trail each sits on, highlighted */
+  function drawPending() {
+    pendingLayer.clearLayers();
+    const ex = st.explore;
+    if (!ex) return;
+    ex.pending.forEach((pt, i) => {
+      const ll = pt.way.nodes.map((id) => graph.nodes.get(id)).filter(Boolean).map((q) => [q.lat, q.lon]);
+      L.polyline(ll, { pane: 'explorePane', color: '#38c8ff', weight: 7, opacity: 0.85, interactive: false }).addTo(pendingLayer);
+      L.marker([pt.p.lat, pt.p.lon], { interactive: false, zIndexOffset: 850,
+        icon: L.divIcon({ className: '', iconSize: [26, 26], html: `<div class="ex-num ex-pending">${i + 1}</div>` }) }).addTo(pendingLayer);
+    });
+    if (ex.pending.length > 1) L.polyline(ex.pending.map((pt) => [pt.p.lat, pt.p.lon]), { color: '#38c8ff', weight: 2, opacity: 0.8, dashArray: '3 6', interactive: false }).addTo(pendingLayer);
+  }
+
+  async function connect() {
+    const ex = st.explore;
+    if (!ex || ex.busy || !ex.pending.length) return;
     ex.busy = true; ex.flash = null;
-    exploreBar('Finding the shortest way back to your route…');
+    map.closePopup();
+    exploreBar('Finding the way through your points and back to the route…');
     try {
-      await Promise.race([ensureArea(p, 1500).catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
+      await Promise.race([Promise.all(ex.pending.map((pt) => ensureArea(pt.p, 1500).catch(() => {}))), new Promise((r) => setTimeout(r, 8000))]);
       const before = st.gpx.points, cum = cumulative(before);
-      const loop = findLoop(graph, { points: before, cum }, p, way);
+      const loop = findLoopVia(graph, { points: before, cum }, ex.pending);
       if (loop.error) {
-        flash({ onRoute: "That's already on your route. Tap a trail off it", noWay: 'No mapped way from there back to your route within 5 km', noTrail: 'No mapped trail there' }[loop.error]);
+        flash({
+          onRoute: "A point is on your route already. Remove it and tap a trail off the route",
+          noWay: 'No mapped way from your points back to the route within 5 km. Try a point closer to the route',
+          noLink: `No mapped way from point ${loop.stop} to point ${loop.stop + 1}. Remove one and try another trail`,
+          noTrail: 'No mapped trail there',
+        }[loop.error], 6000);
         return;
       }
       const skippedPts = loop.skipped > 5 ? slice(before, cum, loop.a0, loop.a1) : null;
       const points = spliceLoop(before, cum, loop);
-      ex.adds.push({ before, loop, skippedPts, name: way.tags.name || null });
+      ex.adds.push({ before, loop, skippedPts, pending: ex.pending });
+      ex.pending = [];
       st.gpx = { ...st.gpx, points };
       ex.busy = true;
       exploreBar('Checking the ground on the new trail…');
-      drawExplore();
+      drawPending(); drawExplore();
       const done = await analyze({ fit: false });
       if (!done) { undoTrail(true); flash("Couldn't check the new route. Try again in a minute"); return; }
       focusLoop(loop);
-      flash(loop.spur ? `Added ${fmtDist(loop.length)}: out and back, it's a dead end` : `Added a ${fmtDist(loop.length)} loop`);
+      flash(loop.spur ? `Added ${fmtDist(loop.length)}: out and back, it's a dead end` : `Added a ${fmtDist(loop.length)} loop, back on your route at ${fmtDist(loop.a1)}`);
     } catch (e) {
       console.error(e);
-      flash('Could not add that trail: ' + e.message);
+      flash('Could not connect those points: ' + e.message);
     } finally {
       if (st.explore === ex) { ex.busy = false; if (!ex.flash) exploreBar(); }
     }
   }
 
   /** A short note in the explore bar (where a toast would cover its buttons), then back to the totals */
-  function flash(msg) {
+  function flash(msg, ms = 3500) {
     const ex = st.explore;
     if (!ex) { toast(msg); return; }
     ex.busy = false;
     ex.flash = msg;
     exploreBar(msg);
-    setTimeout(() => { if (st.explore === ex && ex.flash === msg) { ex.flash = null; if (!ex.busy) exploreBar(); } }, 3500);
+    setTimeout(() => { if (st.explore === ex && ex.flash === msg) { ex.flash = null; if (!ex.busy) exploreBar(); } }, ms);
   }
 
   function undoTrail(quiet = false) {
@@ -1059,7 +1108,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const last = ex?.adds.pop();
     if (!last) return;
     st.gpx = { ...st.gpx, points: last.before };
-    drawExplore();
+    if (quiet) ex.pending = last.pending; // it didn't work: the points are back to try again
+    drawExplore(); drawPending();
     if (!quiet) { ex.busy = true; exploreBar('Going back…'); analyze({ fit: false }).finally(() => { if (st.explore === ex) { ex.busy = false; exploreBar(); } }); }
   }
 
@@ -1069,7 +1119,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const ex = st.explore;
     if (!ex) return;
     st.explore = null;
-    exploreLayer.clearLayers(); trailsLayer.clearLayers();
+    exploreLayer.clearLayers(); trailsLayer.clearLayers(); pendingLayer.clearLayers();
     $('exploreBar').classList.add('hidden');
     $('routePanel').classList.remove('exploring');
     if (!st.gpx || drop) return; // the route itself is being cleared
@@ -1087,13 +1137,19 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function exploreBar(note = null) {
     const ex = st.explore, bar = $('exploreBar');
     if (!ex) { bar.classList.add('hidden'); return; }
-    const n = ex.adds.length;
+    const n = ex.adds.length, k = ex.pending.length;
     const added = ex.adds.reduce((s, a) => s + a.loop.length, 0), skipped = ex.adds.reduce((s, a) => s + a.loop.skipped, 0);
-    const what = n
-      ? `<b>${n} trail${n > 1 ? 's' : ''} added</b> · +${fmtDist(added)}${skipped > 20 ? `, skips ${fmtDist(skipped)}` : ''}`
-      : '<b>Exploring</b> · tap near the route to check the ground, then add a trail';
-    bar.innerHTML = `<div class="ex-msg"><span class="ex-dot"></span><span>${note ? esc(note) : what}</span></div>` +
-      `<div class="ex-btns">${n ? '<button data-x="undo">↶ Undo</button><button data-x="keep" class="primary">✓ Keep</button>' : ''}<button data-x="stop">${n ? 'Discard' : 'Done'}</button></div>`;
+    let what, btns;
+    if (k) {
+      what = `<b>${k} of ${MAX_POINTS} points</b>`;
+      btns = '<button data-x="clearpts">Clear</button><button data-x="connect" class="primary">⤴ Connect</button>';
+    } else {
+      what = map.getZoom() < 13 ? 'Zoom in to see the trails'
+        : n ? `<b>+${fmtDist(added)}</b>${skipped > 20 ? ` · skips ${fmtDist(skipped)}` : ''}`
+        : `Tap a <b class="ex-blue">blue trail</b> to add a point`;
+      btns = (n ? '<button data-x="undo">↶ Undo</button><button data-x="keep" class="primary">✓ Keep</button>' : '') + `<button data-x="stop">${n ? 'Discard' : 'Done'}</button>`;
+    }
+    bar.innerHTML = `<div class="ex-msg"><span class="ex-dot${ex.busy ? ' busy' : ''}"></span><span>${note ? esc(note) : what}</span></div><div class="ex-btns">${btns}</div>`;
     bar.querySelectorAll('button').forEach((b) => b.disabled = !!ex.busy);
     bar.classList.remove('hidden');
   }
@@ -1103,10 +1159,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (x === 'undo') undoTrail();
     else if (x === 'keep') { endExplore(true); toast('Kept. Ride it or export it from the Route panel'); }
     else if (x === 'stop') endExplore(false);
+    else if (x === 'connect') connect();
+    else if (x === 'clearpts') { st.explore.pending = []; map.closePopup(); drawPending(); exploreBar(); }
   });
   for (const ev of ['click', 'dblclick', 'touchstart', 'pointerdown', 'wheel']) L.DomEvent.on($('exploreBar'), ev, L.DomEvent.stopPropagation);
 
-  /** The additions, over the route: a glow under each new stretch, the skipped bits of the original dashed, numbered taps */
+  /** The additions, over the route: a glow under each new stretch, the skipped bits of the original dotted, numbered taps */
   function drawExplore() {
     exploreLayer.clearLayers();
     const ex = st.explore;
@@ -1117,8 +1175,10 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       L.polyline(ll, { pane: 'explorePane', color: '#38c8ff', weight: 10, opacity: 0.9, lineJoin: 'round', lineCap: 'round', interactive: false }).addTo(exploreLayer);
       if (a.skippedPts) L.polyline(a.skippedPts.map((q) => [q.lat, q.lon]), { color: '#c3c8cf', weight: 3, opacity: 0.85, dashArray: '2 7', lineCap: 'round' })
         .bindTooltip(`Skipped by trail ${i + 1} (${fmtDist(a.loop.skipped)})`, { sticky: true }).addTo(exploreLayer);
-      L.marker([a.loop.tap.lat, a.loop.tap.lon], { interactive: false, zIndexOffset: 800,
-        icon: L.divIcon({ className: '', iconSize: [22, 22], html: `<div class="ex-num">${i + 1}</div>` }) }).addTo(exploreLayer);
+      // Where the loop leaves and rejoins your route
+      for (const d of [a.loop.detour[0], a.loop.detour[a.loop.detour.length - 1]]) {
+        L.circleMarker([d.lat, d.lon], { radius: 6, color: '#f1f3f5', weight: 2.5, fillColor: '#38c8ff', fillOpacity: 1, interactive: false }).addTo(exploreLayer);
+      }
     });
   }
 
@@ -1128,7 +1188,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     map.fitBounds(b, { paddingTopLeft: [20, 70], paddingBottomRight: [70, 120], maxZoom: Math.max(16, map.getZoom()) });
   }
 
-  /** Mapped trails around the route, drawn faintly so it's clear what can be tapped. Redrawn as the map moves. */
+  /** Mapped trails in view, drawn clearly so it's plain what can be tapped. Redrawn as the map moves. */
   function showTrails() {
     trailsLayer.clearLayers();
     if (!st.explore || map.getZoom() < 13) return;
@@ -1140,13 +1200,20 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       let inView = false;
       for (const id of w.nodes) { const q = graph.nodes.get(id); if (!q) continue; ll.push([q.lat, q.lon]); if (!inView && view.contains(ll[ll.length - 1])) inView = true; }
       if (!inView) continue;
-      L.polyline(ll, { pane: 'explorePane', color: '#38c8ff', weight: 2.5, opacity: 0.55, dashArray: '4 5', interactive: false }).addTo(trailsLayer);
+      L.polyline(ll, { pane: 'explorePane', color: '#0b2a36', weight: 6, opacity: 0.7, interactive: false }).addTo(trailsLayer);
+      L.polyline(ll, { pane: 'explorePane', color: '#38c8ff', weight: 3, opacity: 0.9, interactive: false }).addTo(trailsLayer);
       if (++n > 2500) break;
     }
   }
+  /** Exploring past the route corridor: fetch the trail map where you look (gently, in the background) */
+  function loadAround() {
+    if (!st.explore || map.getZoom() < 13) return;
+    const c = map.getCenter();
+    ensureArea({ lat: c.lat, lon: c.lng }, 1500, { background: true }).catch(() => {});
+  }
   let trailsT = null;
-  const trailsSoon = () => { if (!st.explore) return; clearTimeout(trailsT); trailsT = setTimeout(showTrails, 250); };
-  map.on('moveend', trailsSoon);
+  const trailsSoon = () => { if (!st.explore) return; clearTimeout(trailsT); trailsT = setTimeout(() => { showTrails(); if (!st.explore.busy && !st.explore.flash) exploreBar(); }, 250); };
+  map.on('moveend', () => { trailsSoon(); loadAround(); });
   onGraphChange(trailsSoon);
 
   /** Back from a test ride: the panel open at the route options (or the route's details), with every route in view */

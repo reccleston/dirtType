@@ -128,26 +128,33 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - **Why:** after uploading a route (e.g. one from a route site) there was no easy way to look around it and try a
   nearby trail. The owner asked for: tap the map around the route to see the ground (as before), tap a nearby
   trail to add it, with the smallest loop back to the route, shown as an overlay so it's clear you're exploring.
+- **First try (same PR), owner's feedback:** one tap = one trail made it hard to steer the loop back to the route,
+  and it was hard to tell when a trail could be added (faint dashes, an Add button only inside the popup).
+  Asked for up to 4 points. So:
 - **What changed:**
-  - Route panel (GPX loaded) has **🧭 Explore nearby trails**. It closes the panel, shows mapped trails near the
-    route as faint blue dashes (redrawn as the map moves, zoom 13+), and a blue explore bar at the bottom of the map.
-  - A map tap opens the usual ground popup plus **➕ Add this trail to the route** (not offered on the route itself).
-  - `js/explore.js` finds the loop on the loaded trail map (no router request, works offline where the map is
-    saved): from the tapped spot, two Dijkstra legs leave along the trail in opposite directions until each meets
-    the route (a node within 15 m of it, legs up to 5 km). The pair with the smallest loop (both legs plus the
-    route between where they meet it) wins. Busy roads count 1.6× (tertiary 1.2×). A dead end, or a loop over
-    2.5× longer than going out and back, is ridden out and back.
-  - The route becomes start → leave point → the new loop → rejoin point → finish; the whole route is analyzed again
-    (strip, heatmap, exports and Ride all use it). The new stretch glows blue under its terrain colours, a numbered
-    dot marks each tap, and any stretch of the original it skips is drawn grey dotted. Bar: totals ("+954 m, skips
-    494 m"), Undo, Keep (route renamed "name + N trails") and Discard (back to the upload). Clear ends it too.
+  - Route panel (GPX loaded) has **🧭 Explore nearby trails**. It closes the panel, zooms to 14 if further out,
+    draws mapped trails in view in bright blue with a dark edge (zoom 13+), loads the trail map where you look
+    (background, one area at a time), and shows a blue explore bar at the bottom of the map.
+  - A map tap opens the usual ground popup. On a trail it also drops a numbered point on it and lights the trail
+    up ("Point 1 of 4 on …", ✕ Remove). Off any trail, or on the route, the popup says why nothing was added.
+  - Up to 4 points, tapped in riding order; **⤴ Connect** in the bar (automatic at 4), **Clear** drops them.
+  - `js/explore.js`: one point = two Dijkstra legs leaving the trail in opposite directions until each meets the
+    route (a node within 25 m of it, legs up to 5 km); a dead end, or a loop over 2.5× longer than going out and
+    back, is out and back. Several points = shortest ways between them in order, then the legs from the first and
+    last point to the route whose ends give the smallest loop (both legs plus the route between them). Legs pay 5×
+    for trail already used between the points, so the loop doesn't come back the way it went. Busy roads cost
+    1.6× (tertiary 1.2×). No router request: works offline where the trail map is saved.
+  - The route becomes start → leave point → the new loop → rejoin point → finish and is analyzed again (strip,
+    heatmap, exports and Ride use it). The new stretch glows blue under its terrain colours, ringed dots mark where
+    it leaves and rejoins, and any stretch of the original it skips is grey dotted. Bar: "+901 m · skips 572 m",
+    Undo, Keep (route renamed "name + N trails") and Discard (back to the upload). Clear ends it too.
   - Fix: the route strip and heatmap no longer throw when drawn while the panel is hidden (zero-width canvas).
 - **Tested:** `node tools/explore-check.mjs` (made-up map: a loop off a road, a dead-end spur, a tap on the route,
-  an unconnected trail, the leg cap, a second addition) all pass; trail, surface and fit checks still pass.
-  Browser (phone size, outside services blocked, Overpass mocked with the uploaded route as a road plus a made-up
-  dirt loop): upload → Explore → tap the loop → popup with Add → +954 m loop skipping 494 m, route 48.9 → 49.4 km,
-  glow and skipped line drawn; Undo back to 48.9 km; add again → Keep renames the route; tapping the route offers
-  no Add; Clear ends exploring. No console errors. Not yet tried on real trails (needs the live Overpass map) or an iPhone.
+  an unconnected trail, the leg cap, a second addition, a loop through two points in either order, an unreachable
+  point) all pass; trail, surface and fit checks still pass. Browser (phone size, outside services blocked,
+  Overpass mocked with the uploaded route as a road plus a made-up dirt loop): Explore → two points → Connect →
+  +901 m loop skipping 572 m, Undo, one point → Connect, Keep renames the route, a tap on the route explains why
+  nothing was added, Clear ends exploring. No console errors. Not yet tried on real trails or an iPhone.
 
 ## v40: frozen ground vs a frozen crust (2026-12-20)
 

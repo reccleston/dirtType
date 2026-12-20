@@ -745,7 +745,7 @@ function hoursHtml(tl) {
     (note ? `<div class="hours-note">${note}</div>` : '') + '</div>';
 }
 
-/** Tap the map: the ground there. action(nearestWay) can add a button under it (exploring off a route: "Add this trail"). */
+/** Tap the map: the ground there. action(nearestWay) can add a note and a button under it ({ note, label, run }; exploring off a route). */
 async function inspect(p, action = null) {
   state.inspectPt = p;
   const pop = L.popup(action ? { autoPanPaddingBottomRight: L.point(10, 110) } : {}).setLatLng([p.lat, p.lon]).setContent('Checking the ground…').openOn(map); // exploring: clear of the explore bar at the bottom
@@ -761,8 +761,8 @@ async function inspect(p, action = null) {
     const act = action?.(nw);
     if (!act) { pop.setContent(html); return; }
     const div = document.createElement('div');
-    div.innerHTML = html + `<button class="pop-add">${act.label}</button>`;
-    div.querySelector('.pop-add').onclick = () => { map.closePopup(pop); act.run(); };
+    div.innerHTML = html + (act.note ? `<div class="pop-note">${act.note}</div>` : '') + (act.label ? `<button class="pop-add">${act.label}</button>` : '');
+    if (act.label) div.querySelector('.pop-add').onclick = () => { map.closePopup(pop); act.run(); };
     pop.setContent(div);
   } catch (e) {
     pop.setContent('Could not check here: ' + esc(e.message));
