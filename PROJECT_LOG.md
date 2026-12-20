@@ -140,6 +140,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
   and coming back doesn't retake it; the setting survives a reload; a refused request is retried on the next
   tap; 5 quick toggles end with nothing held; with the setting off, GPS takes the lock, keeps it across an app
   switch and releases it on Stop. No page errors. Not tried on an iPhone yet.
+
 ## Ride replay: test real rides at home (2026-12-20, tools only, no app change)
 
 - **Why:** real-world testing means riding with dirtType open, then guessing afterwards why it said what it
