@@ -84,6 +84,13 @@ export async function getCanopy(p) {
   return n ? s / n / 100 : null;
 }
 
+/** Canopy cells covering a box, as sample points (one per ~2 km cell). */
+export function canopyCells(s, w, n, e) {
+  const out = [];
+  for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL); y++) for (let x = Math.floor(w / CELL); x <= Math.floor(e / CELL); x++) out.push({ lat: (y + 0.5) * CELL, lon: (x + 0.5) * CELL });
+  return out;
+}
+
 /** Canopy, but never wait longer than ms (the model works without it). */
 export function canopyWithin(p, ms = 2500) {
   return Promise.race([getCanopy(p).catch(() => null), new Promise((r) => setTimeout(() => r(null), ms))]);

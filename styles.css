@@ -320,3 +320,5 @@ button.wide { width: 100%; margin: 6px 0; padding: 11px; }
 #rpGarminBox textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: var(--card2, #222); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; margin: 4px 0; word-break: break-all; }
 #rpGarminBox .hidden, #rpGarminBox textarea.hidden { display: none; }
 .small { font-size: 12.5px; }
+
+#rpOffline { margin-top: 8px; }

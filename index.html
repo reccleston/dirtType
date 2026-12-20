@@ -110,6 +110,16 @@
         <button id="btnPaint">Color all trails in view</button>
         <button id="btnUnpaint">Clear</button>
       </div>
+      <h4>Ride without signal</h4>
+      <div class="row">
+        <label>Area <select id="offRadius"><option value="2">2 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select> around the map's center</label>
+        <button id="btnOffArea">Save for offline</button>
+      </div>
+      <div class="row">
+        <button id="btnOffRoute" disabled>Save the loaded route for offline</button>
+        <button id="btnOffStop" class="hidden">Stop</button>
+      </div>
+      <p class="hint" id="offStatus">Saves the trail map, soil, tree cover, elevation and weather on this phone, so a ride works with no signal (the forecast stays good for about 2 days). The background map isn't included: OpenStreetMap doesn't allow bulk downloads, so only places you've looked at are kept.</p>
       <h4>Your reports</h4>
       <div class="row">
         <span id="reportCount"></span>
@@ -163,6 +173,7 @@
     <div id="rpResults" class="hidden">
       <div id="rpSummary" class="rp-summary"></div>
       <button id="rpRide" class="primary wide">▶ Ride this route</button>
+      <button id="rpOffline" class="wide">⬇ Save this route for no signal</button>
       <div id="rpBike" class="rp-bike">
         <h4>Bike computer</h4>
         <div class="rp-bike-btns">

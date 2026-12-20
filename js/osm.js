@@ -73,6 +73,11 @@ out body;
 out skel qt;`;
   const cacheKey = `osm3:${y}:${x}`; // v3: also keeps footway, cycleway, lit
   let data = await readCache(cacheKey);
+  // No signal: use whatever is saved, however old, without asking (or resting) the servers
+  if (!data && typeof navigator !== 'undefined' && navigator.onLine === false) {
+    data = (await readCache(cacheKey, Infinity)) || (await readCache(`osm2:${y}:${x}`, Infinity)) || (await readCache(`osmv:${y}:${x}`, Infinity));
+    if (!data) throw new Error('offline, and this area was never saved');
+  }
   if (!data) {
     const json = await fromServers(`${y}:${x}`, prio, q);
     if (json) {
@@ -242,6 +247,18 @@ function ingest(data) {
 
 // Tiles are cached in IndexedDB for 14 days, so revisited trails work on weak signal.
 const TTL = 14 * 24 * 3600 * 1000;
+/** Trail-map tiles in a box, as [{ key, center }]; with fresh = whether a full (not simplified) copy under 14 days old is saved. */
+export async function tilesIn(s, w, n, e) {
+  const out = [];
+  for (let y = Math.floor(s / TILE); y <= Math.floor(n / TILE); y++) {
+    for (let x = Math.floor(w / TILE); x <= Math.floor(e / TILE); x++) {
+      out.push({ key: `${y}:${x}`, center: { lat: (y + 0.5) * TILE, lon: (x + 0.5) * TILE }, fresh: !!(await readCache(`osm3:${y}:${x}`)) });
+    }
+  }
+  return out;
+}
+export const TRAIL_TILE = TILE;
+
 async function readCache(key, ttl = TTL) {
   const v = await idbGet(key);
   return v && Date.now() - v.t < ttl ? v.d : null;

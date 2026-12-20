@@ -116,6 +116,14 @@ async function fromApi(points) {
   return points.map((p) => apiCache.get(keyOf(p)) ?? null);
 }
 
+/** Terrain tiles (zoom 14) covering a box, as URLs. Fetching them fills the service worker's terrain cache. */
+export function elevationTileUrls(s, w, n, e, z = 14) {
+  const a = tileXY({ lat: n, lon: w }, z), b = tileXY({ lat: s, lon: e }, z);
+  const out = [];
+  for (let y = Math.floor(a.y); y <= Math.floor(b.y); y++) for (let x = Math.floor(a.x); x <= Math.floor(b.x); x++) out.push(TILE_URL(z, x, y));
+  return out;
+}
+
 /** Returns elevations (m) for points, in order. Unknown values come back null. */
 export async function getElevations(points) {
   if (!points.length) return [];

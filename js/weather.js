@@ -8,6 +8,7 @@ const GRID = 0.05;
 const LAPSE = 0.0065; // °C per meter
 const FRESH = 3600e3; // live weather is reused for an hour (it's hourly data), on this device across visits
 const STALE_OK = 24 * 3600e3; // if Open-Meteo refuses (e.g. 429), day-old data beats none
+const STALE_FORECAST = 60 * 3600e3; // ...and a saved forecast that still covers the next few hours is fine for 2.5 days (saved for a ride with no signal)
 const cache = new Map(); // key -> { t, job }
 // After Open-Meteo says "too many requests", don't ask again for a minute: fail fast so the estimate
 // goes ahead without weather (it says so and widens its spread) instead of every check waiting ~30 s.
@@ -47,7 +48,8 @@ async function loadSeries(key, lat, lon, asOf) {
     idbSet('wx:' + key, { t: Date.now(), d }).catch(() => {});
     return toSeries(d);
   } catch (e) {
-    if (saved && Date.now() - saved.t < STALE_OK) {
+    const covers = saved && Date.parse(saved.d.hourly.time.at(-1) + 'Z') > Date.now() + 6 * 3600e3;
+    if (saved && (Date.now() - saved.t < STALE_OK || (covers && Date.now() - saved.t < STALE_FORECAST))) {
       console.warn('weather: using saved data from', new Date(saved.t).toLocaleTimeString(), e);
       const mem = cache.get(key);
       if (mem) mem.t = Date.now() - FRESH + 5 * 60e3; // try the network again in 5 min
@@ -55,6 +57,56 @@ async function loadSeries(key, lat, lon, asOf) {
     }
     throw e;
   }
+}
+
+/** Grid cells (live weather) covering a box, as { key, lat, lon }. */
+export function weatherCells(s, w, n, e) {
+  const out = [];
+  for (let y = Math.round(s / GRID); y <= Math.round(n / GRID); y++) {
+    for (let x = Math.round(w / GRID); x <= Math.round(e / GRID); x++) {
+      const gy = y * GRID, gx = x * GRID;
+      out.push({ key: `${gy.toFixed(2)}:${gx.toFixed(2)}:live`, lat: gy, lon: gx });
+    }
+  }
+  return out;
+}
+
+/**
+ * Save live weather for many grid cells, asking Open-Meteo for up to 20 at a time in one request (kinder than
+ * one request each). Cells saved in the last hour are skipped. Returns how many cells are now saved.
+ */
+export async function prefetchWeather(cells) {
+  const todo = [];
+  let have = 0;
+  for (const c of cells) {
+    const saved = await idbGet('wx:' + c.key).catch(() => null);
+    if (saved && Date.now() - saved.t < FRESH) have++; else todo.push(c);
+  }
+  for (let i = 0; i < todo.length; i += 20) {
+    const part = todo.slice(i, i + 20);
+    const u = new URL('https://api.open-meteo.com/v1/forecast');
+    u.searchParams.set('latitude', part.map((c) => c.lat.toFixed(3)).join(','));
+    u.searchParams.set('longitude', part.map((c) => c.lon.toFixed(3)).join(','));
+    u.searchParams.set('hourly', VARS);
+    u.searchParams.set('timezone', 'GMT');
+    u.searchParams.set('past_days', '6');
+    u.searchParams.set('forecast_days', '3');
+    if (Date.now() < blockedUntil) throw new Error('the weather service is busy; try again in a minute');
+    const res = await fetch(u);
+    if (res.status === 429) { blockedUntil = Date.now() + 60e3; throw new Error('the weather service is busy; try again in a minute'); }
+    if (!res.ok) throw new Error(`weather ${res.status}`);
+    let j = await res.json();
+    if (!Array.isArray(j)) j = [j]; // one location comes back as an object
+    part.forEach((c, k) => {
+      if (!j[k]?.hourly) return;
+      const d = { hourly: j[k].hourly, elevation: j[k].elevation };
+      idbSet('wx:' + c.key, { t: Date.now(), d }).catch(() => {});
+      cache.set(c.key, { t: Date.now(), job: Promise.resolve(toSeries(d)) });
+      have++;
+    });
+    if (i + 20 < todo.length) await new Promise((r) => setTimeout(r, 1500));
+  }
+  return have;
 }
 
 async function fetchSeries(lat, lon, asOf) {

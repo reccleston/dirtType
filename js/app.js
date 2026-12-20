@@ -14,13 +14,16 @@ import { addReport, loadReports, clearReports, exportReports } from './reports.j
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
 import { haversine, fmtDist, slice, bearing } from './geo.js';
+import { areaBoxes, download } from './offline.js';
+
+let offJob = null; // a running "save for offline" download ({ aborted })
 
 const $ = (id) => document.getElementById(id);
 const AHEAD = 2000; // meters to look ahead along a loaded route
 const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v26 · 2026-12-19'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v27 · 2026-12-19'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -838,6 +841,40 @@ $('btnForget').onclick = async () => {
   } catch (e) { toast("Couldn't clear everything: " + e.message); }
 };
 
+// ---------- Ride without signal: save an area or the route's corridor ----------
+async function saveOffline(what) {
+  if (offJob) return;
+  if (navigator.onLine === false) { toast('No signal right now. Save areas while you have a connection'); return; }
+  const boxes = what === 'route'
+    ? areaBoxes({ points: state.route.points })
+    : areaBoxes({ center: { lat: map.getCenter().lat, lon: map.getCenter().lng }, radiusKm: +$('offRadius').value });
+  offJob = { aborted: false };
+  const names = { trail: 'Trail map', soil: 'Soil', canopy: 'Tree cover', elev: 'Elevation', wx: 'Weather' };
+  const status = (t) => { $('offStatus').textContent = t; };
+  $('btnOffStop').classList.remove('hidden');
+  for (const id of ['btnOffArea', 'btnOffRoute', 'rpOffline']) $(id).disabled = true;
+  status('Getting ready…');
+  if (what === 'route') toast('Saving the route for offline… (progress in ⚙︎ tools)');
+  try {
+    const r = await download(boxes, ({ step, done, total }) => status(`${names[step]}: ${done} of ${total}…`), offJob);
+    const bits = [`trail map ${r.trail}`, `soil ${r.soil}${r.soilCapped ? ' (first 300)' : ''}`, `tree cover ${r.canopy}`, `elevation ${r.elev}`, `weather ${r.wx}`];
+    const msg = offJob.aborted ? 'Stopped. What finished is saved' : r.failed.length ? `Saved, but some parts failed (${r.failed.map((f) => names[f].toLowerCase()).join(', ')}). Try again later for the rest` : 'Saved for offline';
+    status(`${msg} · ${new Date().toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${bits.join(', ')}`);
+    toast(msg);
+  } catch (e) {
+    status("Couldn't save: " + e.message);
+  } finally {
+    offJob = null;
+    $('btnOffStop').classList.add('hidden');
+    $('btnOffArea').disabled = false;
+    $('btnOffRoute').disabled = $('rpOffline').disabled = !state.route;
+  }
+}
+$('btnOffArea').onclick = () => saveOffline('area');
+$('btnOffRoute').onclick = () => saveOffline('route');
+$('rpOffline').onclick = () => saveOffline('route');
+$('btnOffStop').onclick = () => { if (offJob) offJob.aborted = true; };
+
 // ---------- Test tools ----------
 $('btnTools').onclick = () => { $('tools').classList.toggle('hidden'); renderMapSource(); };
 /** Which trail-map server is in use, and which are resting after errors */
@@ -944,6 +981,7 @@ function setRoute(name, points, { quiet = false, tagsAt = null } = {}) {
   drawRoute();
   if (!quiet) map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
   $('btnClearRoute').disabled = false;
+  if (!offJob) $('btnOffRoute').disabled = $('rpOffline').disabled = false;
   if (!quiet) toast(`Route loaded: ${name} (${fmtDist(state.route.length)}). Tap ▶ Start to ride it`);
   if (state.live) { state.lastRefreshT = 0; if (state.fix) onFix(state.fix); }
   else rideRoute({ autoplay: false }); // ready to ride: ▶ Start under the map
@@ -978,6 +1016,7 @@ function clearRoute() {
 function resetMap({ home = true } = {}) {
   state.route = null; routeLayer.clearLayers();
   $('btnClearRoute').disabled = true;
+  if (!offJob) $('btnOffRoute').disabled = $('rpOffline').disabled = true;
   if (state.live) {
     state.chunks = []; state.lastRefreshT = 0; aheadLayer.clearLayers();
     state.follow = true; $('recenter').classList.add('hidden');

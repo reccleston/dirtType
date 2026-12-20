@@ -49,6 +49,17 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 
 It never asks two servers for the same thing, runs at most 2 requests at once, and waits a minute before retrying a trail-map area that failed. If every server is resting, it uses OpenFreeMap's map tiles instead. Those have every road and trail, but only "paved" or "unpaved" rather than dirt, gravel and so on. Popups then say "OSM via OpenFreeMap (simplified)". Settings shows which source is in use and which servers are resting.
 
+## Riding without signal
+
+Before a ride, save the area or your route. You can do this from ⚙︎ → **Ride without signal** (2, 5 or 10 km
+around the map's center), or from the route panel with **⬇ Save this route for no signal** (about 1 km either
+side of the route). It saves the trail map, soil, tree cover, elevation and weather on your phone. Then the
+ride works with no signal, and the trail map never makes you wait on your first visit. The saved forecast stays
+usable for about 2 days.
+
+The background map isn't included, because OpenStreetMap doesn't allow bulk downloads. The places you've
+looked at stay cached, and the trails are drawn either way. **Clear saved places** deletes all of it.
+
 ## On a bike computer (Garmin, Wahoo)
 
 After analyzing a route, the route panel's **Bike computer** section offers two exports:
@@ -105,6 +116,7 @@ The test tools are in the right-hand panel on a computer, or under ⚙︎ on a p
 | `js/soil.js` | USDA Soil Data Access lookups |
 | `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
+| `js/offline.js` | Save an area or a route corridor for riding without signal |
 | `js/bikeexport.js` | Bike computer exports: Garmin code and FIT course with terrain cues (`bike/FORMAT.md`) |
 | `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
 | `tools/fit-check.mjs` | Offline check of both bike exports |
