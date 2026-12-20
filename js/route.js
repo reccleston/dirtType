@@ -14,13 +14,16 @@ export const PROFILES = {
 };
 
 /** Returns { points, cum, length, ascent, duration (s), tagsAt(d), etaAt(d), profile } */
-/** alt: BRouter's alternative route index (0 = its first choice, 1–3 = other ways round) */
-export async function planRoute(a, b, profileKey, signal, alt = 0) {
+/**
+ * alt: BRouter's alternative route index (0 = its first choice, 1–3 = other ways round).
+ * vias: points the route must pass through, in order (the rider's own changes); BRouter has no alternatives then.
+ */
+export async function planRoute(a, b, profileKey, signal, alt = 0, vias = []) {
   const prof = PROFILES[profileKey] || PROFILES.mtb;
   if (!prof.brouter) return straightLine(a, b, prof, profileKey);
 
-  const u = `https://brouter.de/brouter?lonlats=${a.lon.toFixed(6)},${a.lat.toFixed(6)}|${b.lon.toFixed(6)},${b.lat.toFixed(6)}` +
-    `&profile=${prof.brouter}&alternativeidx=${alt}&format=geojson`;
+  const ll = [a, ...vias, b].map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join('|');
+  const u = `https://brouter.de/brouter?lonlats=${ll}&profile=${prof.brouter}&alternativeidx=${vias.length ? 0 : alt}&format=geojson`;
   const res = await fetch(u, { signal });
   const text = await res.text();
   if (!res.ok || text.trim().startsWith('Error') || !text.trim().startsWith('{')) {

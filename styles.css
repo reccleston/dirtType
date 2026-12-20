@@ -335,3 +335,9 @@ button.wide { width: 100%; margin: 6px 0; padding: 11px; }
 .alt-pop p { margin: 4px 0 6px; }
 .alt-pop .alt-use { margin-top: 8px; width: 100%; }
 .pop-hr { border: 0; border-top: 1px solid rgba(128,128,128,.4); margin: 8px 0; }
+
+/* Your own route changes: stops the route goes through */
+.rp-edit { margin: 4px 0 10px; }
+.rp-edit h4 { margin: 0 0 4px; }
+.via-pin { width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #1a120a; border: 3px solid var(--accent); font: 700 11px/16px system-ui, sans-serif; text-align: center; box-sizing: border-box; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.via-here, .via-remove { margin-top: 8px; width: 100%; }

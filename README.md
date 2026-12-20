@@ -80,6 +80,11 @@ next export.
     and soft ground at your departure time, with travel time as the tie-breaker. Each route shows its distance,
     time, climb, ice %, mud %, soft %, road % and worst ground, and says why it ranks where it does. Tap a faded
     route on the map (or in the list) to see why, and to switch to it,
+  - **change the route yourself.** Tap the route, choose **✎ Go a different way here**, then tap where you'd
+    rather go. The route is redrawn through that stop, and you can add as many as you like. Drag a stop to
+    adjust it, or tap it to remove it. **Undo** and **Reset** are in the panel. **Show terrain around the
+    route** colours the nearby trails and roads, so you can see where the better ground is. Your route is
+    compared with the original options, using the same reasons and numbers,
   - the distance, climb and time, plus how much of the route is in each condition,
   - an **ice card** that says where and when the route is likely to ice, and whether you'd hit it at your departure time,
   - a strip of the conditions you'd meet along the way,

@@ -16,8 +16,9 @@ const $ = (id) => document.getElementById(id);
 const HOURS = 24;
 
 export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow, onRoute, onRide }) {
-  const st = { alts: null, altSel: 0, gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
+  const st = { alts: null, altSel: 0, baseAlts: null, vias: [], viaHistory: [], viaPicking: null, gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
   const layer = L.layerGroup().addTo(map);
+  const viaLayer = L.layerGroup().addTo(map); // the rider's own stops (drawn above the route)
   let hoverMarker = null;
 
   // Profile choices
@@ -25,8 +26,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   $('rpProfile').value = localStorage.getItem('dirttype:profile') || 'mtb';
   $('rpProfile').onchange = () => localStorage.setItem('dirttype:profile', $('rpProfile').value);
 
-  attachSearch($('inA'), $('resA'), { onPick: (p) => setPoint('A', p), getBias });
-  attachSearch($('inB'), $('resB'), { onPick: (p) => setPoint('B', p), getBias });
+  attachSearch($('inA'), $('resA'), { onPick: (p) => { dropVias(); setPoint('A', p); }, getBias });
+  attachSearch($('inB'), $('resB'), { onPick: (p) => { dropVias(); setPoint('B', p); }, getBias });
 
   function pinIcon(letter) {
     return L.divIcon({ className: '', iconSize: [28, 36], iconAnchor: [14, 34],
@@ -63,10 +64,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   $('meA').onclick = () => {
     const p = getMyPosition();
     if (!p) { toast('No GPS position yet. Start GPS, or search instead'); return; }
+    dropVias();
     setPoint('A', { lat: p.lat, lon: p.lon, name: 'My location' });
   };
   $('swapAB').onclick = () => {
     const a = st.A, b = st.B;
+    st.vias.reverse(); // the same way, driven the other direction
     if (b) setPoint('A', b, { silent: true });
     if (a) setPoint('B', a, { silent: true });
     if (st.res) analyze();
@@ -74,6 +77,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   function handleMapClick(p) {
     if (st.segPicking) { segTap(p); return true; }
+    if (st.viaPicking) { viaTap(p); return true; }
     if (!st.picking) return false;
     const w = st.picking;
     st.picking = null;
@@ -114,7 +118,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         let done = 0;
         await Promise.all(todo.map((p) => ensureArea(p, 1500).catch(() => {}).then(() => status(`Loading the trail map along the route… ${++done}/${todo.length}`))));
         if (st.ctrl.signal.aborted) return;
-      } else route = await planRoute(st.A, st.B, profile, st.ctrl.signal);
+      } else route = await planRoute(st.A, st.B, profile, st.ctrl.signal, 0, st.vias);
       if (route.length > 400000) throw new Error('That route is over 400 km. Try two closer points');
       layer.clearLayers();
       L.polyline(route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 4, opacity: 0.5, dashArray: '6 6' }).addTo(layer);
@@ -129,28 +133,43 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         time: depart, asOf, chunk, tagsAt: route.tagsAt, etaAt: route.etaAt,
         hours: HOURS, timelineStart: start, onProgress: status, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
       });
-      // Other ways round (A→B on a routed profile): BRouter's next two alternatives, one request at a time
-      st.alts = [{ route, chunks }];
+      // Other ways round (A→B on a routed profile): BRouter's alternatives, one request at a time.
+      // With the rider's own stops, their route is compared with the original options (kept from before, if still valid).
+      st.alts = [{ route, chunks, mine: st.vias.length > 0 }];
       if (!st.gpx && PROFILES[profile]?.brouter) {
-        for (const k of [1, 2]) {
-          status(`Comparing other routes… ${k} of 2`);
+        const key = JSON.stringify([st.A.lat, st.A.lon, st.B.lat, st.B.lon, profile, depart]);
+        const fetchAlt = async (k, have) => {
           try {
             const r = await planRoute(st.A, st.B, profile, st.ctrl.signal, k);
-            if (st.alts.some((a) => sameRoute(a.route, r))) continue;
+            if (have.some((a) => sameRoute(a.route, r))) return;
             const ch = await assessPath(r, {
               time: depart, asOf, chunk: Math.max(50, Math.ceil(r.length / 200 / 10) * 10), tagsAt: r.tagsAt, etaAt: r.etaAt,
               hours: HOURS, timelineStart: start, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
             });
-            st.alts.push({ route: r, chunks: ch });
+            have.push({ route: r, chunks: ch });
           } catch (e) {
-            if (e.name === 'AbortError') return;
+            if (e.name === 'AbortError') throw e;
             console.warn('alternative route', k, e.message); // no alternative there, or the router is busy: fine
           }
+        };
+        if (!st.vias.length) {
+          if (st.baseAlts?.key === key) { for (const b of st.baseAlts.alts) if (!sameRoute(b.route, route)) st.alts.push(b); } // back to the original: no need to ask again
+          else {
+            for (const k of [1, 2]) { status(`Comparing other routes… ${k} of 2`); await fetchAlt(k, st.alts); }
+            st.baseAlts = { key, alts: st.alts.slice() };
+          }
+        } else {
+          if (st.baseAlts?.key !== key) {
+            const base = [];
+            for (const k of [0, 1, 2]) { status(`Getting the original routes to compare… ${k + 1} of 3`); await fetchAlt(k, base); }
+            st.baseAlts = { key, alts: base };
+          }
+          for (const b of st.baseAlts.alts) if (!sameRoute(b.route, route)) st.alts.push(b);
         }
       }
       st.departRow = Math.round((depart - start) / 3600e3);
       st.res = { route, chunks, start, depart, profile };
-      st.altSel = st.alts.length > 1 ? rankAlts()[0].i : 0;
+      st.altSel = st.alts.length > 1 && !st.vias.length ? rankAlts()[0].i : 0; // your own changes are always shown
       st.res.route = st.alts[st.altSel].route; st.res.chunks = st.alts[st.altSel].chunks;
       route = st.res.route;
       onRoute?.(route, st.gpx?.name);
@@ -213,6 +232,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
     renderIce(departT);
     renderAlts();
+    renderEdit();
     $('rpGarminBox').classList.add('hidden'); // a new result needs a new code
     drawRouteOnMap();
     redrawCanvases();
@@ -290,7 +310,9 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     for (const c of st.res.chunks) {
       const ll = c.points.map((p) => [p.lat, p.lon]);
       L.polyline(ll, { color: '#000', weight: 9, opacity: 0.35 }).addTo(layer);
-      const pop = () => (multi ? altPopup(st.altSel) + '<hr class="pop-hr">' : '') + popupHtml({ ...c, ...c.trip }) + `<br><small>Reached ~${fmtTime(c.trip.time)}</small>`;
+      const canEdit = !st.gpx && PROFILES[st.res.profile]?.brouter;
+      const pop = () => (multi ? altPopup(st.altSel) + '<hr class="pop-hr">' : '') + popupHtml({ ...c, ...c.trip }) + `<br><small>Reached ~${fmtTime(c.trip.time)}</small>` +
+        (canEdit ? `<button class="via-here" data-d="${Math.round((c.d0 + c.d1) / 2)}">✎ Go a different way here</button>` : '');
       L.polyline(ll, { color: c.trip.summary.level.color, weight: 5, opacity: 0.95 }).bindPopup(pop).addTo(layer);
       if (hasHazard(c.trip.summary.hazard)) {
         L.polyline(ll, { color: ICE.color, weight: 4, opacity: 1, dashArray: '1 8', lineCap: 'round' }).bindPopup(pop).addTo(layer);
@@ -369,7 +391,11 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     return 'Behind the best: ' + bits.join(', ') + '.' + (plus.length ? ` But: ${plus.join(', ')}.` : '');
   }
 
-  const altName = (i, ranked) => { const k = ranked.findIndex((r) => r.i === i); return k === 0 ? '★ Best route' : `Option ${k + 1}`; };
+  const altName = (i, ranked) => {
+    const k = ranked.findIndex((r) => r.i === i);
+    if (st.alts[i]?.mine) return k === 0 ? '✎ Your route ★ best' : `✎ Your route (#${k + 1})`;
+    return k === 0 ? '★ Best route' : `Option ${k + 1}`;
+  };
 
   function altRows(s) {
     return `<div class="alt-stats">` +
@@ -413,9 +439,77 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   }
   $('rpAlts').addEventListener('click', (e) => { const b = e.target.closest('[data-alt]'); if (b) useAlt(+b.dataset.alt); });
   map.on('popupopen', (e) => {
-    const b = e.popup.getElement()?.querySelector('.alt-use');
+    const el = e.popup.getElement();
+    const b = el?.querySelector('.alt-use');
     if (b) b.onclick = () => useAlt(+b.dataset.alt);
+    const v = el?.querySelector('.via-here');
+    if (v) v.onclick = () => startViaPick(+v.dataset.d);
+    const r = el?.querySelector('.via-remove');
+    if (r) r.onclick = () => { map.closePopup(); setVias(st.vias.filter((_, k) => k !== +r.dataset.k)); };
   });
+
+  // ---- Your own changes: stops the route must pass through ----
+  function dropVias() {
+    st.vias = []; st.viaHistory = []; st.viaPicking = null;
+    viaLayer.clearLayers();
+  }
+  /** Change the stops (keeping the old ones for Undo) and analyze again */
+  function setVias(vias, { undo = false } = {}) {
+    if (!undo) st.viaHistory.push(st.vias.map((v) => ({ ...v })));
+    if (st.viaHistory.length > 30) st.viaHistory.shift();
+    st.vias = vias;
+    drawVias();
+    analyze();
+  }
+  function startViaPick(d) {
+    map.closePopup();
+    st.viaPicking = { d };
+    mapMsg('Tap where the route should go instead (tap a trail or road)');
+    if (narrow()) $('routePanel').classList.add('peek');
+  }
+  /** A tapped spot becomes a stop, placed in order by where along the route it replaces */
+  function viaTap(p) {
+    const { d } = st.viaPicking;
+    st.viaPicking = null;
+    mapMsg(null);
+    const R = st.res.route;
+    const along = st.vias.map((v) => nearestOnPolyline(R.points, R.cum, v)?.along ?? 0);
+    let k = along.findIndex((a) => a > d);
+    if (k < 0) k = st.vias.length;
+    const next = st.vias.slice();
+    next.splice(k, 0, { lat: p.lat, lon: p.lon });
+    setVias(next);
+  }
+  const viaIcon = (n) => L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], html: `<div class="via-pin">${n}</div>` });
+  function drawVias() {
+    viaLayer.clearLayers();
+    st.vias.forEach((v, k) => {
+      const m = L.marker([v.lat, v.lon], { icon: viaIcon(k + 1), draggable: true, zIndexOffset: 950 }).addTo(viaLayer);
+      m.bindPopup(`<b>Stop ${k + 1}</b><br><small>Drag to move it.</small><br><button class="via-remove" data-k="${k}">Remove this stop</button>`);
+      m.on('dragend', (e) => {
+        const ll = e.target.getLatLng();
+        setVias(st.vias.map((x, j) => (j === k ? { lat: ll.lat, lon: ll.lng } : x)));
+      });
+    });
+  }
+  function renderEdit() {
+    const can = !st.gpx && st.res && PROFILES[st.res.profile]?.brouter;
+    $('rpEdit').classList.toggle('hidden', !can);
+    if (!can) return;
+    $('rpUndo').disabled = !st.viaHistory.length;
+    $('rpReset').disabled = !st.vias.length;
+    $('rpEditHint').innerHTML = st.vias.length
+      ? `Your route goes through ${st.vias.length} stop${st.vias.length > 1 ? 's' : ''} you chose. Drag a stop to adjust it, tap it to remove it, or tap the route to change another part.`
+      : "Tap the route, then <b>Go a different way here</b>, then tap where you'd rather go. Drag a stop to adjust it; tap it to remove it.";
+  }
+  $('rpUndo').onclick = () => { if (st.viaHistory.length) setVias(st.viaHistory.pop(), { undo: true }); };
+  $('rpReset').onclick = () => setVias([]);
+  $('rpTerrain').onclick = () => {
+    if (!st.res) return;
+    fitShown();
+    $('routePanel').classList.add('peek');
+    setTimeout(() => document.getElementById('btnPaint')?.click(), 400); // colors every trail in view (the same as in ⚙︎ tools)
+  };
 
   function redrawCanvases() {
     if (!st.res) return;
@@ -528,7 +622,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     layer.clearLayers();
     for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
     $('inA').value = ''; $('inB').value = '';
-    st.res = null; st.alts = null; st.altSel = 0;
+    st.res = null; st.alts = null; st.altSel = 0; st.baseAlts = null;
+    dropVias();
     $('rpAlts').classList.add('hidden');
     leaveGpx();
     $('rpResults').classList.add('hidden');

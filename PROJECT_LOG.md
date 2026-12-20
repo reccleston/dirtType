@@ -123,6 +123,33 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## A→B: change the route yourself (2026-12-19, v27)
+
+- **Why:** the owner wanted to alter small parts of a proposed route, to have the most flexibility, and to check
+  the terrain around it for a better line.
+- **What:**
+  - **Adding a stop:** the shown route's popups have "✎ Go a different way here". You then tap the map, and the
+    spot becomes a stop (via point). It goes in order by where along the current route the change is
+    (`nearestOnPolyline().along`), and BRouter routes A → stops → B (`planRoute(..., vias)`;
+    `alternativeidx` is ignored with stops).
+  - **Editing stops:** stops are numbered, draggable markers. Tap one to remove it. Undo keeps the last 30
+    sets of stops, and Reset goes back to the original. Swapping A and B reverses the stops. A new A or B from
+    search or "my location" drops them.
+  - **Comparing:** "✎ Your route" is always the one shown, compared and ranked against the original options.
+    Those are kept from the last analysis without stops (same A, B, profile and departure), so an edit costs
+    one router request. Going back to no stops reuses them too.
+  - **Show terrain around the route** fits the map to the routes and colours every trail in view (the ⚙︎
+    "Color all trails in view" tool).
+  - GPX routes can't be edited this way (they're drawn by the rider, not routed).
+- **Tested** with BRouter faked to bend through the given stops and Open-Meteo faked, all else blocked:
+  - The first analysis made 3 router requests (2 routes each way, alternatives 0–2).
+  - Adding a stop made 1 request (3 points), and "✎ Your route ★ best" was ranked against the 3 originals.
+    The ride followed the edited route's tags.
+  - Dragging the stop rerouted. Undo put it back at its old spot. Removing it returned to "★ Best route"
+    with one request, and Undo brought it back. Reset worked, and the Undo and Reset buttons enabled and
+    disabled correctly.
+  - On screen, stop 1 showed on the edited route with the originals faded.
+
 ## A→B: three routes compared, best first (2026-12-19, v27)
 
 - **Why:** this was #2 on the ideas list. The owner asked for the best route plus the next two, the best one
