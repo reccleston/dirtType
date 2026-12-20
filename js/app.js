@@ -46,6 +46,9 @@ const now = () => state.asOf?.getTime() ?? Date.now();
 L.Popup.prototype.options.autoPanPaddingTopLeft = L.point(10, 70);
 L.Popup.prototype.options.maxWidth = 320;
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([39.5, -98.5], 4);
+// The map's box changes when the cards around it grow or shrink (not only on window resize): keep Leaflet's size in step,
+// or fitting a route leaves its ends hidden under the cards.
+if ('ResizeObserver' in window) new ResizeObserver(() => map.invalidateSize({ pan: false })).observe(map.getContainer());
 L.control.zoom({ position: 'topright' }).addTo(map);
 const baseLayers = {
   street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {

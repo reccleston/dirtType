@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 const HOURS = 24;
 
 export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow, onRoute, onRide }) {
-  const st = { gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
+  const st = { alts: null, altSel: 0, gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
   const layer = L.layerGroup().addTo(map);
   let hoverMarker = null;
 
@@ -129,11 +129,34 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         time: depart, asOf, chunk, tagsAt: route.tagsAt, etaAt: route.etaAt,
         hours: HOURS, timelineStart: start, onProgress: status, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
       });
+      // Other ways round (A→B on a routed profile): BRouter's next two alternatives, one request at a time
+      st.alts = [{ route, chunks }];
+      if (!st.gpx && PROFILES[profile]?.brouter) {
+        for (const k of [1, 2]) {
+          status(`Comparing other routes… ${k} of 2`);
+          try {
+            const r = await planRoute(st.A, st.B, profile, st.ctrl.signal, k);
+            if (st.alts.some((a) => sameRoute(a.route, r))) continue;
+            const ch = await assessPath(r, {
+              time: depart, asOf, chunk: Math.max(50, Math.ceil(r.length / 200 / 10) * 10), tagsAt: r.tagsAt, etaAt: r.etaAt,
+              hours: HOURS, timelineStart: start, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
+            });
+            st.alts.push({ route: r, chunks: ch });
+          } catch (e) {
+            if (e.name === 'AbortError') return;
+            console.warn('alternative route', k, e.message); // no alternative there, or the router is busy: fine
+          }
+        }
+      }
+      st.departRow = Math.round((depart - start) / 3600e3);
       st.res = { route, chunks, start, depart, profile };
+      st.altSel = st.alts.length > 1 ? rankAlts()[0].i : 0;
+      st.res.route = st.alts[st.altSel].route; st.res.chunks = st.alts[st.altSel].chunks;
+      route = st.res.route;
       onRoute?.(route, st.gpx?.name);
       if (st.gpx) { st.full = st.res; if (st.seg) st.res = segmentResult(st.seg.d0, st.seg.d1); }
       st.departRow = Math.round((depart - start) / 3600e3);
-      const noWx = chunks.filter((c) => !c.wxSeries).reduce((s, c) => s + (c.d1 - c.d0), 0);
+      const noWx = st.res.chunks.filter((c) => !c.wxSeries).reduce((s, c) => s + (c.d1 - c.d0), 0);
       status(noWx > 0
         ? `⚠︎ No weather data for ${fmtDist(noWx)} of this route (the weather service may be busy), so those parts ignore rain, frost and ice. Try Analyze again in a minute.`
         : '');
@@ -189,6 +212,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       (iceM > 0 ? `<span><i class="ice-swatch"></i>❄︎ icy on your trip: ${fmtDist(iceM)}</span>` : '') + '</div>';
 
     renderIce(departT);
+    renderAlts();
     $('rpGarminBox').classList.add('hidden'); // a new result needs a new code
     drawRouteOnMap();
     redrawCanvases();
@@ -249,16 +273,149 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function drawRouteOnMap() {
     layer.clearLayers();
     if (st.seg && st.full) L.polyline(st.full.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 4, opacity: 0.35, dashArray: '6 6' }).addTo(layer);
+    const multi = !st.gpx && st.alts?.length > 1;
+    if (multi) {
+      // The other routes: faded, under the chosen one; tap for why, and to switch
+      st.alts.forEach((a, i) => {
+        if (i === st.altSel) return;
+        L.polyline(a.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 7, opacity: 0.45 }).addTo(layer);
+        for (const c of a.chunks) {
+          const ll = c.points.map((p) => [p.lat, p.lon]);
+          L.polyline(ll, { color: c.trip?.summary.level.color ?? '#aaa', weight: 4, opacity: 0.55, dashArray: '8 6' }).addTo(layer);
+        }
+        L.polyline(a.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 18, opacity: 0.01 })
+          .bindPopup(() => altPopup(i), { maxWidth: 280 }).addTo(layer);
+      });
+    }
     for (const c of st.res.chunks) {
       const ll = c.points.map((p) => [p.lat, p.lon]);
       L.polyline(ll, { color: '#000', weight: 9, opacity: 0.35 }).addTo(layer);
-      const pop = () => popupHtml({ ...c, ...c.trip }) + `<br><small>Reached ~${fmtTime(c.trip.time)}</small>`;
+      const pop = () => (multi ? altPopup(st.altSel) + '<hr class="pop-hr">' : '') + popupHtml({ ...c, ...c.trip }) + `<br><small>Reached ~${fmtTime(c.trip.time)}</small>`;
       L.polyline(ll, { color: c.trip.summary.level.color, weight: 5, opacity: 0.95 }).bindPopup(pop).addTo(layer);
       if (hasHazard(c.trip.summary.hazard)) {
         L.polyline(ll, { color: ICE.color, weight: 4, opacity: 1, dashArray: '1 8', lineCap: 'round' }).bindPopup(pop).addTo(layer);
       }
     }
   }
+
+  // ---- Route alternatives: compare up to 3 ways from A to B ----
+  /** The same way round if most of b's points are within 25 m of a */
+  function sameRoute(a, b) {
+    if (Math.abs(a.length - b.length) > 0.05 * a.length) return false;
+    let near = 0, n = 0;
+    for (let i = 0; i < b.points.length; i += Math.max(1, Math.floor(b.points.length / 60))) {
+      n++;
+      if ((nearestOnPolyline(a.points, a.cum, b.points[i])?.dist ?? Infinity) < 25) near++;
+    }
+    return near / n > 0.9;
+  }
+
+  /** What you'd meet on one route, leaving at the chosen hour */
+  function altStats(a) {
+    const t0 = st.res.start + st.departRow * 3600e3;
+    const len = { ice: 0, mud: 0, sloppy: 0, soft: 0, road: 0 };
+    let worst = null;
+    for (const c of a.chunks) {
+      const t = t0 + (c.eta || 0) * 1000;
+      if (!c.trip || c.trip.time !== t) c.trip = evaluate(c, t);
+      const s = c.trip.summary, m = c.d1 - c.d0;
+      if (hasHazard(s.hazard)) len.ice += m;
+      if (s.best === 3) len.mud += m;
+      if (s.best === 4) { len.sloppy += m; len.mud += m; }
+      if (s.best === 2) len.soft += m;
+      if (s.best === ROAD_INDEX) len.road += m;
+      if (worst == null || severity(s.best) > severity(worst)) worst = s.best;
+    }
+    const L0 = a.route.length;
+    const pct = (m) => (m / L0) * 100;
+    // Lower is better: metres of tricky ground (ice worst), plus time as the tie-breaker (1 min ≈ 25 m of mud),
+    // so a long detour doesn't win and equal ground goes to the quickest
+    const score = len.ice * 4 + len.sloppy * 1 + len.mud * 2 + len.soft * 0.5 + 0.4 * a.route.duration;
+    return { ice: pct(len.ice), mud: pct(len.mud), soft: pct(len.soft), road: pct(len.road), dirt: 100 - pct(len.road), risky: pct(Math.max(len.ice, 0) + len.mud),
+      length: L0, duration: a.route.duration, ascent: a.route.ascent, worst, score };
+  }
+
+  /** Routes best first: [{ i, s }] */
+  function rankAlts() {
+    return st.alts.map((a, i) => ({ i, s: altStats(a) })).sort((x, y) => x.s.score - y.s.score);
+  }
+
+  const pctTxt = (v) => (v > 0 && v < 1 ? '<1' : Math.round(v)) + '%';
+  /** Why this route is ranked where it is, in a sentence or two */
+  function altWhy(i, ranked) {
+    const me = ranked.find((r) => r.i === i).s, others = ranked.filter((r) => r.i !== i).map((r) => r.s);
+    const best = ranked[0].i === i;
+    const bits = [];
+    const mins = (s) => Math.round(s / 60);
+    if (best) {
+      const minRisk = Math.min(...others.map((o) => o.ice * 2 + o.mud));
+      if (me.ice * 2 + me.mud < minRisk - 2) bits.push(`least ice and mud (${pctTxt(me.ice + me.mud)} vs ${others.map((o) => pctTxt(o.ice + o.mud)).join(' and ')})`);
+      else if (others.every((o) => o.duration >= me.duration)) bits.push('about the same ground as the others, and the quickest');
+      else bits.push('the best mix of ground and time');
+      const lessClimb = others.every((o) => o.ascent != null && me.ascent != null && o.ascent - me.ascent > 20);
+      if (lessClimb) bits.push('the least climbing');
+      return 'Best: ' + bits.join('; ') + '.';
+    }
+    const b = ranked[0].s;
+    if (me.ice - b.ice >= 1) bits.push(`more ice (${pctTxt(me.ice)} vs ${pctTxt(b.ice)})`);
+    if (me.mud - b.mud >= 1) bits.push(`more mud (${pctTxt(me.mud)} vs ${pctTxt(b.mud)})`);
+    if (mins(me.duration) - mins(b.duration) >= 2) bits.push(`${mins(me.duration) - mins(b.duration)} min longer`);
+    if (me.ascent != null && b.ascent != null && me.ascent - b.ascent > 20) bits.push(`${Math.round(me.ascent - b.ascent)} m more climbing`);
+    const plus = [];
+    if (me.ascent != null && b.ascent != null && b.ascent - me.ascent > 20) plus.push(`${Math.round(b.ascent - me.ascent)} m less climbing`);
+    if (mins(b.duration) - mins(me.duration) >= 2) plus.push(`${mins(b.duration) - mins(me.duration)} min quicker`);
+    if (b.mud + b.ice - me.mud - me.ice >= 1) plus.push('less ice and mud');
+    if (!bits.length) bits.push(Math.abs(me.mud - b.mud) < 1 && Math.abs(me.ice - b.ice) < 1 ? 'about the same ground; a little slower' : 'a little more soft or muddy ground');
+    return 'Behind the best: ' + bits.join(', ') + '.' + (plus.length ? ` But: ${plus.join(', ')}.` : '');
+  }
+
+  const altName = (i, ranked) => { const k = ranked.findIndex((r) => r.i === i); return k === 0 ? '★ Best route' : `Option ${k + 1}`; };
+
+  function altRows(s) {
+    return `<div class="alt-stats">` +
+      `<span><b>${fmtDist(s.length)}</b> · ~${fmtDur(s.duration)}${s.ascent != null ? ` · ↑ ${Math.round(s.ascent)} m` : ''}</span>` +
+      `<span><i class="ice-swatch"></i>Ice ${pctTxt(s.ice)}</span>` +
+      `<span><i style="background:${ALL[3].color}"></i>Mud ${pctTxt(s.mud)}</span>` +
+      `<span><i style="background:${ALL[2].color}"></i>Soft ${pctTxt(s.soft)}</span>` +
+      `<span><i style="background:${ALL[ROAD_INDEX].color}"></i>Road ${pctTxt(s.road)}</span>` +
+      `<span>Worst: <b style="color:${ALL[s.worst ?? 0].color}">${ALL[s.worst ?? 0].label}</b></span></div>`;
+  }
+
+  /** Popup for a route on the map: name, why, numbers, and a button to switch to it */
+  function altPopup(i) {
+    const ranked = rankAlts(), s = ranked.find((r) => r.i === i).s;
+    const chosen = i === st.altSel;
+    return `<div class="alt-pop"><b>${altName(i, ranked)}</b>${chosen ? ' <span class="muted">(shown)</span>' : ''}` +
+      `<p>${esc(altWhy(i, ranked))}</p>${altRows(s)}` +
+      (chosen ? '' : `<button class="alt-use primary" data-alt="${i}">Use this route</button>`) +
+      '</div>';
+  }
+
+  function renderAlts() {
+    const box = $('rpAlts');
+    if (st.gpx || !st.alts || st.alts.length < 2) { box.classList.add('hidden'); return; }
+    const ranked = rankAlts();
+    box.innerHTML = `<h4>${st.alts.length} routes, best first</h4>` + ranked.map(({ i, s }) =>
+      `<button class="alt-row${i === st.altSel ? ' on' : ''}" data-alt="${i}"><div class="alt-head"><b>${altName(i, ranked)}</b>` +
+      `${i === st.altSel ? ' <span class="muted">· shown</span>' : ''}</div><div class="alt-why">${esc(altWhy(i, ranked))}</div>${altRows(s)}</button>`).join('');
+    box.classList.remove('hidden');
+  }
+
+  function useAlt(i) {
+    if (!st.alts?.[i] || i === st.altSel) return;
+    map.closePopup();
+    st.altSel = i;
+    st.res.route = st.alts[i].route; st.res.chunks = st.alts[i].chunks;
+    onRoute?.(st.res.route);
+    render();
+    fitShown();
+    toast(`Showing ${altName(i, rankAlts()).replace('★ ', '').toLowerCase()}`);
+  }
+  $('rpAlts').addEventListener('click', (e) => { const b = e.target.closest('[data-alt]'); if (b) useAlt(+b.dataset.alt); });
+  map.on('popupopen', (e) => {
+    const b = e.popup.getElement()?.querySelector('.alt-use');
+    if (b) b.onclick = () => useAlt(+b.dataset.alt);
+  });
 
   function redrawCanvases() {
     if (!st.res) return;
@@ -371,7 +528,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     layer.clearLayers();
     for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
     $('inA').value = ''; $('inB').value = '';
-    st.res = null;
+    st.res = null; st.alts = null; st.altSel = 0;
+    $('rpAlts').classList.add('hidden');
     leaveGpx();
     $('rpResults').classList.add('hidden');
     showHover(null);
@@ -501,7 +659,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function fitShown(afterResize = false) {
     if (!st.res) return;
     if (afterResize) { setTimeout(fitShown, 320); return; } // the panel animates its height for .25 s; measure it after
-    const b = L.latLngBounds(st.res.route.points.map((p) => [p.lat, p.lon]));
+    const shown = !st.gpx && st.alts?.length > 1 ? st.alts.flatMap((x) => x.route.points) : st.res.route.points; // all the routes being compared
+    const b = L.latLngBounds(shown.map((p) => [p.lat, p.lon]));
     const panel = $('routePanel').getBoundingClientRect(), mapBox = map.getContainer().getBoundingClientRect();
     const coverB = narrow() ? Math.max(0, mapBox.bottom - panel.top) : 0;
     const coverR = narrow() ? 0 : Math.max(0, mapBox.right - panel.left);

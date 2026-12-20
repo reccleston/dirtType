@@ -123,6 +123,41 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## A→B: three routes compared, best first (2026-12-19, v27)
+
+- **Why:** this was #2 on the ideas list. The owner asked for the best route plus the next two, the best one
+  highlighted and the others faded, and a tap on a route explaining why, with the share of risky ground (ice,
+  mud) and the climbing.
+- **What:**
+  - **Fetching:** for A→B on a routed profile, BRouter's alternatives 1 and 2 are fetched after the first
+    route, one request at a time (`planRoute(..., alt)`). A route is dropped if it's the same way round
+    (over 90% of its points within 25 m of an earlier one), or if BRouter has no alternative.
+  - **Analysis:** each route gets the same terrain analysis.
+  - **Ranking:** at the chosen departure hour, using ice m × 4 + mud m × 2 (+1 more for sloppy) + soft m × 0.5
+    + 0.4 × travel seconds. Time breaks ties, and 1 min is worth about 25 m of mud. The best route is shown and
+    ridden by default.
+  - **Panel:** "N routes, best first" lists each route with a reason ("least ice and mud (3% vs 20% and 41%)",
+    "2 min longer", "But: 30 m less climbing"), plus distance, time, climb, ice / mud / soft / road %, and
+    worst ground. Tap a row to switch.
+  - **Map:** the other routes are drawn faded (a light casing with dashed condition colours). Tapping one opens
+    a popup with the same reasons and a "Use this route" button. Popups on the shown route start with its own
+    reason.
+  - **Re-ranking:** labels update if you pick another departure hour on the heatmap. The shown route stays as
+    it was until you switch.
+  - GPX routes are unchanged (only one route).
+- **Also fixed:** the map's size wasn't updated when the cards around it changed height, so fitting a route
+  could hide its start under the "Trail ahead" strip. A ResizeObserver now keeps Leaflet's size in step.
+- **Tested** with BRouter and Open-Meteo faked in the test page (rain on the faked weather, so dirt turned
+  muddy) and every other outside request blocked:
+  - BRouter's first choice, a dirt track, was ranked below a paved road. A duplicate alternative was dropped
+    (2 routes shown).
+  - With three different routes: equal ground went to the quicker route, and the muddy track was third with
+    "more mud (100% vs 0%), 25 m more climbing. But: 3 min quicker."
+  - Tapping the faded route showed the popup. "Use this route" switched the panel, map and ride, and the ride
+    followed the new route's way tags.
+  - After the size fix, A, B and all three routes fit above the strip.
+  - Cleaned up with Clear saved places.
+
 ## Ride without signal: save an area or route before a ride (2026-12-19, v27)
 
 - **Why:** this was #1 on the ideas list. Nothing could be used offline unless you'd already been there, and the
@@ -555,7 +590,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - Learn per-trail corrections from reports, such as "this trail is always wetter than predicted".
 - Native iOS wrapper if screen-off tracking is needed.
 - Validate the dirt/frost side of the surface model too (soil temperature networks such as SCAN/USCRN), not just pavement.
-- Compare BRouter alternatives (`alternativeidx` 1–3) to choose the driest or least icy option.
+- Done in v27: compare BRouter alternatives and show 3 routes, best first.
 
 ## Progress
 

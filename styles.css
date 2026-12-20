@@ -322,3 +322,16 @@ button.wide { width: 100%; margin: 6px 0; padding: 11px; }
 .small { font-size: 12.5px; }
 
 #rpOffline { margin-top: 8px; }
+
+/* Route alternatives (A→B): best first; the others are faded on the map */
+.rp-alts { margin: 8px 0 10px; }
+.rp-alts h4 { margin: 0 0 6px; }
+.alt-row { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 10px; border-radius: 10px; opacity: 0.7; }
+.alt-row.on { opacity: 1; outline: 2px solid var(--accent, #e8964a); }
+.alt-head { font-size: 14px; }
+.alt-why { font-size: 12.5px; margin: 2px 0 4px; }
+.alt-stats { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; }
+.alt-stats i, .alt-stats .ice-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.alt-pop p { margin: 4px 0 6px; }
+.alt-pop .alt-use { margin-top: 8px; width: 100%; }
+.pop-hr { border: 0; border-top: 1px solid rgba(128,128,128,.4); margin: 8px 0; }

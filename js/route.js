@@ -14,12 +14,13 @@ export const PROFILES = {
 };
 
 /** Returns { points, cum, length, ascent, duration (s), tagsAt(d), etaAt(d), profile } */
-export async function planRoute(a, b, profileKey, signal) {
+/** alt: BRouter's alternative route index (0 = its first choice, 1–3 = other ways round) */
+export async function planRoute(a, b, profileKey, signal, alt = 0) {
   const prof = PROFILES[profileKey] || PROFILES.mtb;
   if (!prof.brouter) return straightLine(a, b, prof, profileKey);
 
   const u = `https://brouter.de/brouter?lonlats=${a.lon.toFixed(6)},${a.lat.toFixed(6)}|${b.lon.toFixed(6)},${b.lat.toFixed(6)}` +
-    `&profile=${prof.brouter}&alternativeidx=0&format=geojson`;
+    `&profile=${prof.brouter}&alternativeidx=${alt}&format=geojson`;
   const res = await fetch(u, { signal });
   const text = await res.text();
   if (!res.ok || text.trim().startsWith('Error') || !text.trim().startsWith('{')) {
