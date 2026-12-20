@@ -134,11 +134,22 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
     `display-mode: standalone`). It sets `--app-h` to the larger of `innerHeight` and the screen's height for
     the current orientation, using the screen height only when the window spans the screen's width (not iPad
     split view). It runs again on resize and rotation.
-  - `#app` uses `height: var(--app-h, 100%)`, and a `display-mode: standalone` rule sets html/body to
-    `100vh`.
+  - html, body and `#app` use `height: var(--app-h, 100%)`.
   - A browser tab is unchanged.
-- **Checked:** in the browser preview at 375×812, the tab is unchanged (the bar's bottom is at 812) and forcing
-  `--app-h` lays out correctly. Not yet checked on a phone: the simulator isn't available (no Xcode).
+- **Checked in the iOS Simulator** (iPhone 18 Pro, iOS 27.3, screen 402×874 pt). Each build was served locally,
+  added to the home screen with Safari's Add to Home Screen, and opened from there, with a temporary
+  on-screen readout of the layout numbers (not committed).
+  - **v27:** reproduced the empty band under the bottom bar.
+  - **The numbers:** the safe areas are 62 pt top and 34 pt bottom. At launch, iOS reports
+    `innerHeight`/`clientHeight` as 812, the screen minus the status bar, and later corrects `innerHeight` to
+    874. CSS `100vh` is only 778.
+  - **Adjusted:** a first version also set html/body to `100vh`. That was removed, because 778 made the body
+    shorter than the app.
+  - **v28:** the app is 874 tall, the bottom bar ends at 874, and the page doesn't scroll when swiped.
+    Sideways, the app is 402 tall (the full screen height).
+- **Not fixed (found while testing, same in v27):** sideways on a phone, the portrait layout (top card, map at
+  least 180 pt, strip and bar) is taller than 402 pt. The bottom bar goes off screen, and the Dynamic Island
+  covers the left edge (no left/right safe-area padding).
 
 ## A→B: other options went missing when the routing service was busy (2026-12-19, v27)
 
