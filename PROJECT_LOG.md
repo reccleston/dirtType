@@ -123,6 +123,25 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v40: frozen ground vs a frozen crust (2026-12-20)
+
+- **Why:** the soil station check (v39 tools) found "Ground frozen" was really "the top is frozen": it used
+  Open-Meteo's 0 cm soil temperature, and 76% of its calls had unfrozen soil 5 cm down. A frosty crust over soft
+  dirt rides very differently from frozen ground, and a thawed top over frozen soil is spring mud.
+- **What changed:** the weather request adds `soil_temperature_6cm` (one more variable, same single call).
+  - **Frozen ground** (firm, slippery) now needs both the top and 6 cm at or below −0.5 °C. Its risk follows 6 cm.
+  - **Frozen crust** is a new hazard (❄ flag, 45–60%) when only the top is frozen: slick, and the dirt below is
+    as wet as the model says.
+  - **Thawed on top, frozen below** counts as greasy mud (same +0.8 × susceptibility as a thaw), since the water
+    can't drain.
+  - Weather saved before v40 has no 6 cm values, so it behaves as before until it's fetched again.
+  - Bike exports are unchanged: they carry only an ice yes/no, so a crust shows as ice there.
+- **Tested:** against the stations (`tools/soil-check.mjs --ideas`, cached data), 6 cm catches as many frozen hours
+  (77% vs 76%) with fewer false calls (62% vs 76%), and crust calls match a skin temperature ≤ 0 °C 94% of the time.
+  `--ideas` now also scores the app's own v40 calls ("App v40" lines). Synthetic weather in `Series.at` and
+  `prior` gives frozen ground, crust, thaw-over-frozen and the old behaviour without 6 cm data as expected.
+  surface-check, fit-check and trail-check pass.
+
 ## v39: pavement or dirt: the sensor decides on a ride, the neighbours when planning (2026-12-20)
 
 (v37 and v38 are the sideways-layout and screen-awake PRs; this one is numbered after them.)

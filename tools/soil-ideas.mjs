@@ -79,6 +79,8 @@ export async function prepare({ lat, lon, u, j, soil, Series }) {
   if (h.time.length !== j.hourly.time.length || h.time[0] !== j.hourly.time[0]) throw new Error('extra layers not aligned');
   const times = j.hourly.time.map((t) => Date.parse(t + 'Z'));
   const scaled = SCALES.map((k) => new Series(times, { ...j.hourly, precipitation: j.hourly.precipitation.map((v) => (v == null ? null : v * k)) }, j.elevation));
+  // The app's own frozen calls once 6 cm soil temperature is in its weather (v40)
+  const with6 = new Series(times, { ...j.hourly, soil_temperature_6cm: h.soil_temperature_6cm }, j.elevation);
   const wp = await waterProps(lat, lon);
   let bk = null, bk125 = null, tew = null;
   if (wp && wp.fc > wp.wp) {
@@ -89,7 +91,7 @@ export async function prepare({ lat, lon, u, j, soil, Series }) {
     bk = bucket(P, j.hourly.et0_fao_evapotranspiration, j.hourly.soil_temperature_0cm, tew, rew);
     bk125 = bucket(P.map((v) => (v ?? 0) * 1.25), j.hourly.et0_fao_evapotranspiration, j.hourly.soil_temperature_0cm, tew, rew);
   }
-  return { snow: j.hourly.snow_depth, sm39: h.soil_moisture_3_to_9cm, sm927: h.soil_moisture_9_to_27cm, st6: h.soil_temperature_6cm, scaled, soil, bk, bk125, tew };
+  return { with6, snow: j.hourly.snow_depth, sm39: h.soil_moisture_3_to_9cm, sm927: h.soil_moisture_9_to_27cm, st6: h.soil_temperature_6cm, scaled, soil, bk, bk125, tew };
 }
 
 export function rowExtras(x, i, t, p) {
@@ -98,7 +100,9 @@ export function rowExtras(x, i, t, p) {
   let wasFrozen6 = false;
   for (let k = Math.max(0, i - 18); k < i; k++) if (x.st6[k] != null && x.st6[k] <= -0.5) wasFrozen6 = true;
   const st6 = x.st6[i];
+  const app6 = x.with6.at(t, 30, {});
   return {
+    appFrozen: app6.frozen, appCrust: app6.crust, appThawOver: app6.thawOverFrozen,
     om39: x.sm39[i], om927: x.sm927[i], st6,
     frozen6: st6 != null && st6 <= -0.5,
     frozen6b: st6 != null && st6 <= 0,
@@ -258,12 +262,15 @@ export function report(all, stations) {
   // Frozen ground
   console.log('\nFrozen ground, against the station\'s 5 cm soil (≤ −0.5 °C):');
   const fz = all.filter((r) => r.st5 != null && r.st6 !== undefined);
-  for (const [label, k] of [['Today (0 cm model soil)', 'frozen'], ['6 cm ≤ −0.5 °C', 'frozen6'], ['6 cm ≤ 0 °C', 'frozen6b'], ['6 cm ≤ −0.5, not under snow', 'frozen6snow']]) {
+  for (const [label, k] of [['Today (0 cm model soil)', 'frozen'], ['6 cm ≤ −0.5 °C', 'frozen6'], ['6 cm ≤ 0 °C', 'frozen6b'], ['6 cm ≤ −0.5, not under snow', 'frozen6snow'], ['App v40: top and 6 cm frozen', 'appFrozen']]) {
     let hit = 0, miss = 0, fa = 0;
     for (const r of fz) { const o = r.st5 <= -0.5, c = !!r[k]; if (o && c) hit++; else if (o) miss++; else if (c) fa++; }
     console.log(`  ${label.padEnd(30)} caught ${pct(hit, hit + miss).padStart(4)} of ${hit + miss} frozen hours; ${pct(fa, hit + fa).padStart(4)} of ${hit + fa} calls false`);
   }
   const cr = all.filter((r) => r.crust && r.sur != null);
   console.log(`  "Crust only" calls (0 cm frozen, 6 cm not): ${cr.length}; skin temperature ≤ 0 °C in ${pct(cr.filter((r) => r.sur <= 0).length, cr.length)} of them`);
+  const ac = all.filter((r) => r.appCrust && r.sur != null), at = all.filter((r) => r.appThawOver && r.st5 != null);
+  console.log(`  App v40 "frozen crust" calls: ${ac.length}; skin ≤ 0 °C in ${pct(ac.filter((r) => r.sur <= 0).length, ac.length)}, 5 cm soil frozen in ${pct(ac.filter((r) => r.st5 != null && r.st5 <= -0.5).length, ac.length)}`);
+  console.log(`  App v40 "thawed on top, frozen below" calls: ${at.length}; 5 cm soil frozen in ${pct(at.filter((r) => r.st5 <= -0.5).length, at.length)}, skin above 0 °C in ${pct(at.filter((r) => r.sur != null && r.sur > 0).length, at.length)}`);
   console.log('\nNot testable here: thaw over frozen ground (the probe reads no moisture while frozen), soil stickiness and water table.');
 }

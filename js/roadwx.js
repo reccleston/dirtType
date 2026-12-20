@@ -20,6 +20,7 @@ export const ICE_KINDS = {
   blackIce: { label: 'Black ice likely', color: '#3d85c6' },
   freezingRain: { label: 'Freezing rain', color: '#1c4587' },
   frozenGround: { label: 'Frozen ground', color: '#6fa8dc' },
+  frozenCrust: { label: 'Frozen crust', color: '#6fa8dc' },
   reported: { label: 'Reported icy', color: '#6fa8dc' },
 };
 
