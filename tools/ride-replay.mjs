@@ -88,7 +88,12 @@ export function installFetch({ cachePath = null, offline = false, responder = nu
     // A trail-map server that answers 200 with something other than JSON (an error page) is having trouble:
     // say what it sent, and don't keep it.
     const badMap = /overpass/.test(host) && res.ok && !/^\s*\{/.test(entry.body);
-    if (badMap) console.warn(`replay: ${host} sent ${type || 'no type'}, not map data: ${entry.body.slice(0, 300).replace(/\s+/g, ' ')}`);
+    if (badMap) {
+      // Overpass's error pages are XHTML; the useful part is the "Error: …" paragraph.
+      const words = entry.body.replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const i = words.search(/error|remark|rate|too many|timeout/i);
+      console.warn(`replay: ${host} sent ${type || 'no type'}, not map data: ${words.slice(Math.max(0, i), Math.max(0, i) + 300)}`);
+    }
     note(res.ok && !badMap);
     // Keep answers that will be the same next time; not rate limits or server trouble.
     if (!badMap && res.status < 500 && res.status !== 429 && res.status !== 403) { cache[key] = entry; dirty = true; }

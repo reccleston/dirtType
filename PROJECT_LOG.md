@@ -155,7 +155,8 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - **First real run (fixes):** the replay cache saved binary answers as text, which broke OpenFreeMap's
   vector tiles ("bad wire type"); it now keeps them as base64 and drops entries in the old format. An
   Overpass server answering 200 with something other than JSON is no longer cached, and the tool prints
-  the start of what it sent.
+  the error text it sent (on the first real ride both mirrors sent their XHTML error page; the
+  simplified OpenFreeMap map stood in).
 - **Privacy:** real rides go in `routes/` (git-ignored). `.gitignore` also ignores `*.zip`,
   `replay-cache.json` and `dirttype-trip-*.gpx` anywhere except the demo folder.
 
