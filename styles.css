@@ -124,6 +124,8 @@ summary { cursor: pointer; color: var(--accent-hi); font-weight: 600; }
 .ride-bar button { flex: none; width: 34px; height: 34px; border-radius: 17px; padding: 0; font-size: 14px; }
 .ride-bar #simPause { width: auto; min-width: 92px; padding: 0 14px; font-weight: 700; }
 .ride-bar #simEnd.hidden { display: none; }
+.ride-bar #simRoutes { width: auto; padding: 0 12px; font-weight: 650; }
+.ride-bar #simRoutes.hidden { display: none; }
 .ride-prog { flex: 1; height: 4px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
 .ride-prog i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--brown), var(--accent)); }
 #ridePct { flex: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--silver); }
@@ -327,7 +329,7 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 #rpOffline { margin-top: 2px; }
 
 /* Route alternatives (A→B): best first; the others are faded on the map */
-.rp-alts { margin: 10px 0; }
+.rp-alts { margin: 10px 0; scroll-margin-top: 12px; }
 .rp-alts h4 { margin-top: 0 !important; }
 .alt-row {
   display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 9px 11px; border-radius: 10px;
@@ -339,7 +341,9 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .alt-stats { display: flex; flex-wrap: wrap; gap: 4px 11px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .alt-stats i, .alt-stats .ice-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .alt-pop p { margin: 4px 0 6px; }
-.alt-pop .alt-use { margin-top: 8px; width: 100%; }
+.rp-alts .alt-hint { margin: -2px 0 8px; }
+.leaflet-interactive.alt-hit { cursor: pointer; }
+.leaflet-tooltip.alt-tip { font-size: 12.5px; line-height: 1.35; }
 .pop-hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
 
 /* Your own route changes: stops the route goes through */
