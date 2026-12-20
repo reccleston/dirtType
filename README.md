@@ -160,6 +160,7 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `tools/trail-check.mjs` | Offline check of per-trail corrections: `node tools/trail-check.mjs` |
 | `js/canopy.js` | Tree canopy cover (NLCD 2021, 30 m) from MRLC, in ~2 km cells saved on the device |
 | `tools/rwis-check.mjs` | Checks the road surface temperature model against Iowa DOT road sensors: `node tools/rwis-check.mjs [start] [end] [stations] [--fit]` |
+| `tools/soil-check.mjs` | Checks the dirt wetness and frozen-ground calls against NOAA USCRN soil sensors (cached, rate-limited): `node tools/soil-check.mjs [start] [end] [stations]` |
 | `js/lookahead.js` | Snaps you to a trail or to a loaded route |
 | `js/assess.js` | Runs the model over trail stretches |
 | `js/tracker.js` | Live GPS, replay, GPX |
