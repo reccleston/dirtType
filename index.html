@@ -79,7 +79,7 @@
       <div class="row">
         <button id="btnPaint">Color all trails in view</button>
         <button id="btnUnpaint">Clear colors</button>
-        <button id="btnLayer">Switch to topo map</button>
+        <label>Background map <select id="layerSel"><option value="street">Street</option><option value="topo">Topo</option><option value="vector">Offline-ready</option></select></label>
       </div>
       <h4>Routes</h4>
       <div class="row">
@@ -95,7 +95,7 @@
         <button id="btnOffRoute" disabled>Save the loaded route for offline</button>
         <button id="btnOffStop" class="hidden">Stop</button>
       </div>
-      <p class="hint" id="offStatus">Saves the trail map, soil, tree cover, elevation and weather on this phone, so a ride works with no signal (the forecast stays good for about 2 days). The background map isn't included: OpenStreetMap doesn't allow bulk downloads, so only places you've looked at are kept.</p>
+      <p class="hint" id="offStatus">Saves the trail map, soil, tree cover, elevation, weather and background map on this phone, so a ride works with no signal (the forecast stays good for about 2 days). The saved background map is the Offline-ready one (from OpenFreeMap). With no signal it fills in wherever the Street or Topo map has gaps.</p>
       <h4>Conditions</h4>
       <div class="row">
         <label>As of <input id="asOf" type="datetime-local"></label>

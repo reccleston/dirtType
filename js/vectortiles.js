@@ -7,15 +7,29 @@
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 const Z = 14; // the most detailed zoom: every path and track
 let tileUrl = null; // the template changes with each weekly build; read it from the TileJSON (cached a day)
+const TEMPLATE_KEY = 'dirttype:ofm'; // the last template, for starting up with no signal (not a place)
 
-async function template() {
+/** The tile URL template ({z}/{x}/{y}) of OpenFreeMap's current build. Offline, the last one seen. */
+let asking = null; // one TileJSON request at a time
+export async function tileTemplate() {
   if (tileUrl && Date.now() - tileUrl.t < 864e5) return tileUrl.u;
-  const r = await fetch(TILEJSON);
-  if (!r.ok) throw new Error('OpenFreeMap ' + r.status);
-  const j = await r.json();
-  tileUrl = { u: j.tiles[0], t: Date.now() };
-  return tileUrl.u;
+  asking ??= (async () => {
+    try {
+      const r = await fetch(TILEJSON);
+      if (!r.ok) throw new Error('OpenFreeMap ' + r.status);
+      const j = await r.json();
+      tileUrl = { u: j.tiles[0], t: Date.now() };
+      try { localStorage.setItem(TEMPLATE_KEY, tileUrl.u); } catch { /* private mode */ }
+    } catch (e) {
+      const last = tileUrl?.u || localStorage.getItem(TEMPLATE_KEY);
+      if (!last) throw e;
+      tileUrl = { u: last, t: Date.now() - 864e5 + 6e4 }; // try the TileJSON again in a minute
+    }
+    return tileUrl.u;
+  })().finally(() => { asking = null; });
+  return asking;
 }
+const template = tileTemplate;
 
 // ---- Minimal protobuf / Mapbox Vector Tile reader (only what the transportation layer needs) ----
 function reader(buf) {
@@ -66,6 +80,12 @@ function packed(r) {
 
 /** Decode one layer by name: { extent, features: [{ type, props, geom: [[[x, y], ...], ...] }] } */
 export function decodeLayer(buf, want) {
+  return decodeLayers(buf, [want])[want] || { extent: 4096, features: [] };
+}
+
+/** Decode several layers at once: { name: { extent, features } } for the wanted names found in the tile. */
+export function decodeLayers(buf, wanted) {
+  const want = new Set(wanted), out = {};
   const r = reader(buf);
   while (r.pos < r.end) {
     const key = r.varint();
@@ -82,7 +102,7 @@ export function decodeLayer(buf, want) {
       else if (field === 5) extent = r.varint();
       else r.skip(k & 7);
     }
-    if (name !== want) continue;
+    if (!want.has(name)) continue;
     const features = feats.map(([s, e]) => {
       r.pos = s;
       let type = 0, tags = [], geomRaw = [];
@@ -109,9 +129,10 @@ export function decodeLayer(buf, want) {
       }
       return { type, props, geom };
     });
-    return { extent, features };
+    out[name] = { extent, features };
+    r.pos = end;
   }
-  return { extent: 4096, features: [] };
+  return out;
 }
 
 // ---- OpenMapTiles transportation → OSM-style tags the model understands ----

@@ -5,8 +5,8 @@
 //  - tree canopy (MRLC, 2 km cells; IndexedDB)
 //  - elevation (AWS terrain tiles; the service worker's cache)
 //  - weather (Open-Meteo, 5 km cells, up to 20 per request; IndexedDB; usable offline while the forecast covers now)
-// Not saved: the background map pictures. OpenStreetMap's tile policy doesn't allow bulk downloads, so only
-// places you've looked at are kept (by the service worker).
+//  - background map: OpenFreeMap vector tiles, zooms 10–14 (js/basemap.js; a cache). Offline, the map draws them
+//    in place of the OpenStreetMap or OpenTopoMap pictures, whose tile policies don't allow bulk downloads.
 // Everything here is cleared by "Clear saved places".
 
 import { ensureArea, tilesIn, graph, isTrail, surfaceInfo } from './osm.js';
@@ -15,6 +15,7 @@ import { getCanopy, canopyCells } from './canopy.js';
 import { elevationTileUrls } from './elevation.js';
 import { weatherCells, prefetchWeather } from './weather.js';
 import { cumulative, pointAt } from './geo.js';
+import { basemapTiles, saveBasemapTile } from './basemap.js';
 
 const MAX_SOIL = 300; // soil lookups per download, to go easy on the USDA service
 const SOIL_GRID = 0.004;
@@ -39,14 +40,15 @@ const inBoxes = (p, boxes) => boxes.some(([s, w, n, e]) => p.lat >= s && p.lat <
 
 /** What a download would fetch (deduplicated over the boxes). */
 export async function plan(boxes) {
-  const trail = new Map(), canopy = new Map(), elev = new Set(), wx = new Map();
+  const trail = new Map(), canopy = new Map(), elev = new Set(), wx = new Map(), base = new Map();
   for (const [s, w, n, e] of boxes) {
     for (const t of await tilesIn(s, w, n, e)) trail.set(t.key, t);
     for (const c of canopyCells(s, w, n, e)) canopy.set(`${c.lat.toFixed(3)},${c.lon.toFixed(3)}`, c);
     for (const u of elevationTileUrls(s, w, n, e)) elev.add(u);
     for (const c of weatherCells(s, w, n, e)) wx.set(c.key, c);
+    for (const t of basemapTiles(s, w, n, e)) base.set(t.join('/'), t);
   }
-  return { trail: [...trail.values()], canopy: [...canopy.values()], elev: [...elev], wx: [...wx.values()] };
+  return { trail: [...trail.values()], canopy: [...canopy.values()], elev: [...elev], wx: [...wx.values()], base: [...base.values()] };
 }
 
 /** Soil cells along the unpaved ways in the boxes (needs the trail map loaded). */
@@ -67,12 +69,12 @@ function soilCells(boxes) {
 
 /**
  * Download everything for the boxes. onProgress({ step, done, total }) after each item.
- * Returns a summary: { trail, soil, soilCapped, canopy, elev, wx, failed: [step names] }.
+ * Returns a summary: { trail, soil, soilCapped, canopy, elev, wx, base, failed: [step names] }.
  * signal: an AbortSignal-like { aborted } to stop between items.
  */
 export async function download(boxes, onProgress = () => {}, signal = { aborted: false }) {
   const p = await plan(boxes);
-  const out = { trail: 0, soil: 0, soilCapped: false, canopy: 0, elev: 0, wx: 0, failed: [] };
+  const out = { trail: 0, soil: 0, soilCapped: false, canopy: 0, elev: 0, wx: 0, base: 0, failed: [] };
   const tick = (step, done, total) => onProgress({ step, done, total });
 
   // 1. Trail map, one tile at a time (the loader also spaces requests and rests servers that fail)
@@ -116,6 +118,17 @@ export async function download(boxes, onProgress = () => {}, signal = { aborted:
   if (!signal.aborted) {
     try { out.wx = await prefetchWeather(p.wx); } catch { out.failed.push('wx'); }
     tick('wx', p.wx.length, p.wx.length);
+  }
+
+  // 6. Background map (OpenFreeMap allows offline use; 4 at a time from their CDN; a fresh saved tile costs nothing)
+  if ('caches' in window) {
+    for (let i = 0; i < p.base.length; i += 4) {
+      if (signal.aborted) return out;
+      const r = await Promise.all(p.base.slice(i, i + 4).map((t) => saveBasemapTile(...t).catch(() => false)));
+      out.base += r.filter(Boolean).length;
+      tick('base', Math.min(p.base.length, i + 4), p.base.length);
+    }
+    if (out.base < p.base.length) out.failed.push('base');
   }
   return out;
 }

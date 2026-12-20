@@ -123,7 +123,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
-## v30: smooth test-ride playback, speeds up to 20× (2026-12-20)
+## v31: smooth test-ride playback, speeds up to 20× (2026-12-20)
 
 - **Why:** the rider arrow jumped once a second during a test ride (the replay sent one fix a second and the
   map snapped to it), and 50× and 100× went by too fast to read. The owner asked for smooth motion and a 20× cap.
@@ -140,6 +140,43 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
   every frame with no gaps, sits on the same screen pixel the whole time, and the map moves 99 to 102 m/s per
   frame; no frame took longer than 17 ms. Stop, Start, dragging the map (follow turns off), dragging the Trail
   ahead graph, and reaching the end all work, with no page errors. Not yet tried on an iPhone.
+
+## v30: the background map works offline (2026-12-20)
+
+- **Why:** next on the ideas list. Saved areas and routes worked with no signal, but the map under them was
+  blank unless you'd already looked at the place.
+- **What:**
+  - New background map, **Offline-ready** (`js/basemap.js`): OpenFreeMap vector tiles (OpenMapTiles schema),
+    drawn on a canvas per tile as a Leaflet `GridLayer`. It draws land cover, land use, parks, water, streams,
+    buildings (zoom 13+), roads with casings, tracks and paths (brown and red dashes, like the usual OSM map),
+    railways, peaks with height in feet, and place names. Zooms 15–19 are drawn sharp from the zoom-14 tile.
+    If a tile can't be had, it draws from a less detailed one (up to 4 zooms out).
+  - Settings → Map: the "Switch to topo map" button is now a **Background map** choice of Street, Topo or
+    Offline-ready.
+  - **Save for offline** (area or route) now also saves the background map at zooms 10–14, 4 at a time, into the
+    `dirttype-basemap` cache. That's about 16 tiles for 2 km, 79 for 5 km, 194 for 10 km, and ~130 for a 55 km
+    route corridor.
+  - **Filling gaps:** on Street or Topo, the first tile that fails to load puts the vector map underneath, so a
+    saved area shows a map even on those. It doesn't wait for the phone to say it's offline, because on a weak
+    signal it usually doesn't.
+  - Service worker: vector tiles are answered from the saved cache, then a looked-at cache
+    (`dirttype-vtiles`, newest 600), then the network. Copies older than 30 days are refreshed when there's
+    signal and used anyway when there isn't. The cache key leaves out OpenFreeMap's weekly build name, so saved
+    tiles outlive a new build. The last tile URL template is kept in localStorage (`dirttype:ofm`) so the map
+    starts with no signal. The trail-map fallback (`js/vectortiles.js`) shares the template and the cache.
+  - "Clear saved places" deletes both vector caches (checked).
+- **Guesses to check on a real ride:** colors and line widths were chosen by eye, not compared with real
+  tiles yet. Labels can be cut at tile edges, and there are no road or trail names. Tile sizes were assumed to
+  be ~10–150 KB.
+- **Tested** in headless Chromium with every outside server faked or blocked, using a made-up vector tile
+  (lake, wood, nature reserve, stream, building, road, street, track, path, peak, village):
+  - Online, the Offline-ready map drew at zooms 12, 14 and 16. 21 tiles were fetched and kept in
+    `dirttype-vtiles`.
+  - Saving a 2 km area saved 19 background tiles. Saving again fetched nothing.
+  - Cut off (tile requests refused), with **Street** chosen and a reload, the OSM tiles failed and the saved
+    vector map filled in at zooms 13 and 17, with no tile requests reaching the network. Offline-ready drew at
+    zoom 15. An unsaved place stayed blank.
+  - Clear saved places emptied `dirttype-basemap`. No console errors.
 
 ## v29: cleanup (2026-12-19)
 
@@ -823,7 +860,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 ## Ideas / next
 
 - Test on a real iPhone ride: tune vibration for a handlebar mount versus a pocket.
-- Done in v27: offline pre-download of an area or route. Next: a vector base map (OpenFreeMap) so the background map works offline too.
+- Done in v27: offline pre-download of an area or route. Done in v30: an offline vector background map (OpenFreeMap). Next for it: road and trail names.
 - Learn per-trail corrections from reports, such as "this trail is always wetter than predicted".
 - Native iOS wrapper if screen-off tracking is needed.
 - Validate the dirt/frost side of the surface model too (soil temperature networks such as SCAN/USCRN), not just pavement.

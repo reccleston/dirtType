@@ -13,7 +13,8 @@ Open **https://reccleston.github.io/dirtType/** in your phone's browser. There's
 - **Sideways:** on a phone the map fills the left and the readouts move to a column on the right.
 - **Any computer:** it runs in any modern browser, which is handy for planning a route. Live GPS and vibration need a phone.
 
-It works anywhere you have signal. The app and the map tiles you've already seen also work offline.
+It works anywhere you have signal. The app and the map tiles you've already seen also work offline, and so does
+everything in an area or route you've saved (see "Riding without signal").
 
 **Privacy in the app:** a GPX you load is read on the phone and never saved or uploaded; it's gone when you close the app. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass servers (private.coffee, kumi.systems) or OpenFreeMap, Open-Meteo, AWS terrain tiles, the OSM tile server, USDA soil data and the MRLC tree canopy server; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail, tree canopy and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them (your reports and settings stay).
 
@@ -54,12 +55,15 @@ It never asks two servers for the same thing, runs at most 2 requests at once, a
 
 Before a ride, save the area or your route. You can do this from **Settings → Ride without signal** (2, 5 or 10 km
 around the map's center), or from the route panel with **⬇ Save this route for no signal** (about 1 km either
-side of the route). It saves the trail map, soil, tree cover, elevation and weather on your phone. Then the
+side of the route). It saves the trail map, soil, tree cover, elevation, weather and the background map on your phone. Then the
 ride works with no signal, and the trail map never makes you wait on your first visit. The saved forecast stays
 usable for about 2 days.
 
-The background map isn't included, because OpenStreetMap doesn't allow bulk downloads. The places you've
-looked at stay cached, and the trails are drawn either way. **Clear saved places** deletes all of it.
+The saved background map comes from OpenFreeMap, which allows offline use (OpenStreetMap's own map pictures
+don't allow bulk downloads). It's drawn on the phone, so it's a little plainer than the Street map: land cover,
+water, buildings, roads and trails, peaks and place names, but no road or trail names yet. You can pick it in
+**Settings → Map → Background map → Offline-ready**. If you stay on Street or Topo, it fills in automatically
+wherever those pictures can't load. **Clear saved places** deletes all of it.
 
 ## On a bike computer (Garmin, Wahoo)
 
@@ -128,6 +132,7 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
 | `js/offline.js` | Save an area or a route corridor for riding without signal |
+| `js/basemap.js` | The Offline-ready background map: OpenFreeMap vector tiles drawn on the phone, and saving them |
 | `js/bikeexport.js` | Bike computer exports: Garmin code and FIT course with terrain cues (`bike/FORMAT.md`) |
 | `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
 | `tools/fit-check.mjs` | Offline check of both bike exports |

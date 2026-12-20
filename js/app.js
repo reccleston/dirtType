@@ -16,6 +16,7 @@ import { drawStrip } from './strip.js';
 import { drawDistWave } from './wave.js';
 import { haversine, fmtDist, slice, bearing, pointAt } from './geo.js';
 import { areaBoxes, download } from './offline.js';
+import { vectorBaseLayer } from './basemap.js';
 
 let offJob = null; // a running "save for offline" download ({ aborted })
 
@@ -41,7 +42,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v30 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v31 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -75,9 +76,20 @@ const baseLayers = {
   topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
     maxZoom: 17, attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
   }),
+  vector: vectorBaseLayer(L), // drawn on the phone; the one "Save for offline" keeps
 };
 let layerName = localStorage.getItem('dirttype:layer') || 'street';
+if (!baseLayers[layerName]) layerName = 'street';
 baseLayers[layerName].addTo(map);
+// With no signal, picture tiles you haven't looked at fail: draw the saved vector map under them to fill the gaps.
+// Any failed tile counts, not only when the phone says it's offline (on a weak signal it often says it's online).
+const gapFill = vectorBaseLayer(L, { zIndex: 0 });
+for (const name of ['street', 'topo']) {
+  baseLayers[name].on('tileerror', () => {
+    if (layerName === name && !map.hasLayer(gapFill)) gapFill.addTo(map);
+  });
+}
+window.addEventListener('online', () => { if (map.hasLayer(gapFill)) map.removeLayer(gapFill); });
 
 const paintLayer = L.layerGroup().addTo(map);
 const routeLayer = L.layerGroup().addTo(map);
@@ -960,7 +972,7 @@ async function saveOffline(what) {
     ? areaBoxes({ points: state.route.points })
     : areaBoxes({ center: { lat: map.getCenter().lat, lon: map.getCenter().lng }, radiusKm: +$('offRadius').value });
   offJob = { aborted: false };
-  const names = { trail: 'Trail map', soil: 'Soil', canopy: 'Tree cover', elev: 'Elevation', wx: 'Weather' };
+  const names = { trail: 'Trail map', soil: 'Soil', canopy: 'Tree cover', elev: 'Elevation', wx: 'Weather', base: 'Background map' };
   const status = (t) => { $('offStatus').textContent = t; };
   $('btnOffStop').classList.remove('hidden');
   for (const id of ['btnOffArea', 'btnOffRoute', 'rpOffline']) $(id).disabled = true;
@@ -968,7 +980,7 @@ async function saveOffline(what) {
   if (what === 'route') toast('Saving the route for offline… (progress in ⚙︎ tools)');
   try {
     const r = await download(boxes, ({ step, done, total }) => status(`${names[step]}: ${done} of ${total}…`), offJob);
-    const bits = [`trail map ${r.trail}`, `soil ${r.soil}${r.soilCapped ? ' (first 300)' : ''}`, `tree cover ${r.canopy}`, `elevation ${r.elev}`, `weather ${r.wx}`];
+    const bits = [`trail map ${r.trail}`, `soil ${r.soil}${r.soilCapped ? ' (first 300)' : ''}`, `tree cover ${r.canopy}`, `elevation ${r.elev}`, `weather ${r.wx}`, `background map ${r.base}`];
     const msg = offJob.aborted ? 'Stopped. What finished is saved' : r.failed.length ? `Saved, but some parts failed (${r.failed.map((f) => names[f].toLowerCase()).join(', ')}). Try again later for the rest` : 'Saved for offline';
     status(`${msg} · ${new Date().toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${bits.join(', ')}`);
     toast(msg);
@@ -1228,14 +1240,13 @@ $('btnPaint').onclick = async () => {
 $('btnUnpaint').onclick = () => paintLayer.clearLayers();
 
 // Map layer
-function renderLayerBtn() { $('btnLayer').textContent = layerName === 'street' ? 'Switch to topo map' : 'Switch to street map'; }
-renderLayerBtn();
-$('btnLayer').onclick = () => {
+$('layerSel').value = layerName;
+$('layerSel').onchange = () => {
   map.removeLayer(baseLayers[layerName]);
-  layerName = layerName === 'street' ? 'topo' : 'street';
+  layerName = $('layerSel').value;
   baseLayers[layerName].addTo(map);
+  if (layerName === 'vector' && map.hasLayer(gapFill)) map.removeLayer(gapFill);
   localStorage.setItem('dirttype:layer', layerName);
-  renderLayerBtn();
 };
 
 // ---------- Helpers ----------
