@@ -1,7 +1,9 @@
-// The terrain strip: a horizontal band from what you just rode (left) to what's ahead (right).
-// Color shows the condition, its height shows confidence, and a line shows the elevation profile.
+// The terrain strip: a waveform from what you just rode (left) to what's ahead (right).
+// Color shows the condition (blending into the next), bar height shows confidence, rough ground looks more
+// jagged, and a line shows the elevation profile. The bars' texture is tied to distance, so it scrolls as you ride.
 
 import { fmtDist } from './geo.js';
+import { hash, segmentGradient, barsPath } from './wave.js';
 
 const BEHIND = 300; // meters of history shown
 
@@ -46,42 +48,65 @@ export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, beh
   const x = (d) => ((d + BEHIND) / span) * w;
   const top = 14, bandH = h - top - 18;
 
-  // Background
-  ctx.fillStyle = 'rgba(255,255,255,0.04)';
-  ctx.fillRect(0, top, w, bandH);
-
-  // Behind: what was observed (fused estimate) at each point you passed
+  // Segments to draw: behind (what was observed at each point you passed), then ahead (predicted)
+  const segs = [];
   for (let i = 1; i < history.length; i++) {
     const a = history[i - 1], b = history[i];
     const da = a.traveled - traveled, db = b.traveled - traveled;
     if (db < -BEHIND) continue;
-    drawBand(ctx, x(Math.max(-BEHIND, da)), x(db), top, bandH, b.color, b.confidence, 0.85);
-    drawIceStripes(ctx, x(Math.max(-BEHIND, da)), top, x(db) - x(Math.max(-BEHIND, da)) + 0.5, bandH, b.hazard);
+    segs.push({ x0: x(Math.max(-BEHIND, da)), x1: x(db), color: b.color, conf: b.confidence, rough: 0.35, ice: b.hazard, alpha: 0.8 });
   }
-
-  // Ahead: predicted
   for (const c of chunks) {
     const s = summaryOf(c);
-    drawBand(ctx, x(c.d0), x(c.d1), top, bandH, s.level.color, s.confidence, c.guess ? 0.6 : 1); // a likely path draws lighter
-    drawIceStripes(ctx, x(c.d0), top, x(c.d1) - x(c.d0) + 0.5, bandH, s.hazard?.risk);
+    segs.push({ x0: x(c.d0), x1: x(c.d1), color: s.level.color, conf: s.confidence, rough: c.surface?.roughness ?? 0.4, ice: s.hazard?.risk, alpha: c.guess ? 0.55 : 1 }); // a likely path draws lighter
+  }
+  const mid = top + bandH / 2, maxH = bandH / 2;
+  // Center line (the "track")
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  ctx.fillRect(0, mid - 0.5, w, 1);
+  if (segs.length) {
+    const grad = segmentGradient(ctx, segs, w, 8);
+    let k = 0;
+    const at = (px) => { while (k < segs.length - 1 && px >= segs[k].x1) k++; while (k > 0 && px < segs[k].x0) k--; return segs[k]; };
+    const height = (px) => {
+      const g = at(px);
+      if (!g || px < g.x0 - 1 || px > g.x1 + 1) return 0;
+      const dAbs = ((px / w) * span - BEHIND) + traveled; // distance along the whole ride: the texture moves with you
+      const jag = 1 - (0.25 + 0.6 * g.rough) * hash(Math.round(dAbs / Math.max(4, span / w * 3)));
+      return maxH * (0.38 + 0.62 * Math.min(1, g.conf)) * Math.max(0.25, jag);
+    };
+    // Faded parts (behind, a guessed path) and solid parts in two passes, so each gets its own opacity
+    for (const alpha of [...new Set(segs.map((g) => g.alpha))]) {
+      k = 0;
+      barsPath(ctx, w, mid, (px) => (at(px)?.alpha === alpha ? height(px) : 0), { step: 3, width: 2 });
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Ice: stripes over the icy parts of the waveform
+    for (const g of segs) if (g.ice >= 0.3) drawIceStripes(ctx, g.x0, top + 2, g.x1 - g.x0 + 0.5, bandH - 4, g.ice);
   }
 
   // Elevation profile
   const eles = chunks.map((c) => c.ele).filter((e) => e != null);
   if (eles.length > 1) {
     const lo = Math.min(...eles), hi = Math.max(...eles), rng = Math.max(15, hi - lo);
+    // A smooth curve through the chunk midpoints
+    const pts = chunks.filter((c) => c.ele != null).map((c) => [x((c.d0 + c.d1) / 2), top + bandH - 4 - ((c.ele - lo) / rng) * (bandH - 10)]);
     ctx.beginPath();
-    let started = false;
-    for (const c of chunks) {
-      if (c.ele == null) continue;
-      const px = x((c.d0 + c.d1) / 2), py = top + bandH - 4 - ((c.ele - lo) / rng) * (bandH - 10);
-      started ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
-      started = true;
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
     }
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-    ctx.lineWidth = 1.5;
+    ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.4;
+    ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 3;
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
     ctx.font = '10px system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(hi - lo)} m relief`, w - 4, top + 11);
@@ -118,13 +143,4 @@ export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, beh
 export function niceStep(raw) {
   const steps = [100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000, 50000, 100000];
   return steps.find((s) => s >= raw) || 100000;
-}
-
-function drawBand(ctx, x0, x1, top, bandH, color, confidence, alpha) {
-  // Low confidence draws as a shorter, faded band.
-  const hgt = bandH * (0.45 + 0.55 * Math.min(1, confidence));
-  ctx.globalAlpha = alpha * (0.55 + 0.45 * confidence);
-  ctx.fillStyle = color;
-  ctx.fillRect(x0, top + (bandH - hgt), Math.max(1, x1 - x0 + 0.5), hgt);
-  ctx.globalAlpha = 1;
 }

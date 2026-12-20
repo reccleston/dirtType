@@ -123,6 +123,40 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Flow: waveforms instead of boxes, and a rider speed control (2026-12-19, v27)
+
+- **Ask:** a way to speed up the rider when previewing a route. Also, make the app feel more flowing and racy,
+  with fewer "windows and buttons". For example, the top card's six terrain buckets should flow into one
+  another, like a music waveform, and that should set the new look.
+- **Speed:** a chip in the ride bar (`#simSpeed`) cycles 1×, 5×, 10×, 25×, 50× and 100×. It turns bronze at
+  25× and above, and stays in step with Settings › Test rides › Replay speed. The ride speeds up at once
+  (`ReplaySource.speedup`).
+- **Top card waveform (`js/wave.js`, `drawDistWave`):** the six bars became one mirrored waveform of thin
+  rounded bars.
+  - The colour blends from Firm through Road across the width.
+  - The height follows each type's chance on a smooth envelope, scaled so the likeliest peaks, and higher
+    when the app is surer.
+  - A soft glow sits behind it.
+  - The prediction before your reports or vibration is shown as a dashed outline, which replaces the old
+    dashed "ghost" bars.
+  - It glides to new values over 0.45 s, and the likeliest label lights up in its colour.
+- **Trail ahead strip (`js/strip.js`):** the same waveform language.
+  - Colour blends at each change (`segmentGradient`).
+  - Bar height is confidence. Rough ground looks more jagged.
+  - The texture is tied to distance along the ride, so it scrolls as you move.
+  - Behind you and guessed paths are faded. Ice is hatched. The elevation line is now a smooth curve.
+- **Fewer boxes:**
+  - Hard borders between the top card, map, strip and bar were replaced by soft fades.
+  - The coming-up and ice notes are left-edge accents instead of boxes.
+  - Secondary buttons (ride bar, route panel header, A/B rows) are ghosts.
+  - The progress bar is thinner, and the route panel, Settings and list lines are lighter.
+- **Checked** at 375×812 and 1280×800 with outside requests blocked:
+  - A test render with mixed terrain and ice showed blending colours, hatched ice and a peak on the likeliest
+    type.
+  - The speed chip cycled through every speed and changed the live ride: 5× moved 49 m in 2 s, and 50×
+    moved 486 m.
+  - No console errors.
+
 ## Facelift: a machined-tool look (2026-12-19, v27)
 
 - **Why:** the owner found the app dull and clunky. They wanted it to feel like a sleek, precise CNC-machined

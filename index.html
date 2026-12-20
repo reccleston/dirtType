@@ -58,6 +58,7 @@
         <button id="simPause" class="primary" title="Start riding the route">▶ Start</button>
         <div class="ride-prog" aria-hidden="true"><i id="rideProgFill"></i></div>
         <span id="ridePct">0%</span>
+        <button id="simSpeed" class="speed-chip" title="Rider speed: tap to go faster">5×</button>
         <button id="simEnd" title="End the test ride">✕</button>
       </div>
       <canvas id="strip"></canvas>
@@ -117,7 +118,7 @@
         </div>
         <div class="row">
           <label>Replay speed
-            <select id="speedup"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select>×
+            <select id="speedup"><option>1</option><option selected>5</option><option>10</option><option>25</option><option>50</option><option>100</option></select>×
           </label>
         </div>
         <h4>Simulated vibration</h4>

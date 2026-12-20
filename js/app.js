@@ -13,6 +13,7 @@ import { MotionSensor, VibrationAnalyzer, simulatedRms } from './vibration.js';
 import { addReport, loadReports, clearReports, exportReports } from './reports.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
+import { drawDistWave } from './wave.js';
 import { haversine, fmtDist, slice, bearing } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 
@@ -98,8 +99,30 @@ $('legend').innerHTML = ALL.map((l) => `<span><i style="background:${l.color}"><
 $('reportButtons').innerHTML = ALL.map((l, i) =>
   `<button value="${i}" style="background:${l.color}">${l.label}<small>${l.desc.split('.')[0]}</small></button>`).join('') +
   `<button value="icy" class="report-icy">❄︎ Icy / frozen<small>Ice, frost or frozen ground here</small></button>`;
-$('dist').innerHTML = ALL.map((l) =>
-  `<div class="bar" title="${l.label}"><div class="ghost" style="height:0"></div><div class="fill" style="background:${l.color};height:0"></div><div class="lbl">${l.label}</div></div>`).join('');
+// Top card: the chance of each ground type, drawn as one flowing waveform (js/wave.js), labels underneath
+$('dist').innerHTML = `<canvas id="distWave" class="dist-wave"></canvas><div class="dist-lbls">${ALL.map((l) => `<span style="--c:${l.color}">${l.label}</span>`).join('')}</div>`;
+const wave = { from: null, to: null, ghost: null, t0: 0, raf: 0 };
+/** Glide the waveform to new values over ~0.45 s */
+function setWave(dist, ghost = null) {
+  const now0 = performance.now();
+  const cur = wave.to && wave.from ? lerpWave(Math.min(1, (now0 - wave.t0) / 450)) : wave.to;
+  wave.from = cur || dist?.map(() => 0) || null; wave.to = dist; wave.ghost = ghost; wave.t0 = now0;
+  cancelAnimationFrame(wave.raf);
+  const tick = () => {
+    const k = Math.min(1, (performance.now() - wave.t0) / 450);
+    drawDistWave($('distWave'), wave.to ? lerpWave(k) : null, ALL.map((l) => l.color), wave.ghost);
+    if (k < 1) wave.raf = requestAnimationFrame(tick);
+  };
+  tick();
+  const best = dist ? dist.indexOf(Math.max(...dist)) : -1;
+  [...$('dist').querySelectorAll('.dist-lbls span')].forEach((el, i) => el.classList.toggle('on', i === best));
+}
+function lerpWave(k) {
+  const e = 1 - Math.pow(1 - k, 3); // ease out
+  return wave.to.map((v, i) => (wave.from?.[i] ?? 0) * (1 - e) + v * e);
+}
+window.addEventListener('resize', () => drawDistWave($('distWave'), wave.to, ALL.map((l) => l.color), wave.ghost));
+setWave(null);
 
 // ---------- Position pipeline ----------
 // New trail map tiles or soil data arrived: redo the estimate now instead of waiting for the next 25 m / 15 s.
@@ -445,12 +468,8 @@ function renderNow(chunks) {
     : bits.join(' · ') || lvl.desc;
   $('confPct').textContent = Math.round(summary.confidence * 100) + '%';
 
-  const bars = $('dist').children;
-  for (let i = 0; i < bars.length; i++) {
-    bars[i].querySelector('.fill').style.height = `${summary.dist[i] * 100}%`;
-    const showGhost = vibEv || base.reports.length;
-    { const g = bars[i].querySelector('.ghost'); const v = showGhost ? priorSummary.dist[i] * 100 : 0; g.style.height = v + '%'; g.style.display = v > 2 ? '' : 'none'; }
-  }
+  const showGhost = vibEv || base.reports.length;
+  if (!wave.to || summary.dist.some((v, i) => Math.abs(v - wave.to[i]) > 0.005)) setWave(summary.dist.slice(), showGhost ? priorSummary.dist : null);
 
   // Vibration line
   const vl = $('vibeLine');
@@ -968,7 +987,20 @@ $('btnPick').onclick = () => {
   mapMsg('Tap a trail on the map to start riding from there');
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
 };
-$('speedup').onchange = () => { if (state.source instanceof ReplaySource) state.source.speedup = +$('speedup').value; };
+// Rider speed for previews: the chip in the ride bar cycles it; Settings › Test rides has the same setting
+const SPEEDS = [1, 5, 10, 25, 50, 100];
+function setSpeed(v) {
+  $('speedup').value = String(v);
+  $('simSpeed').textContent = `${v}×`;
+  $('simSpeed').classList.toggle('fast', v >= 25);
+  if (state.source instanceof ReplaySource) state.source.speedup = v;
+}
+$('speedup').onchange = () => setSpeed(+$('speedup').value);
+$('simSpeed').onclick = () => {
+  const cur = +$('speedup').value;
+  setSpeed(SPEEDS[(SPEEDS.indexOf(cur) + 1) % SPEEDS.length] ?? 5);
+};
+setSpeed(+$('speedup').value);
 $('truthOffset').oninput = () => {
   const v = +$('truthOffset').value;
   state.simCfg.offset = v;
@@ -1060,10 +1092,7 @@ function resetNowCard() {
   $('nowLabel').textContent = 'Start GPS or plan a route';
   $('nowSub').textContent = 'Or tap any trail on the map to check it';
   $('confPct').textContent = '';
-  for (const bar of $('dist').children) {
-    bar.querySelector('.fill').style.height = '0%';
-    bar.querySelector('.ghost').style.display = 'none';
-  }
+  setWave(null);
   for (const id of ['hazard', 'outlook', 'vibeLine', 'aheadNote']) $(id).classList.add('hidden');
   outlookKey = null;
   $('whyList').innerHTML = '';

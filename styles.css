@@ -386,3 +386,37 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 @media (max-width: 420px) { .now-label { font-size: 21px; } }
 #routePanel .strip-head { text-transform: none; letter-spacing: 0; font-size: 12px; }
 .rp-bike p.muted { margin: 8px 0 6px; }
+
+/* ===== Flow: waveforms instead of boxes ===== */
+/* Top card: one waveform across the six ground types, labels underneath (the likeliest lights up) */
+.dist { display: block; margin-top: 8px; }
+.dist-wave { display: block; width: 100%; height: 46px; }
+.dist-lbls { display: grid; grid-template-columns: repeat(6, 1fr); margin-top: 1px; }
+.dist-lbls span { text-align: center; font-size: 9.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .1em; color: #6c737b; transition: color .3s; }
+.dist-lbls span.on { color: var(--c); text-shadow: 0 0 10px color-mix(in srgb, var(--c) 55%, transparent); }
+
+/* Sections run into each other: no hard lines, soft fades instead */
+.card { border-bottom: 0; }
+#now { background: var(--brushed), linear-gradient(180deg, #1a1c20 0%, #141619 100%); box-shadow: 0 1px 0 rgba(255,255,255,.03); position: relative; z-index: 2; }
+#now::after { content: ''; position: absolute; left: 0; right: 0; bottom: -14px; height: 14px; background: linear-gradient(180deg, rgba(14,15,17,.75), transparent); pointer-events: none; }
+#stripWrap { border-top: 0; background: linear-gradient(180deg, #121417, #101215); position: relative; z-index: 2; }
+#stripWrap::before { content: ''; position: absolute; left: 0; right: 0; top: -18px; height: 18px; background: linear-gradient(0deg, rgba(16,18,21,.85), transparent); pointer-events: none; }
+#controls { border-top: 0; background: #101215; }
+#strip { height: 64px; }
+
+/* Calmer controls: secondary buttons are ghosts until touched */
+#rideBar button:not(.primary), .rp-head button, .ab-row button, #swapAB, .icon-btn {
+  background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.06); box-shadow: none;
+}
+.ahead-note { border: 0; border-left: 3px solid var(--accent); background: linear-gradient(90deg, rgba(184,135,90,.2), rgba(184,135,90,0) 85%); border-radius: 0 8px 8px 0; }
+.hazard { border: 0; border-left: 3px solid #a9d4ff; border-radius: 0 8px 8px 0; }
+.ride-prog { border: 0; height: 4px; background: rgba(255,255,255,.08); }
+
+/* Rider speed chip in the ride bar */
+.ride-bar .speed-chip { width: auto !important; min-width: 46px; padding: 0 10px !important; font-size: 12.5px !important; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: .02em; color: var(--silver); }
+.ride-bar .speed-chip.fast { color: var(--accent-hi); border-color: rgba(184,135,90,.5) !important; background: rgba(184,135,90,.14) !important; }
+
+/* Route panel and settings: lighter section breaks */
+#routePanel, #tools { border-color: rgba(255,255,255,.06); }
+.alt-row { border-color: transparent; }
+.segments li { border-bottom-color: rgba(255,255,255,.05); }
