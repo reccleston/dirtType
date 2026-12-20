@@ -35,7 +35,7 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 
 ## Using it on a ride
 
-1. Mount the phone and tap **▶ GPS**. Allow Location. The screen stays awake while tracking, because phone browsers pause GPS when the screen locks.
+1. Mount the phone and tap **▶ GPS**. Allow Location. The screen stays on the whole time dirtType is open, and turns off only when you lock the phone or switch apps (Settings › Screen turns this off to save battery). While GPS tracks it always stays on, because phone browsers pause GPS when the screen locks.
 2. Optional: tap **〰 Vibe** (and allow Motion if your phone asks). For the first ~20 s of riding it learns your normal vibration. After that, ground that feels softer or harsher than usual moves the estimate. When it agrees with the map, certainty goes up.
 3. The top card shows the condition here and how sure it is. The bars show the probability of each condition; dashed lines mark the map-only estimate. A **Later** line shows what changes over the next ~18 hours right where you are, for example "❄︎ Black ice likely after 9 pm", "Frost tomorrow 7–8 am" or "Turns Muddy from 3 pm". It's hidden when nothing changes.
 4. With a route loaded (a GPX file or A→B), the **Trail ahead** strip shows the next 2 km of it: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m". Without a route, live GPS shows a **likely path**: the next 1 km of the way you're on, as a light dotted line marked "a guess". It only appears once the app is fairly sure which way you're heading and that you're on the way, and it redraws when you turn. Test rides never guess.
