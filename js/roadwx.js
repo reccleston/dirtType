@@ -123,17 +123,6 @@ function meltedRecently(series, i, elevation) {
   return false;
 }
 
-/** Ice risk for each hour from t0 for `hours` hours */
-export function iceTimeline(series, t0, hours, ctx) {
-  const out = [];
-  const i0 = series.index(t0);
-  for (let k = 0; k < hours; k++) {
-    const i = Math.min(series.times.length - 1, i0 + k);
-    out.push(iceAt(series, i, ctx));
-  }
-  return out;
-}
-
 /** Group a timeline into "from–to" windows where risk ≥ min */
 export function riskWindows(timeline, min = 0.3) {
   const wins = [];

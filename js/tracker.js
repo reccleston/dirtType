@@ -127,14 +127,3 @@ export function parseGpx(text) {
   const name = (nameEl || tags(doc, 'name')[0])?.textContent.trim() || 'Route';
   return { name, points: pts };
 }
-
-/** Build a GPX file from points */
-export function toGpx(name, points) {
-  const pts = points.map((p) =>
-    `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}">${p.t ? `<time>${new Date(p.t).toISOString()}</time>` : ''}</trkpt>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="dirtType" xmlns="http://www.topografix.com/GPX/1/1">
-<trk><name>${name.replace(/[<&>]/g, '')}</name><trkseg>
-${pts}
-</trkseg></trk></gpx>`;
-}

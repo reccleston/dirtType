@@ -257,7 +257,6 @@ export async function tilesIn(s, w, n, e) {
   }
   return out;
 }
-export const TRAIL_TILE = TILE;
 
 async function readCache(key, ttl = TTL) {
   const v = await idbGet(key);

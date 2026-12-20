@@ -219,10 +219,5 @@ export function fuseHazard(hazard, evidences = []) {
 
 export const hasHazard = (h) => !!h && h.risk >= HAZARD_MIN;
 
-/** Continuous position to a color (for the strip and map) */
-export function colorFor(summary) {
-  return summary.level.color;
-}
-
 const wetWord = (w) => (w < 0.2 ? 'dry' : w < 0.4 ? 'slightly moist' : w < 0.6 ? 'moist' : w < 0.8 ? 'wet' : 'saturated');
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);

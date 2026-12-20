@@ -123,6 +123,20 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v29: cleanup (2026-12-19)
+
+- **Files:** every published file is used; each JS module is imported and listed in the service worker's
+  `SHELL`, and every icon is referenced. Nothing was removed from the repo.
+- **Code nothing called, removed:** `colorFor` (`js/model.js`), `TRAIL_TILE` (`js/osm.js`), `iceTimeline`
+  (`js/roadwx.js`) and `toGpx` (`js/tracker.js`).
+- **Styles:** removed the old box-bar rules for the top card (`.dist .bar/.fill/.ghost/.lbl`), which the
+  waveform replaced. Eight rules that were set once and then changed again further down (from the facelift)
+  are now one rule each with the final values, so the look is unchanged.
+- **Local only (not in git):** deleted `.DS_Store` and `bike/test-files/` (`tools/fit-check.mjs` makes them
+  again), plus the old test copies and route replies in the session scratch folder.
+- **Checked:** `node tools/fit-check.mjs` passes, and the home-screen app in the iOS Simulator looks the same as
+  before.
+
 ## v29: a sideways layout for phones (2026-12-19)
 
 - **Seen in v28 testing:** sideways on a phone, the upright layout is taller than the 402 pt screen. The bottom bar
