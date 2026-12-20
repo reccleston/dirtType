@@ -271,7 +271,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const arrive = departT + route.duration * 1000;
     const w = ALL[worstIdx(chunks)];
     const icyTrip = chunks.some((c) => hasHazard(c.trip.summary.hazard));
-    $('rpMini').textContent = `${fmtDist(route.length)} · ` + ALL.map((l, i) => [l, chunks.reduce((s, c) => s + (c.trip.summary.best === i ? c.d1 - c.d0 : 0), 0)])
+    const multi = !st.gpx && st.alts?.length > 1;
+    $('rpMini').textContent = (multi ? `${altName(st.altSel, rankAlts()).replace('★ ', '')} of ${st.alts.length} · ` : '') + `${fmtDist(route.length)} · ` + ALL.map((l, i) => [l, chunks.reduce((s, c) => s + (c.trip.summary.best === i ? c.d1 - c.d0 : 0), 0)])
       .filter(([, m]) => m > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([l, m]) => `${l.label} ${Math.round((m / route.length) * 100)}%`).join(' · ');
     $('rpSummary').innerHTML =
       `<div><b>${fmtDist(route.length)}</b>${route.ascent != null ? ` · ↑ ${Math.round(route.ascent)} m` : ''} · ~${fmtDur(route.duration)} · ${route.profileLabel}</div>` +
@@ -354,15 +355,16 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (st.seg && st.full) L.polyline(st.full.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 4, opacity: 0.35, dashArray: '6 6' }).addTo(layer);
     const multi = !st.gpx && st.alts?.length > 1;
     if (multi) {
-      // The other routes: faded, under the chosen one; tap for why, and to switch
+      // The other routes: faded, under the chosen one; tap one to show it
       st.alts.forEach((a, i) => {
         if (i === st.altSel) return;
         // Dark grey so they stand out on any map, but clearly not the chosen one
         const ll = a.route.points.map((p) => [p.lat, p.lon]);
         L.polyline(ll, { color: '#0e0f11', weight: 8, opacity: 0.5 }).addTo(layer);
         L.polyline(ll, { color: '#4a5058', weight: 4.5, opacity: 0.95, dashArray: '10 6', lineCap: 'butt' }).addTo(layer);
-        L.polyline(a.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 18, opacity: 0.01 })
-          .bindPopup(() => altPopup(i), { maxWidth: 280 }).addTo(layer);
+        L.polyline(ll, { color: '#fff', weight: 18, opacity: 0.01, className: 'alt-hit' })
+          .bindTooltip(() => altTip(i), { sticky: true, direction: 'top', className: 'alt-tip' })
+          .on('click', (e) => { L.DomEvent.stopPropagation(e); useAlt(i); }).addTo(layer);
       });
     }
     // With other options on the map, the chosen one gets one bright outline so it never blends with them
@@ -491,14 +493,16 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       `<span>Worst: <b style="color:${ALL[s.worst ?? 0].color}">${ALL[s.worst ?? 0].label}</b></span></div>`;
   }
 
-  /** Popup for a route on the map: name, why, numbers, and a button to switch to it */
+  /** Popup header for the shown route on the map: name, why, numbers */
   function altPopup(i) {
     const ranked = rankAlts(), s = ranked.find((r) => r.i === i).s;
-    const chosen = i === st.altSel;
-    return `<div class="alt-pop"><b>${altName(i, ranked)}</b>${chosen ? ' <span class="muted">(shown)</span>' : ''}` +
-      `<p>${esc(altWhy(i, ranked))}</p>${altRows(s)}` +
-      (chosen ? '' : `<button class="alt-use primary" data-alt="${i}">Use this route</button>`) +
-      '</div>';
+    return `<div class="alt-pop"><b>${altName(i, ranked)}</b> <span class="muted">(shown)</span>` +
+      `<p>${esc(altWhy(i, ranked))}</p>${altRows(s)}</div>`;
+  }
+  /** Hover label for another route on the map (desktop): which one, and that a tap shows it */
+  function altTip(i) {
+    const ranked = rankAlts(), a = st.alts[i];
+    return `<b>${altName(i, ranked)}</b> · ${fmtDist(a.route.length)} · ~${fmtDur(a.route.duration)}<br><span class="muted">Tap to show this route</span>`;
   }
 
   function renderAlts() {
@@ -506,7 +510,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (st.gpx || !st.alts || st.alts.length < 2) { box.classList.add('hidden'); return; }
     const ranked = rankAlts();
     const tm = terrainOn() ? (st.terrain === 'dirt' ? ' for dirt' : ' for road') : '';
-    box.innerHTML = `<h4>${st.alts.length} routes${tm}, best first</h4>` + ranked.map(({ i, s }) =>
+    box.innerHTML = `<h4>${st.alts.length} routes${tm}, best first</h4><p class="muted small alt-hint">Tap one here or on the map to show it.</p>` + ranked.map(({ i, s }) =>
       `<button class="alt-row${i === st.altSel ? ' on' : ''}" data-alt="${i}"><div class="alt-head"><b>${altName(i, ranked)}</b>` +
       `${i === st.altSel ? ' <span class="muted">· shown</span>' : ''}</div><div class="alt-why">${esc(altWhy(i, ranked))}</div>${altRows(s)}</button>`).join('');
     box.classList.remove('hidden');
@@ -525,8 +529,6 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   $('rpAlts').addEventListener('click', (e) => { const b = e.target.closest('[data-alt]'); if (b) useAlt(+b.dataset.alt); });
   map.on('popupopen', (e) => {
     const el = e.popup.getElement();
-    const b = el?.querySelector('.alt-use');
-    if (b) b.onclick = () => useAlt(+b.dataset.alt);
     const v = el?.querySelector('.via-here');
     if (v) v.onclick = () => startViaPick(+v.dataset.d);
     const r = el?.querySelector('.via-remove');
@@ -969,7 +971,16 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     return { ...F, route, chunks };
   }
 
-  return { open, close, clear, setPoint, showRoute, handleMapClick, hasGpx: () => !!st.gpx, isOpen: () => !$('routePanel').classList.contains('hidden') };
+  /** Back from a test ride: the panel open at the route options (or the route's details), with every route in view */
+  function showRoutes() {
+    open();
+    $('routePanel').classList.remove('peek');
+    const box = !$('rpAlts').classList.contains('hidden') ? $('rpAlts') : $('rpResults');
+    setTimeout(() => box.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0);
+    fitShown(true);
+  }
+  return { open, close, clear, setPoint, showRoute, showRoutes, handleMapClick, hasGpx: () => !!st.gpx,
+    routeCount: () => (st.res ? (!st.gpx && st.alts?.length) || 1 : 0), isOpen: () => !$('routePanel').classList.contains('hidden') };
 }
 
 const severity = (i) => (i === ROAD_INDEX ? 0 : i);
