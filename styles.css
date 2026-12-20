@@ -420,3 +420,17 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 #routePanel, #tools { border-color: rgba(255,255,255,.06); }
 .alt-row { border-color: transparent; }
 .segments li { border-bottom-color: rgba(255,255,255,.05); }
+
+/* Road / Dirt sliding switch (A→B) */
+.mode-switch { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px 0 10px; user-select: none; -webkit-user-select: none; }
+.mode-switch .ms-lbl { background: none !important; border: 0 !important; box-shadow: none !important; padding: 6px 4px !important; min-height: 0; font-size: 12px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; color: #6c737b; transition: color .25s; }
+.mode-switch .ms-lbl.on[data-m="road"] { color: var(--silver); }
+.mode-switch .ms-lbl.on[data-m="dirt"] { color: var(--accent-hi); }
+.mode-switch .ms-track { position: relative; width: 132px; height: 34px; padding: 0 !important; border-radius: 17px; border: 1px solid rgba(255,255,255,.08) !important;
+  background: repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 2px, transparent 2px 6px), #0c0d0f !important; box-shadow: inset 0 2px 6px rgba(0,0,0,.6) !important; overflow: hidden; touch-action: pan-y; }
+.mode-switch .ms-fill { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(211,215,220,.28), rgba(211,215,220,0) 70%); transition: background .35s; }
+.mode-switch.dirt .ms-fill { background: linear-gradient(270deg, rgba(184,135,90,.5), rgba(110,74,46,.15) 60%, rgba(110,74,46,0)); }
+.mode-switch .ms-knob { position: absolute; top: 3px; left: 3px; width: 60px; height: 26px; border-radius: 13px; background: var(--machined); box-shadow: 0 2px 6px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.7);
+  transition: transform .32s cubic-bezier(.3,1.4,.5,1), background .3s; }
+.mode-switch.dirt .ms-knob { transform: translateX(66px); background: linear-gradient(180deg, #e2b98d, #b8875a 55%, #8a5f3b); }
+.mode-note { margin: 0 0 10px; padding: 8px 10px; font-size: 13px; line-height: 1.4; color: var(--text); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: linear-gradient(90deg, rgba(184,135,90,.18), rgba(184,135,90,0) 90%); }

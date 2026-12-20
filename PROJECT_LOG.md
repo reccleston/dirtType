@@ -123,6 +123,38 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## A→B: Road / Dirt sliding switch (2026-12-19, v27)
+
+- **Ask:** a sliding switch for A→B routes between Road and Dirt. Road shows 3 road-heavy routes and the best of
+  them. Dirt shows 3 routes that try hardest to take the rider through dirt. If the two sets are too similar
+  (a short trip in town, say), tell the rider.
+- **Switch (`#rpTerrainMode`):** a machined track with a knob, Road on the left (silver) and Dirt on the right
+  (bronze). Tap the track or a label, or slide it with a finger. The setting is remembered
+  (`dirttype:terrain`). It shows for the bike modes (Mountain bike, Gravel, Road bike), not for Hike, Car,
+  Straight line or a loaded GPX. Flipping it with routes on screen swaps to the other set at once.
+- **Routing (`js/route.js`):** the switch picks BRouter's profile (`TERRAIN_ROUTER`: road → `fastbike`,
+  dirt → `mtb`). The Travel choice still sets the speed. Each side gets BRouter's three alternatives
+  (0, 1, 2), with duplicates dropped as before.
+- **Ranking:** road mode adds a cost for unpaved metres, and dirt mode for paved ones (0.8 per metre). Ice, mud
+  and time still count, so a muddy trail can still lose in dirt mode. "Why" names the reason ("the most dirt
+  (x% vs y%)", "less road …"). The list header says "3 routes for dirt / for road".
+- **Too similar:** the first time a pair of points is analyzed, the other side's first choice is fetched (one
+  extra request) and compared.
+  - The sets are "nearly the same" if any route is shared (over 90% of points within 25 m) or the best dirt
+    shares differ by under 10 points.
+  - A note then explains it, worded for a short trip in town when the routes are under 8 km.
+  - The road/dirt preference is then left out of the ranking.
+- **Gentle on BRouter:** each side's set is kept, so flipping back costs no requests (first route included).
+- **Bug found while testing:** the comparison passed a route wrapper where a route was expected and threw.
+  It was fixed before commit.
+- **Checked** at 375×812 with BRouter mocked per profile (fastbike: residential, tertiary, cycleway; mtb: track,
+  path, gravel track) and Open-Meteo faked, all else blocked:
+  - Road gave 3 routes at 100% road, with fastbike 0/1/2 plus mtb 0 for the comparison, and no note.
+  - Dirt gave 3 routes at 0% road, with the least muddy as best.
+  - Flipping back made 0 requests.
+  - With both profiles returning the same streets, the "nearly the same … short trip in town" note showed.
+  - The switch was hidden for Hike and Car and shown for the three bike modes.
+
 ## A→B: other route options in dark grey, chosen route outlined (2026-12-19, v27)
 
 - **Ask:** the routes that aren't highlighted in the three-route comparison were still hard to see. Make them a

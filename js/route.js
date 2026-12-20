@@ -5,25 +5,29 @@ import { cumulative, haversine, pointAt } from './geo.js';
 import { nearestWay } from './lookahead.js';
 
 export const PROFILES = {
-  mtb: { label: 'Mountain bike', brouter: 'mtb', speed: 4.5 },
+  mtb: { label: 'Mountain bike', brouter: 'mtb', speed: 4.5, terrain: true },
   hike: { label: 'Hike', brouter: 'hiking-mountain', speed: 1.3 },
-  road: { label: 'Road bike', brouter: 'fastbike', speed: 6.5 },
-  gravel: { label: 'Gravel / touring', brouter: 'trekking', speed: 5 },
+  road: { label: 'Road bike', brouter: 'fastbike', speed: 6.5, terrain: true },
+  gravel: { label: 'Gravel / touring', brouter: 'trekking', speed: 5, terrain: true },
   car: { label: 'Car', brouter: 'car-fast', speed: 18 },
   line: { label: 'Straight line', brouter: null, speed: 1.3 },
 };
+/** Road / Dirt switch (bike modes): which BRouter profile to route with */
+export const TERRAIN_ROUTER = { road: 'fastbike', dirt: 'mtb' };
 
 /** Returns { points, cum, length, ascent, duration (s), tagsAt(d), etaAt(d), profile } */
 /**
  * alt: BRouter's alternative route index (0 = its first choice, 1–3 = other ways round).
  * vias: points the route must pass through, in order (the rider's own changes); BRouter has no alternatives then.
  */
-export async function planRoute(a, b, profileKey, signal, alt = 0, vias = []) {
+export async function planRoute(a, b, profileKey, signal, alt = 0, vias = [], terrain = null) {
   const prof = PROFILES[profileKey] || PROFILES.mtb;
   if (!prof.brouter) return straightLine(a, b, prof, profileKey);
+  // The Road / Dirt switch picks the router's preference; the travel mode still sets the speed
+  const brouter = (PROFILES[profileKey]?.terrain && TERRAIN_ROUTER[terrain]) || prof.brouter;
 
   const ll = [a, ...vias, b].map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join('|');
-  const u = `https://brouter.de/brouter?lonlats=${ll}&profile=${prof.brouter}&alternativeidx=${vias.length ? 0 : alt}&format=geojson`;
+  const u = `https://brouter.de/brouter?lonlats=${ll}&profile=${brouter}&alternativeidx=${vias.length ? 0 : alt}&format=geojson`;
   const res = await fetch(u, { signal });
   const text = await res.text();
   if (!res.ok || text.trim().startsWith('Error') || !text.trim().startsWith('{')) {

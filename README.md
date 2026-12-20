@@ -76,6 +76,7 @@ next export.
 
 - **Search** (top of the map): a city, an address, a place, or coordinates like `40.01, -105.27`. Choosing a result drops a pin with buttons for *Check ground*, *Start (A)* and *End (B)*.
 - **A→B**: set two points (search, 📍 to pick on the map, ◎ for your location, or drag the pins). Choose how you're travelling (mountain bike, hike, road bike, gravel, car or straight line) and when you're leaving, then tap **Analyze terrain**. You get:
+  - **Road / Dirt switch** (bike modes): slide it to Road for three road-heavy routes, or to Dirt for three that look for trails, tracks and gravel, each with its best picked. If the two sets come out nearly the same (often on a short trip in town), the panel says so. Flipping back and forth reuses routes already found.
   - **up to 3 routes, best first.** The best is drawn in its ground colours with a white outline, and the others as dark grey dashes. The ranking weighs ice, mud
     and soft ground at your departure time, with travel time as the tie-breaker. Each route shows its distance,
     time, climb, ice %, mud %, soft %, road % and worst ground, and says why it ranks where it does. Tap a grey

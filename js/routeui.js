@@ -1,7 +1,7 @@
 // A→B panel: pick two points anywhere, get a route, and see how the terrain changes along it
 // and over the next 24 hours.
 
-import { planRoute, gpxRoute, PROFILES } from './route.js';
+import { planRoute, gpxRoute, PROFILES, TERRAIN_ROUTER } from './route.js';
 import { assessPath, evaluate } from './assess.js';
 import { ensureArea } from './osm.js';
 import { attachSearch } from './search.js';
@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 const HOURS = 24;
 
 export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, onShow, onRoute, onRide }) {
-  const st = { alts: null, altSel: 0, baseAlts: null, vias: [], viaHistory: [], viaPicking: null, gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
+  const st = { terrain: localStorage.getItem('dirttype:terrain') === 'road' ? 'road' : 'dirt', similar: new Map(), alts: null, altSel: 0, baseAlts: new Map(), vias: [], viaHistory: [], viaPicking: null, gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
   const layer = L.layerGroup().addTo(map);
   const viaLayer = L.layerGroup().addTo(map); // the rider's own stops (drawn above the route)
   let hoverMarker = null;
@@ -24,7 +24,38 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   // Profile choices
   $('rpProfile').innerHTML = Object.entries(PROFILES).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('');
   $('rpProfile').value = localStorage.getItem('dirttype:profile') || 'mtb';
-  $('rpProfile').onchange = () => localStorage.setItem('dirttype:profile', $('rpProfile').value);
+  $('rpProfile').onchange = () => { localStorage.setItem('dirttype:profile', $('rpProfile').value); modeUi(); };
+
+  // ---- Road / Dirt switch: three road-heavy routes, or three that look for dirt ----
+  const terrainOn = () => !st.gpx && !!PROFILES[$('rpProfile').value]?.terrain;
+  function modeUi() {
+    const dirt = st.terrain === 'dirt';
+    $('rpTerrainMode').classList.toggle('dirt', dirt);
+    $('rpTerrainMode').classList.toggle('hidden', !terrainOn());
+    $('rpModeSw').setAttribute('aria-checked', String(dirt));
+    for (const b of $('rpTerrainMode').querySelectorAll('.ms-lbl')) b.classList.toggle('on', b.dataset.m === st.terrain);
+    if (!terrainOn()) $('rpModeNote').classList.add('hidden');
+  }
+  function setTerrain(m) {
+    if (m === st.terrain) return;
+    st.terrain = m;
+    localStorage.setItem('dirttype:terrain', m);
+    modeUi();
+    if (st.res && !st.gpx && st.A && st.B) analyze(); // already showing routes: swap to the other set (reused if seen before)
+  }
+  $('rpModeSw').onclick = () => setTerrain(st.terrain === 'dirt' ? 'road' : 'dirt');
+  for (const b of $('rpTerrainMode').querySelectorAll('.ms-lbl')) b.onclick = () => setTerrain(b.dataset.m);
+  // Slide it with a finger too
+  {
+    let x0 = null;
+    $('rpModeSw').addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+    $('rpModeSw').addEventListener('pointerup', (e) => {
+      if (x0 != null && Math.abs(e.clientX - x0) > 12) { setTerrain(e.clientX > x0 ? 'dirt' : 'road'); e.preventDefault(); $('rpModeSw').dataset.slid = '1'; }
+      x0 = null;
+    });
+    $('rpModeSw').addEventListener('click', (e) => { if ($('rpModeSw').dataset.slid) { delete $('rpModeSw').dataset.slid; e.stopImmediatePropagation(); } }, true);
+  }
+  modeUi();
 
   attachSearch($('inA'), $('resA'), { onPick: (p) => { dropVias(); setPoint('A', p); }, getBias });
   attachSearch($('inB'), $('resB'), { onPick: (p) => { dropVias(); setPoint('B', p); }, getBias });
@@ -118,7 +149,11 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         let done = 0;
         await Promise.all(todo.map((p) => ensureArea(p, 1500).catch(() => {}).then(() => status(`Loading the trail map along the route… ${++done}/${todo.length}`))));
         if (st.ctrl.signal.aborted) return;
-      } else route = await planRoute(st.A, st.B, profile, st.ctrl.signal, 0, st.vias);
+      } else {
+        // Seen these routes before (the switch flipped back, or a stop was removed)? Reuse the first one: no router request
+        const seen = !st.vias.length && st.baseAlts.get(JSON.stringify([st.A.lat, st.A.lon, st.B.lat, st.B.lon, profile, depart, terrainOn() ? st.terrain : null]));
+        route = seen?.[0]?.route || await planRoute(st.A, st.B, profile, st.ctrl.signal, 0, st.vias, terrainOn() ? st.terrain : null);
+      }
       if (route.length > 400000) throw new Error('That route is over 400 km. Try two closer points');
       layer.clearLayers();
       L.polyline(route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 4, opacity: 0.5, dashArray: '6 6' }).addTo(layer);
@@ -137,10 +172,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       // With the rider's own stops, their route is compared with the original options (kept from before, if still valid).
       st.alts = [{ route, chunks, mine: st.vias.length > 0 }];
       if (!st.gpx && PROFILES[profile]?.brouter) {
-        const key = JSON.stringify([st.A.lat, st.A.lon, st.B.lat, st.B.lon, profile, depart]);
-        const fetchAlt = async (k, have) => {
+        const terr = terrainOn() ? st.terrain : null;
+        const keyFor = (t) => JSON.stringify([st.A.lat, st.A.lon, st.B.lat, st.B.lon, profile, depart, t]);
+        const key = keyFor(terr);
+        const fetchAlt = async (k, have, t = terr) => {
           try {
-            const r = await planRoute(st.A, st.B, profile, st.ctrl.signal, k);
+            const r = await planRoute(st.A, st.B, profile, st.ctrl.signal, k, [], t);
             if (have.some((a) => sameRoute(a.route, r))) return;
             const ch = await assessPath(r, {
               time: depart, asOf, chunk: Math.max(50, Math.ceil(r.length / 200 / 10) * 10), tagsAt: r.tagsAt, etaAt: r.etaAt,
@@ -153,20 +190,33 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
           }
         };
         if (!st.vias.length) {
-          if (st.baseAlts?.key === key) { for (const b of st.baseAlts.alts) if (!sameRoute(b.route, route)) st.alts.push(b); } // back to the original: no need to ask again
+          if (st.baseAlts.has(key)) { for (const b of st.baseAlts.get(key)) if (!sameRoute(b.route, route)) st.alts.push(b); } // seen before (back to the original, or the switch flipped back): no need to ask again
           else {
             for (const k of [1, 2]) { status(`Comparing other routes… ${k} of 2`); await fetchAlt(k, st.alts); }
-            st.baseAlts = { key, alts: st.alts.slice() };
+            st.baseAlts.set(key, st.alts.slice());
           }
         } else {
-          if (st.baseAlts?.key !== key) {
+          if (!st.baseAlts.has(key)) {
             const base = [];
             for (const k of [0, 1, 2]) { status(`Getting the original routes to compare… ${k + 1} of 3`); await fetchAlt(k, base); }
-            st.baseAlts = { key, alts: base };
+            st.baseAlts.set(key, base);
           }
-          for (const b of st.baseAlts.alts) if (!sameRoute(b.route, route)) st.alts.push(b);
+          for (const b of st.baseAlts.get(key)) if (!sameRoute(b.route, route)) st.alts.push(b);
         }
-      }
+        // Are road and dirt routes really different here? Ask for the other side's first choice once (one request)
+        // and compare. In town over a short way there's often no dirt to choose from.
+        if (terr) {
+          const other = terr === 'road' ? 'dirt' : 'road';
+          const pairKey = keyFor('pair');
+          if (!st.similar.has(pairKey)) {
+            let otherSet = st.baseAlts.get(keyFor(other));
+            if (!otherSet) { status('Checking how different the ' + other + ' routes are…'); otherSet = []; await fetchAlt(0, otherSet, other); }
+            const mineSet = st.baseAlts.get(key) || st.alts;
+            if (otherSet.length && mineSet.length) st.similar.set(pairKey, setsAlike(mineSet, otherSet, start + Math.round((depart - start) / 3600e3) * 3600e3));
+          }
+          st.modeNote = st.similar.get(pairKey) || null;
+        } else st.modeNote = null;
+      } else st.modeNote = null;
       st.departRow = Math.round((depart - start) / 3600e3);
       st.res = { route, chunks, start, depart, profile };
       st.altSel = st.alts.length > 1 && !st.vias.length ? rankAlts()[0].i : 0; // your own changes are always shown
@@ -232,6 +282,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
     renderIce(departT);
     renderAlts();
+    renderModeNote();
     renderEdit();
     $('rpGarminBox').classList.add('hidden'); // a new result needs a new code
     drawRouteOnMap();
@@ -333,9 +384,25 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     return near / n > 0.9;
   }
 
+  /** Road and dirt sets alike? null if they differ, or a short reason. */
+  function setsAlike(a, b, t0) {
+    const dirt = (set) => Math.max(...set.map((x) => altStats(x, t0).dirt));
+    const shared = b.some((x) => a.some((y) => sameRoute(y.route, x.route) || sameRoute(x.route, y.route)));
+    const gap = Math.abs(dirt(a) - dirt(b));
+    if (shared || gap < 10) return { gap, short: Math.min(...a.map((x) => x.route.length)) < 8000 };
+    return null;
+  }
+  function renderModeNote() {
+    const n = st.modeNote, el = $('rpModeNote');
+    if (!n || !terrainOn()) { el.classList.add('hidden'); return; }
+    el.innerHTML = `<b>Road and dirt routes are nearly the same here.</b> ` +
+      (n.short ? 'On a short trip in town there isn\'t much dirt to choose from, so both switch settings find much the same way.'
+               : 'There isn\'t a real dirt (or road) choice between these two points, so both switch settings find much the same way.');
+    el.classList.remove('hidden');
+  }
+
   /** What you'd meet on one route, leaving at the chosen hour */
-  function altStats(a) {
-    const t0 = st.res.start + st.departRow * 3600e3;
+  function altStats(a, t0 = st.res.start + st.departRow * 3600e3) {
     const len = { ice: 0, mud: 0, sloppy: 0, soft: 0, road: 0 };
     let worst = null;
     for (const c of a.chunks) {
@@ -353,7 +420,9 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const pct = (m) => (m / L0) * 100;
     // Lower is better: metres of tricky ground (ice worst), plus time as the tie-breaker (1 min ≈ 25 m of mud),
     // so a long detour doesn't win and equal ground goes to the quickest
-    const score = len.ice * 4 + len.sloppy * 1 + len.mud * 2 + len.soft * 0.5 + 0.4 * a.route.duration;
+    // The Road / Dirt switch: road mode prefers paved metres, dirt mode prefers unpaved ones (mud and ice still count against)
+    const pref = st.modeNote || !terrainOn() ? 0 : st.terrain === 'road' ? (L0 - len.road) * 0.8 : len.road * 0.8;
+    const score = len.ice * 4 + len.sloppy * 1 + len.mud * 2 + len.soft * 0.5 + 0.4 * a.route.duration + pref;
     return { ice: pct(len.ice), mud: pct(len.mud), soft: pct(len.soft), road: pct(len.road), dirt: 100 - pct(len.road), risky: pct(Math.max(len.ice, 0) + len.mud),
       length: L0, duration: a.route.duration, ascent: a.route.ascent, worst, score };
   }
@@ -370,9 +439,13 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const best = ranked[0].i === i;
     const bits = [];
     const mins = (s) => Math.round(s / 60);
+    const tm = terrainOn() && !st.modeNote ? st.terrain : null;
     if (best) {
+      if (tm === 'dirt' && others.every((o) => me.dirt - o.dirt >= 3)) bits.push(`the most dirt (${pctTxt(me.dirt)} vs ${others.map((o) => pctTxt(o.dirt)).join(' and ')})`);
+      if (tm === 'road' && others.every((o) => me.road - o.road >= 3)) bits.push(`the most road (${pctTxt(me.road)} vs ${others.map((o) => pctTxt(o.road)).join(' and ')})`);
       const minRisk = Math.min(...others.map((o) => o.ice * 2 + o.mud));
-      if (me.ice * 2 + me.mud < minRisk - 2) bits.push(`least ice and mud (${pctTxt(me.ice + me.mud)} vs ${others.map((o) => pctTxt(o.ice + o.mud)).join(' and ')})`);
+      if (bits.length && me.ice * 2 + me.mud >= minRisk - 2) { /* dirt or road share is the reason */ }
+      else if (me.ice * 2 + me.mud < minRisk - 2) bits.push(`least ice and mud (${pctTxt(me.ice + me.mud)} vs ${others.map((o) => pctTxt(o.ice + o.mud)).join(' and ')})`);
       else if (others.every((o) => o.duration >= me.duration)) bits.push('about the same ground as the others, and the quickest');
       else bits.push('the best mix of ground and time');
       const lessClimb = others.every((o) => o.ascent != null && me.ascent != null && o.ascent - me.ascent > 20);
@@ -380,6 +453,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       return 'Best: ' + bits.join('; ') + '.';
     }
     const b = ranked[0].s;
+    if (tm === 'dirt' && b.dirt - me.dirt >= 3) bits.push(`less dirt (${pctTxt(me.dirt)} vs ${pctTxt(b.dirt)})`);
+    if (tm === 'road' && b.road - me.road >= 3) bits.push(`less road (${pctTxt(me.road)} vs ${pctTxt(b.road)})`);
     if (me.ice - b.ice >= 1) bits.push(`more ice (${pctTxt(me.ice)} vs ${pctTxt(b.ice)})`);
     if (me.mud - b.mud >= 1) bits.push(`more mud (${pctTxt(me.mud)} vs ${pctTxt(b.mud)})`);
     if (mins(me.duration) - mins(b.duration) >= 2) bits.push(`${mins(me.duration) - mins(b.duration)} min longer`);
@@ -422,7 +497,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const box = $('rpAlts');
     if (st.gpx || !st.alts || st.alts.length < 2) { box.classList.add('hidden'); return; }
     const ranked = rankAlts();
-    box.innerHTML = `<h4>${st.alts.length} routes, best first</h4>` + ranked.map(({ i, s }) =>
+    const tm = terrainOn() ? (st.terrain === 'dirt' ? ' for dirt' : ' for road') : '';
+    box.innerHTML = `<h4>${st.alts.length} routes${tm}, best first</h4>` + ranked.map(({ i, s }) =>
       `<button class="alt-row${i === st.altSel ? ' on' : ''}" data-alt="${i}"><div class="alt-head"><b>${altName(i, ranked)}</b>` +
       `${i === st.altSel ? ' <span class="muted">· shown</span>' : ''}</div><div class="alt-why">${esc(altWhy(i, ranked))}</div>${altRows(s)}</button>`).join('');
     box.classList.remove('hidden');
@@ -623,7 +699,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     layer.clearLayers();
     for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
     $('inA').value = ''; $('inB').value = '';
-    st.res = null; st.alts = null; st.altSel = 0; st.baseAlts = null;
+    st.res = null; st.alts = null; st.altSel = 0; st.baseAlts = new Map(); st.modeNote = null; renderModeNote();
     dropVias();
     $('rpAlts').classList.add('hidden');
     leaveGpx();
@@ -642,6 +718,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $('routePanel').classList.remove('gpx');
     $('rpSeg').classList.add('hidden');
     $('rpTitle').textContent = 'A → B terrain';
+    modeUi();
   }
 
   /** Analyze a whole uploaded route (GPX): no A or B to set */
@@ -652,6 +729,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $('routePanel').classList.add('gpx');
     $('rpSeg').classList.remove('hidden');
     $('rpTitle').textContent = name;
+    modeUi();
     segUi();
     open();
     analyze();

@@ -171,6 +171,12 @@
       <label>Travel <select id="rpProfile"></select></label>
       <label>Leave <input id="rpDepart" type="datetime-local"></label>
     </div>
+    <div id="rpTerrainMode" class="mode-switch" title="Road: routes that stick to paved roads. Dirt: routes that look for trails, tracks and gravel.">
+      <button type="button" class="ms-lbl" data-m="road">Road</button>
+      <button type="button" id="rpModeSw" class="ms-track" role="switch" aria-checked="false" aria-label="Dirt routes"><i class="ms-fill"></i><i class="ms-knob"></i></button>
+      <button type="button" class="ms-lbl" data-m="dirt">Dirt</button>
+    </div>
+    <div id="rpModeNote" class="mode-note hidden"></div>
     <button id="rpGo" class="primary wide">Analyze terrain</button>
     <div id="rpStatus" class="hint hidden"></div>
     <div id="rpResults" class="hidden">
