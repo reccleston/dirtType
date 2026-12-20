@@ -17,6 +17,8 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 - `node tools/ride-replay.mjs <sensor-logger.zip> [--offline]`: replays a real ride (GPS + accelerometer)
   through the model and vibration code and compares with the rider's notes. Real rides live in `routes/`.
   Demo: `samples/replay-demo/` (made by `tools/make-replay-sample.mjs`).
+- `node tools/soil-check.mjs [start] [end] [stations]`: dirt wetness and frozen calls against NOAA USCRN soil
+  sensors, weather from Open-Meteo's historical forecast API. Cached in `tools/.cache/`; run it rarely.
 - Garmin data field: `bike/garmin/README.md`. It needs the Connect IQ SDK and hasn't been compiled yet.
 
 ## Every release

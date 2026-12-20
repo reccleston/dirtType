@@ -35,7 +35,7 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 
 ## Using it on a ride
 
-1. Mount the phone and tap **▶ GPS**. Allow Location. The screen stays awake while tracking, because phone browsers pause GPS when the screen locks.
+1. Mount the phone and tap **▶ GPS**. Allow Location. The screen stays on the whole time dirtType is open, and turns off only when you lock the phone or switch apps (Settings › Screen turns this off to save battery). While GPS tracks it always stays on, because phone browsers pause GPS when the screen locks.
 2. Optional: tap **〰 Vibe** (and allow Motion if your phone asks). For the first ~20 s of riding it learns your normal vibration. After that, ground that feels softer or harsher than usual moves the estimate. When it agrees with the map, certainty goes up. On a bike it also decides pavement or dirt: if a stretch the map calls a street keeps feeling like dirt (a short dirt cut-through, say), it shows and is saved as dirt, and a smooth path the map doesn't describe reads as Road.
 3. The top card shows the condition here and how sure it is. The bars show the probability of each condition; dashed lines mark the map-only estimate. A **Later** line shows what changes over the next ~18 hours right where you are, for example "❄︎ Black ice likely after 9 pm", "Frost tomorrow 7–8 am" or "Turns Muddy from 3 pm". It's hidden when nothing changes.
 4. With a route loaded (a GPX file or A→B), the **Trail ahead** strip shows the next 2 km of it: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m". Without a route, live GPS shows a **likely path**: the next 1 km of the way you're on, as a light dotted line marked "a guess". It only appears once the app is fairly sure which way you're heading and that you're on the way, and it redraws when you turn. Test rides never guess.
@@ -166,6 +166,7 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `tools/surface-check.mjs` | Offline check of pavement-or-dirt (vibration on a ride, neighbouring ways when planning): `node tools/surface-check.mjs` |
 | `js/canopy.js` | Tree canopy cover (NLCD 2021, 30 m) from MRLC, in ~2 km cells saved on the device |
 | `tools/rwis-check.mjs` | Checks the road surface temperature model against Iowa DOT road sensors: `node tools/rwis-check.mjs [start] [end] [stations] [--fit]` |
+| `tools/soil-check.mjs` | Checks the dirt wetness and frozen-ground calls against NOAA USCRN soil sensors (cached, rate-limited): `node tools/soil-check.mjs [start] [end] [stations]` |
 | `js/lookahead.js` | Snaps you to a trail or to a loaded route |
 | `js/assess.js` | Runs the model over trail stretches |
 | `js/tracker.js` | Live GPS, replay, GPX |

@@ -795,7 +795,7 @@ $('btnGo').onclick = async () => {
   });
   state.source.start();
   mapMsg('Waiting for GPS…');
-  keepAwake(true);
+  keepAwake();
 };
 
 function stopAll() {
@@ -806,7 +806,7 @@ function stopAll() {
   renderSimBar();
   setBtn('btnGo', 'gps', 'GPS');
   $('btnGo').classList.remove('on');
-  keepAwake(false);
+  keepAwake();
   if (wasLive && state.chunks[0]?.guess) { // the likely path only means something while you're moving
     state.chunks = []; aheadLayer.clearLayers();
     drawStrip($('strip'), { chunks: [], history: state.history, traveled: state.traveled });
@@ -870,15 +870,45 @@ function resetRide() {
   historyLayer.clearLayers(); aheadLayer.clearLayers();
 }
 
-async function keepAwake(on) {
+// Screen wake lock. By default the screen stays on whenever dirtType is open (Settings › Screen); while GPS
+// tracks or a test ride runs it always does, because phones pause GPS when the screen locks. The phone drops the
+// lock by itself when it's locked or you switch apps, so we ask again each time the page is visible.
+let awakePref = localStorage.getItem('dirttype:awake') !== 'off';
+const wantAwake = () => awakePref || state.live || state.sim;
+let awakeBusy = false, awakeAgain = false;
+async function keepAwake() {
+  if (!('wakeLock' in navigator)) return;
+  if (awakeBusy) { awakeAgain = true; return; } // a request is in flight: settle again once it's done
+  awakeBusy = true;
   try {
-    if (on && 'wakeLock' in navigator) state.wakeLock = await navigator.wakeLock.request('screen');
-    else { await state.wakeLock?.release(); state.wakeLock = null; }
-  } catch {}
+    if (wantAwake() && document.visibilityState === 'visible') {
+      if (!state.wakeLock || state.wakeLock.released) {
+        state.wakeLock = await navigator.wakeLock.request('screen');
+        state.wakeLock.addEventListener('release', () => { state.wakeLock = null; });
+      }
+    } else if (state.wakeLock) {
+      const l = state.wakeLock; state.wakeLock = null; await l.release();
+    }
+  } catch {
+    // Some browsers refuse until the page has been touched (or in Low Power Mode): try again on the next tap
+  } finally {
+    awakeBusy = false;
+    if (awakeAgain) { awakeAgain = false; keepAwake(); }
+  }
 }
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && (state.live || state.sim)) keepAwake(true);
-});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+document.addEventListener('pointerup', () => { if (wantAwake() && !state.wakeLock) keepAwake(); }, { passive: true });
+keepAwake();
+$('awakeChk').checked = awakePref;
+if (!('wakeLock' in navigator)) {
+  $('awakeChk').disabled = true;
+  $('awakeHint').textContent = "This browser can't keep the screen on. On an iPhone, update to iOS 16.4 or later (18.4 or later for the home-screen app).";
+}
+$('awakeChk').onchange = () => {
+  awakePref = $('awakeChk').checked;
+  localStorage.setItem('dirttype:awake', awakePref ? 'on' : 'off');
+  keepAwake();
+};
 
 // ---------- Mode and vibration ----------
 function renderMode() {
@@ -981,7 +1011,7 @@ $('btnForget').onclick = async () => {
     await new Promise((res) => { const r = indexedDB.deleteDatabase('dirttype'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
     if ('caches' in window) for (const k of await caches.keys()) if (k !== 'dirttype-v' + APP_VERSION.match(/v(\d+)/)[1]) await caches.delete(k);
     // Keep only your reports and settings; everything else is place data (including leftovers from older versions)
-    const keep = /^dirttype:(reports|mode|profile|layer|overpass)$/; // overpass: which map servers are resting (no places)
+    const keep = /^dirttype:(reports|mode|profile|layer|awake|overpass)$/; // overpass: which map servers are resting (no places)
     for (const k of Object.keys(localStorage)) if (!keep.test(k)) localStorage.removeItem(k);
     toast('Cleared. Reloading…');
     setTimeout(() => location.reload(), 800);
@@ -1058,6 +1088,7 @@ function startReplay(points, label, { route = null, part = null, autoplay = true
   state.simRoute = route; // the ride's own path, when it isn't the whole loaded route
   state.ridePart = part;  // { d0, total }: where a segment sits in the whole route
   state.sim = true;
+  keepAwake();
   state.follow = autoplay; // a ride that's only ready shouldn't yank the map away from the route view
   routeLayer.clearLayers();
   if (state.route) drawRoute();
