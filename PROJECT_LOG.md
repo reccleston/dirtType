@@ -123,6 +123,24 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v38: the screen stays on while dirtType is open (2026-12-20)
+
+- **Why:** the owner asked for the screen to stay on the whole time dirtType is open on the phone, and to turn
+  off only when they lock the phone or switch apps. On the first real ride the phone went to sleep and iOS
+  paused the app (the trip got 5 points). Before this, the app only held the screen on while GPS tracked.
+- **What:** Settings › Screen › "Keep the screen on while dirtType is open", on by default, saved as
+  `dirttype:awake` (kept by "Clear saved places"; it isn't place data). It uses the Screen Wake Lock API. The
+  phone drops the lock by itself on lock or app switch, so the app asks again on every `visibilitychange` back
+  to visible. If a request is refused (some browsers want a tap first, and Low Power Mode can refuse), the next
+  tap anywhere tries again. GPS tracking and test rides hold the lock even with the setting off, as before.
+  Without the API (iOS before 16.4) the checkbox is greyed out with a note. Home-screen apps on iOS only get
+  the lock from iOS 18.4 (WebKit bug 254545).
+- **Tested:** desktop Chromium at phone size, outside requests blocked, `navigator.wakeLock` replaced by a
+  counting fake: lock taken on load; dropped when hidden and taken again when visible; unticking releases it
+  and coming back doesn't retake it; the setting survives a reload; a refused request is retried on the next
+  tap; 5 quick toggles end with nothing held; with the setting off, GPS takes the lock, keeps it across an app
+  switch and releases it on Stop. No page errors. Not tried on an iPhone yet.
+
 ## v36: the ride bar's back button is a round arrow (2026-12-20)
 
 - **Why:** on a narrow side panel (desktop window, v35 live) "‹ Details" plus ■ Stop and the percent pushed the
