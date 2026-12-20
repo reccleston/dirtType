@@ -473,3 +473,22 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
   /* Messages sit over the map, not over the column */
   .toast { left: calc((100% - var(--side)) / 2); bottom: calc(18px + var(--safe-b)); max-width: 56vw; }
 }
+
+/* ---- Exploring off an uploaded route (js/routeui.js): the added trails glow over the route ---- */
+.explore-bar {
+  position: absolute; left: 10px; right: 64px; bottom: 26px; z-index: 510; max-width: 460px; /* clear of the ◎ button and the credits */
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between;
+  background: rgba(22,24,27,.95); border: 1px solid #38c8ff; border-radius: 14px; padding: 7px 8px 7px 12px; font-size: 13px;
+  box-shadow: 0 0 0 3px rgba(56,200,255,.18), 0 4px 14px rgba(0,0,0,.45); backdrop-filter: blur(6px);
+}
+.explore-bar .ex-msg { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; }
+.explore-bar .ex-dot { width: 10px; height: 10px; border-radius: 5px; background: #38c8ff; flex: none; box-shadow: 0 0 8px #38c8ff; }
+.explore-bar .ex-btns { display: flex; gap: 6px; margin-left: auto; }
+.explore-bar button { padding: 6px 10px; font-size: 13px; }
+.explore-bar button:disabled { opacity: .5; }
+.ex-num {
+  width: 22px; height: 22px; border-radius: 11px; background: #38c8ff; color: #0e0f11; font: 700 12px/22px system-ui, sans-serif;
+  text-align: center; border: 2px solid #f1f3f5; box-shadow: 0 2px 6px rgba(0,0,0,.5);
+}
+.pop-add { margin-top: 8px; width: 100%; border-color: #38c8ff; }
+#rpExplore { flex: 1.4; }

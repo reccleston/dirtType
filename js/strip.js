@@ -38,6 +38,7 @@ export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, beh
   const BEHIND = behind;
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return; // hidden (e.g. the route panel is closed): nothing to draw, and no zero-width gradient
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

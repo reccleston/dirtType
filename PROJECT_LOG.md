@@ -123,6 +123,32 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v41: explore off an uploaded route and add trails to it (2026-12-20)
+
+- **Why:** after uploading a route (e.g. one from a route site) there was no easy way to look around it and try a
+  nearby trail. The owner asked for: tap the map around the route to see the ground (as before), tap a nearby
+  trail to add it, with the smallest loop back to the route, shown as an overlay so it's clear you're exploring.
+- **What changed:**
+  - Route panel (GPX loaded) has **🧭 Explore nearby trails**. It closes the panel, shows mapped trails near the
+    route as faint blue dashes (redrawn as the map moves, zoom 13+), and a blue explore bar at the bottom of the map.
+  - A map tap opens the usual ground popup plus **➕ Add this trail to the route** (not offered on the route itself).
+  - `js/explore.js` finds the loop on the loaded trail map (no router request, works offline where the map is
+    saved): from the tapped spot, two Dijkstra legs leave along the trail in opposite directions until each meets
+    the route (a node within 15 m of it, legs up to 5 km). The pair with the smallest loop (both legs plus the
+    route between where they meet it) wins. Busy roads count 1.6× (tertiary 1.2×). A dead end, or a loop over
+    2.5× longer than going out and back, is ridden out and back.
+  - The route becomes start → leave point → the new loop → rejoin point → finish; the whole route is analyzed again
+    (strip, heatmap, exports and Ride all use it). The new stretch glows blue under its terrain colours, a numbered
+    dot marks each tap, and any stretch of the original it skips is drawn grey dotted. Bar: totals ("+954 m, skips
+    494 m"), Undo, Keep (route renamed "name + N trails") and Discard (back to the upload). Clear ends it too.
+  - Fix: the route strip and heatmap no longer throw when drawn while the panel is hidden (zero-width canvas).
+- **Tested:** `node tools/explore-check.mjs` (made-up map: a loop off a road, a dead-end spur, a tap on the route,
+  an unconnected trail, the leg cap, a second addition) all pass; trail, surface and fit checks still pass.
+  Browser (phone size, outside services blocked, Overpass mocked with the uploaded route as a road plus a made-up
+  dirt loop): upload → Explore → tap the loop → popup with Add → +954 m loop skipping 494 m, route 48.9 → 49.4 km,
+  glow and skipped line drawn; Undo back to 48.9 km; add again → Keep renames the route; tapping the route offers
+  no Add; Clear ends exploring. No console errors. Not yet tried on real trails (needs the live Overpass map) or an iPhone.
+
 ## v40: frozen ground vs a frozen crust (2026-12-20)
 
 - **Why:** the soil station check (v39 tools) found "Ground frozen" was really "the top is frozen": it used
