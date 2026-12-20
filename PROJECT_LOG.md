@@ -123,6 +123,24 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v37: sideways on a big iPhone no longer squeezes the app into a corner (2026-12-20)
+
+- **Why:** on a Pro Max iPhone held sideways (home-screen app), tapping Settings shrank the app into the top-left
+  quarter of the screen with Settings in the bottom-right quarter. Those phones are over 900 px wide sideways,
+  so the computer layout (`min-width: 900px`) and the sideways-phone layout both applied. The computer layout
+  makes Settings a cell of the page grid (`grid-area: tools`); the sideways grid has no such cell, so the
+  browser added an extra row and column and split the page four ways. Smaller iPhones (under 900 px sideways)
+  were fine, which is why the v29 simulator test didn't catch it.
+- **Changed:** the computer layout now also needs a height over 520 px, so a phone held sideways only ever
+  gets the sideways layout. iPads keep the computer layout sideways and the phone layout upright. The JS checks
+  that said "narrower than 900 px means phone" now ask the same media rules, from the new `js/layout.js`
+  (`isWide`, `isSideways`, `isUpright`): closing Settings when the A→B panel opens, the A→B panel's peek and
+  swipe (upright only), fitting a route beside the panel, and where messages sit.
+- **Tested** in the iOS Simulator (iOS 27.3). iPhone 18 Pro Max: the live v36 site reproduced the bug in
+  Safari; with v37, Safari and the home-screen app both show map left, readouts right, and Settings and A→B as
+  panels on the right, upright and sideways. iPhone 18 Pro (under 900 px): same as before. iPad Pro 11":
+  upright uses the phone layout, sideways the map-and-column layout with Settings in the column, as before.
+
 ## v36: the ride bar's back button is a round arrow (2026-12-20)
 
 - **Why:** on a narrow side panel (desktop window, v35 live) "‹ Details" plus ■ Stop and the percent pushed the
