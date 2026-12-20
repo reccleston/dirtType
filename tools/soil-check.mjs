@@ -40,7 +40,14 @@ async function politeFetch(url, opts = {}) {
     if (wait > 0) await sleep(wait);
     lastHit.set(host, Date.now());
     requests++;
-    const res = await realFetch(u, { ...opts, headers: { ...(opts.headers || {}), 'User-Agent': UA }, signal: AbortSignal.timeout(120e3) });
+    let res;
+    try {
+      res = await realFetch(u, { ...opts, headers: { ...(opts.headers || {}), 'User-Agent': UA }, signal: AbortSignal.timeout(120e3) });
+    } catch (e) { // dropped connection or timeout: wait and try again, twice at most
+      const why = e.cause?.code || e.name || e.message;
+      if (tries < 2) { console.error(`${host}: ${why}; trying again in 30 s`); await sleep(30000); continue; }
+      throw new Error(`${host}: ${why}`);
+    }
     if (res.ok) {
       const buf = Buffer.from(await res.arrayBuffer());
       writeFileSync(file, buf);
