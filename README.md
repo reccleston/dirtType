@@ -120,6 +120,22 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 - **Color all trails in view** colors every trail on screen.
 - Tap any trail to see its condition and the reasons.
 - Add `?demo` to the URL to start the demo route straight away.
+- **Replay a real ride at home** (`tools/ride-replay.mjs`, needs Node): record the ride with the free
+  [Sensor Logger](https://apps.apple.com/app/id1531582925) iPhone app (Location and Accelerometer on) while
+  dirtType runs, then export it as a zip. Put the zip in a folder under `routes/` (never published) with a
+  `notes.txt` of what the ground really was, and the trip GPX from dirtType's Save GPX if you have it:
+
+  ```
+  0:00 road            minutes:seconds since Sensor Logger started
+  2:15 tacky  under the trees
+  1.2km muddy          or a distance along the ride, or a clock time (2:41pm)
+  ```
+
+  `node tools/ride-replay.mjs routes/ride1/<export>.zip` runs the GPS through the model and the accelerometer
+  through the vibration code, and prints each stretch with your note, the model, the model + vibration and
+  what the app showed, then the disagreements and a score. The first run saves the server answers in the
+  folder, so later runs (`--offline`) are repeatable. Try it on the made-up demo:
+  `node tools/ride-replay.mjs samples/replay-demo/demo-ride.zip --offline`.
 - The bottom of the tools panel shows the app version (e.g. "dirtType v9 · 2026-12-09"), so you can check that your phone has the latest.
 
 ## Files
@@ -139,6 +155,8 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
 | `tools/fit-check.mjs` | Offline check of both bike exports |
 | `js/reports.js` | Your reports, and the per-trail corrections learned from them |
+| `tools/ride-replay.mjs` | Replays a Sensor Logger ride through the model and vibration code and compares with your notes |
+| `tools/make-replay-sample.mjs` | Makes the made-up demo ride in `samples/replay-demo/` |
 | `tools/trail-check.mjs` | Offline check of per-trail corrections: `node tools/trail-check.mjs` |
 | `js/canopy.js` | Tree canopy cover (NLCD 2021, 30 m) from MRLC, in ~2 km cells saved on the device |
 | `tools/rwis-check.mjs` | Checks the road surface temperature model against Iowa DOT road sensors: `node tools/rwis-check.mjs [start] [end] [stations] [--fit]` |

@@ -1,0 +1,5 @@
+# Made-up notes for the demo ride. Times are minutes:seconds since Sensor Logger started.
+0:00 road     street out of town
+1:11 tacky    dirt track, good grip
+3:24 muddy    creek trail, sticky mud, slowed right down
+# 1400 m: the "firm" annotation made in Sensor Logger on the ride covers the gravel climb

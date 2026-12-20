@@ -14,3 +14,9 @@ bike/garmin/bin/
 *.iq
 # Test courses made by tools/fit-check.mjs (regenerate any time)
 bike/test-files/
+# Ride recordings (Sensor Logger zips), their replay caches and dirtType trip files hold real places:
+# keep them in routes/. Only the made-up demo ride is published.
+*.zip
+replay-cache.json
+dirttype-trip-*.gpx
+!samples/replay-demo/*

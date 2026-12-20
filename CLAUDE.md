@@ -13,6 +13,9 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 - `node tools/fit-check.mjs`: bike computer exports (Garmin code round-trip, FIT course decode). Offline.
 - `node tools/rwis-check.mjs [start] [end] [stations] [--fit]`: road surface model against Iowa DOT
   pavement sensors. Uses IEM and the Open-Meteo archive; run it rarely.
+- `node tools/ride-replay.mjs <sensor-logger.zip> [--offline]`: replays a real ride (GPS + accelerometer)
+  through the model and vibration code and compares with the rider's notes. Real rides live in `routes/`.
+  Demo: `samples/replay-demo/` (made by `tools/make-replay-sample.mjs`).
 - Garmin data field: `bike/garmin/README.md`. It needs the Connect IQ SDK and hasn't been compiled yet.
 
 ## Every release
