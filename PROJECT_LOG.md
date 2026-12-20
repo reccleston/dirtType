@@ -212,6 +212,32 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - **Privacy:** real rides go in `routes/` (git-ignored). `.gitignore` also ignores `*.zip`,
   `replay-cache.json` and `dirttype-trip-*.gpx` anywhere except the demo folder.
 
+## Research ideas scored against the soil stations (2026-12-20, no app change)
+
+- **Why:** three research passes listed ways to improve the dirt and frozen calls. `node tools/soil-check.mjs --ideas`
+  (new `tools/soil-ideas.mjs`) scores them next to today's model on the same 2025 station-hours. It cost one extra
+  Open-Meteo request (3–9 cm and 9–27 cm soil moisture, 6 cm soil temperature) and one extra soil survey request
+  (field capacity, wilting point) per station: 48 in all, run from the owner's Mac. A second run came from cache.
+- **Scores:** ranked probability score (RPS, lower is better, respects the Firm…Sloppy order) and wins per station
+  (21 stations with every input). Weights and the spread were fitted leaving one station out.
+- **Results (RPS; today's model 0.183, timing rank-corr 0.46):**
+  - Open-Meteo 3–9 cm moisture as this spot's own percentile: 0.109 (21/21 stations), rank-corr 0.62. With
+    percentiles taken from the *other* half of the year: 0.118 (18/20), rank-corr 0.68. Blended 0.9 with the rain
+    index: 0.108. 0–3 cm and 9–27 cm percentiles do about as well (0.116, 0.110).
+  - Today's formula fed 3–9 cm instead of 0–3 cm (no percentiles): 0.173 (21/21), rank-corr 0.55. Part of today's
+    weakness is the texture formula clamping to 0 or 1.
+  - FAO-56 drying bucket: 0.164 alone, 0.115 half and half with 3–9 cm percentiles (worse than percentiles alone).
+  - Rain ×1.25: 0.1795; three-point rain mix: 0.1790. Real but small.
+  - Fitted spread for the best idea: 0.9 (today 0.55), held-out RPS 0.102 vs 0.108; an 80% range covers 80% of
+    held-out hours and is about 1.9 levels wide.
+  - Frozen ground: 6 cm soil temperature ≤ −0.5 °C catches 77% of frozen hours (today 76%) with 62% false calls
+    (today 76%). Calls where only the surface is frozen match the infrared skin temperature ≤ 0 °C 94% of the time,
+    so "frost crust" is a fair label for them. Requiring no snow cover cut the catch to 49%: not used.
+- **Honest limits:** the "measured" level scales each probe between its own driest and wettest, so the percentile
+  ideas share its scale; the other-half-year row shows the lead isn't only from fitting on the same hours, but the
+  absolute "0.8 level too dry" figure can't be trusted from this yardstick. Trust timing (rank-corr) more than bias.
+  Not testable here: thaw over frozen ground, soil stickiness (plastic and liquid limits), water table depth.
+
 ## Soil station check of the dirt model (2026-12-20, no app change)
 
 - **Why:** to see how good the wet/muddy and frozen calls are without riding. New `tools/soil-check.mjs` runs
