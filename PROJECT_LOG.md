@@ -157,6 +157,25 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
     +1.5 misses, the prior moved by +1.0 with the reason listed, both by way id and by nearest way, and not at
     a spot 2 km away. No console errors. Not tried with live weather or on a phone.
 
+## v34: smooth test-ride playback, speeds up to 20× (2026-12-20)
+
+- **Why:** the rider arrow jumped once a second during a test ride (the replay sent one fix a second and the
+  map snapped to it), and 50× and 100× went by too fast to read. The owner asked for smooth motion and a 20× cap.
+- **How:** the replay still makes one fix a second for the terrain work, but between fixes it moves at a steady
+  rate (`ReplaySource.alongAt(t)`, `js/tracker.js`), and the next fix lands where the glide got to, so nothing
+  jumps. `glideFrame` in `js/app.js` draws the rider every frame along the route, places the marker without
+  Leaflet's whole-pixel rounding, and, while following, moves the map by the same sub-pixel amount
+  (`map._rawPanBy`, Leaflet 1.9 internal) so the rider stays still in the middle. Tiles and lines get a
+  `moveend` twice a second. The arrow follows the route's direction and turns over ~0.1 s at corners instead of
+  snapping. The speed wander (±15%) now drifts slowly instead of changing each second. ■ Stop stops right where
+  the arrow is drawn.
+- **Speeds:** 1×, 2×, 5×, 10×, 20× (chip and Settings). An old setting above 20× becomes 20×.
+- **Checked** (headless Chromium, demo route, outside requests blocked): at 20× the rider moves 96 to 102 m/s
+  every frame with no gaps, sits on the same screen pixel the whole time, and the map moves 99 to 102 m/s per
+  frame; no frame took longer than 17 ms. Stop, Start, dragging the map (follow turns off), dragging the Trail
+  ahead graph, and reaching the end all work, with no page errors. Not yet tried on an iPhone.
+- **Version:** v34, because route picking (v33) shipped first.
+
 ## v33: picking a route: tap it on the map, and back from a test ride (2026-12-20)
 
 - **Why:** the owner found the route options flow unclear. Tapping a grey route opened a popup with a
