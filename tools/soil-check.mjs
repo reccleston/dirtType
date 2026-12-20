@@ -18,6 +18,10 @@ import { fileURLToPath } from 'node:url';
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const [start = '2025-01-01', end = '2025-12-31', count = '24'] = args;
 const LIST = process.argv.includes('--list');
+// --ideas: also test the research ideas (deeper soil layers, 6 cm soil temperature, a drying bucket, rain
+// scaling, a fitted spread). Costs one extra Open-Meteo request (4 variables) and one extra soil survey request
+// per station the first time; everything else comes from the cache.
+const IDEAS = process.argv.includes('--ideas');
 
 const CACHE = fileURLToPath(new URL('./.cache/soil-check/', import.meta.url));
 mkdirSync(CACHE, { recursive: true });
@@ -85,6 +89,7 @@ const { prior } = await import('../js/model.js');
 const { getSoil } = await import('../js/soil.js');
 const { Series } = await import('../js/weather.js');
 const { surfaceInfo } = await import('../js/osm.js');
+const ideas = IDEAS ? await import('./soil-ideas.mjs') : null;
 
 const VARS = [
   'precipitation', 'soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm',
@@ -159,6 +164,11 @@ for (const name of picked) {
     j = JSON.parse(await r.text());
   } catch (e) { console.log(`skipped: ${e.message}`); continue; }
   const series = new Series(j.hourly.time.map((t) => Date.parse(t + 'Z')), j.hourly, j.elevation);
+  let extra = null;
+  if (ideas) {
+    try { extra = await ideas.prepare({ lat, lon, u, j, series, soil, Series }); }
+    catch (e) { console.log(`(ideas skipped: ${e.message}) `); }
+  }
 
   const rows = [];
   let pStation = 0, pModel = 0, pHours = 0;
@@ -181,6 +191,7 @@ for (const name of picked) {
       omSm: wx.sm0 != null && wx.sm1 != null ? (wx.sm0 + wx.sm1) / 2 : null,
       modelSoilT: wx.soilTemp, frozen: wx.frozen, thawing: wx.thawing,
       sinceRain: (t - lastBigRain) / 3600e3,
+      ...(extra ? ideas.rowExtras(extra, i, t, p) : {}),
     });
   }
 
@@ -194,6 +205,7 @@ for (const name of picked) {
     // What the model would call it if it knew this measured wetness (same ladder formula, same soil)
     r.obsMean = Math.min(4, 4.4 * r.susc * Math.pow(r.rel, 0.9));
   }
+  if (extra) ideas.scaleStation(rows);
   all.push(...rows);
   const info = { name, lat, lon, soil: soil ? `${soil.texture ?? '?'} ${soil.clay != null ? Math.round(soil.clay) + '% clay' : ''} ${soil.hydgrp ?? ''}`.trim() : 'no soil data', n: rows.length,
     rain: pHours > 24 * 30 ? { station: pStation, model: pModel } : null, rows };
@@ -299,3 +311,5 @@ for (const s of stationInfo) {
   for (const r of s.rows) { if (r.st5 == null) continue; const fr = r.st5 <= -0.5; if (fr) o++; if (fr && r.frozen) h++; if (!fr && r.frozen) f++; }
   if (o || f) console.log(`  ${s.name.slice(0, 26).padEnd(26)} ${String(o).padStart(5)} ${String(h).padStart(5)} ${String(f).padStart(5)}`);
 }
+
+if (ideas) ideas.report(all, stationInfo);
