@@ -123,6 +123,35 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Facelift: a machined-tool look (2026-12-19, v27)
+
+- **Why:** the owner found the app dull and clunky. They wanted it to feel like a sleek, precise CNC-machined
+  tool, with colours taken from a vintage Shimano XTR rear derailleur (machined silver and dark metal) plus
+  brown. They also wanted the test tools out of the way.
+- **Look (`styles.css`, rewritten):**
+  - Colours: gunmetal and anodized-black panels with a faint brushed texture and hairline highlights. The main
+    actions are polished machined silver (Start, Ride this route, Analyze, toasts). Brown and anodized bronze
+    are used for warmth: switched-on states, section labels, the "coming up" note, the ride progress bar, and
+    the you-are-here dot.
+  - Small engraved-style uppercase labels and tabular numbers.
+  - Leaflet controls, popups, search and dialogs restyled to match.
+  - The ground colours and ice stripes are unchanged, because they're data.
+  - Removed some broken leftover CSS (rule bodies with no selectors).
+- **Easier to use:**
+  - The bottom bar has line icons over labels (GPS / Stop, Bike / Hike, Vibe, Report, Settings) instead of
+    emoji. JS sets them with `setBtn`.
+  - The ⚙︎ panel is now **Settings**: map, routes (load a GPX), ride without signal, conditions, reports and
+    privacy. The test-ride tools (demo route, ride from a map tap, replay speed, simulated vibration) are
+    tucked into a collapsed "Test rides" section.
+  - Settings has a close button, and on desktop it's hidden until opened instead of always taking up the
+    column.
+  - The empty top card says "Start GPS or plan a route", and the empty "confidence" caption is hidden.
+  - In the route panel, saving for no signal and the bike computer exports moved to a "Take it with you"
+    section at the end, after the route's own details.
+  - New app icon in the same colours.
+- **Checked** at phone (375×812) and desktop (1280×800) sizes, with outside requests blocked: the empty
+  state, Settings, a loaded route with the panel peeking and open, and no console errors.
+
 ## A→B: change the route yourself (2026-12-19, v27)
 
 - **Why:** the owner wanted to alter small parts of a proposed route, to have the most flexibility, and to check

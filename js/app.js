@@ -74,7 +74,7 @@ function youIcon(heading) {
   return L.divIcon({
     className: '',
     iconSize: [22, 22],
-    html: `<svg class="you-icon" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="#e08b3c" stroke="#fff" stroke-width="2.5"/>${arrow}</svg>`,
+    html: `<svg class="you-icon" viewBox="0 0 22 22"><circle cx="11" cy="11" r="8" fill="#b8875a" stroke="#f1f3f5" stroke-width="2.5"/>${arrow}</svg>`,
   });
 }
 
@@ -652,6 +652,24 @@ async function inspect(p) {
   }
 }
 
+// ---------- Control bar: line icons with a label underneath ----------
+const ICONS = {
+  gps: '<circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor"/>',
+  bike: '<circle cx="6" cy="16" r="3.6"/><circle cx="18" cy="16" r="3.6"/><path d="M6 16l4-7h5l3 7M10 9l3 7h-7M13.5 6.5h2.5"/>',
+  hike: '<circle cx="13" cy="4.5" r="1.8"/><path d="M12.5 8l-2.5 5 3 2.5V21M10 13l-2.5 7.5M12.5 8l3 3.5 2.5 1M15 11l3.5 9.5"/>',
+  vibe: '<path d="M2.5 12h2l2-5 3 10 3-12 3 12 2-5h4"/>',
+  report: '<path d="M5 21V4M5 4.5h11l-2 3.5 2 3.5H5"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+};
+function setBtn(id, icon, label) {
+  $(id).innerHTML = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg><span class="lb">${label}</span>`;
+}
+setBtn('btnGo', 'gps', 'GPS');
+setBtn('btnReport', 'report', 'Report');
+setBtn('btnTools', 'settings', 'Settings');
+setBtn('btnVibe', 'vibe', 'Vibe off');
+
 // ---------- Live GPS ----------
 $('btnGo').onclick = async () => {
   if (state.live) { stopAll(); if (state.route) rideRoute({ autoplay: false }); return; }
@@ -659,7 +677,7 @@ $('btnGo').onclick = async () => {
   resetRide();
   state.live = true;
   state.trip = { t0: Date.now(), t1: null, pts: [], dist: 0, byLevel: ALL.map(() => 0), ice: 0 };
-  $('btnGo').textContent = '■ GPS';
+  setBtn('btnGo', 'stop', 'Stop');
   $('btnGo').classList.add('on');
   state.follow = true;
   state.source = new LiveSource(onFix, (err) => {
@@ -676,7 +694,7 @@ function stopAll() {
   state.source = null;
   state.live = false; state.sim = false;
   renderSimBar();
-  $('btnGo').textContent = '▶ GPS';
+  setBtn('btnGo', 'gps', 'GPS');
   $('btnGo').classList.remove('on');
   keepAwake(false);
   if (wasLive && state.chunks[0]?.guess) { // the likely path only means something while you're moving
@@ -754,7 +772,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- Mode and vibration ----------
 function renderMode() {
-  $('btnMode').textContent = state.mode === 'bike' ? '🚵 Bike' : '🥾 Hike';
+  setBtn('btnMode', state.mode, state.mode === 'bike' ? 'Bike' : 'Hike');
 }
 renderMode();
 $('btnMode').onclick = () => {
@@ -784,7 +802,7 @@ $('btnVibe').onclick = async () => {
     if (!v.real) toast('No motion sensor here, so test rides use simulated vibration');
     else toast('Vibration on. It learns your baseline in the first ~20 s of riding');
   }
-  $('btnVibe').textContent = v.enabled ? '〰 Vibe on' : '〰 Vibe off';
+  setBtn('btnVibe', 'vibe', v.enabled ? 'Vibe on' : 'Vibe off');
   $('btnVibe').classList.toggle('on', v.enabled);
   updateHere();
 };
@@ -879,7 +897,8 @@ $('rpOffline').onclick = () => saveOffline('route');
 $('btnOffStop').onclick = () => { if (offJob) offJob.aborted = true; };
 
 // ---------- Test tools ----------
-$('btnTools').onclick = () => { $('tools').classList.toggle('hidden'); renderMapSource(); };
+$('btnTools').onclick = () => { $('tools').classList.toggle('hidden'); $('btnTools').classList.toggle('on', !$('tools').classList.contains('hidden')); renderMapSource(); };
+$('toolsClose').onclick = () => { $('tools').classList.add('hidden'); $('btnTools').classList.remove('on'); };
 /** Which trail-map server is in use, and which are resting after errors */
 function renderMapSource() {
   const st = mapSourceStatus();
@@ -1038,7 +1057,7 @@ function resetMap({ home = true } = {}) {
 function resetNowCard() {
   const b = $('badge');
   b.textContent = '—'; b.style.background = ''; b.classList.remove('icy', 'long');
-  $('nowLabel').textContent = 'Start GPS or a test ride';
+  $('nowLabel').textContent = 'Start GPS or plan a route';
   $('nowSub').textContent = 'Or tap any trail on the map to check it';
   $('confPct').textContent = '';
   for (const bar of $('dist').children) {

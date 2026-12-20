@@ -51,7 +51,7 @@ It never asks two servers for the same thing, runs at most 2 requests at once, a
 
 ## Riding without signal
 
-Before a ride, save the area or your route. You can do this from ⚙︎ → **Ride without signal** (2, 5 or 10 km
+Before a ride, save the area or your route. You can do this from **Settings → Ride without signal** (2, 5 or 10 km
 around the map's center), or from the route panel with **⬇ Save this route for no signal** (about 1 km either
 side of the route). It saves the trail map, soil, tree cover, elevation and weather on your phone. Then the
 ride works with no signal, and the trail map never makes you wait on your first visit. The saved forecast stays
@@ -99,9 +99,9 @@ Shade matters both ways. **Trees and north-facing slopes** keep dirt wet longer 
 
 ## Testing without going outside
 
-The test tools are in the right-hand panel on a computer, or under ⚙︎ on a phone:
+The test tools are under **Settings** (the bottom bar) → **Test rides**:
 
-- **Demo route: calmer than!** replays the project's test route (`samples/calmer-than.gpx`): a 28 km loop around the Middlesex Fells and Mystic Lakes, MA, mixing streets, greenways, lakeside paths and dirt fire roads. **Ride from a map tap** follows the trail nearest to wherever you tap. **Load GPX route** rides any GPX file.
+- **Demo route: calmer than!** replays the project's test route (`samples/calmer-than.gpx`): a 28 km loop around the Middlesex Fells and Mystic Lakes, MA, mixing streets, greenways, lakeside paths and dirt fire roads. **Ride from a map tap** follows the trail nearest to wherever you tap. **Settings → Load a GPX route** rides any GPX file.
 - **Riding a route (demo, uploaded GPX or A→B):** as soon as a route is loaded, the rider waits at its start, with one button above the Trail ahead graph. **▶ Start** rides from wherever the rider is, and the button becomes **■ Stop**, which pauses there. At the end it reads **↺ Start again**. The demo starts riding by itself.
 - **Drag the Trail ahead graph** to move along the route at any time, before starting, while riding or after stopping. It works like scrolling: drag left to go forward, right to go back, and a flick glides on. Then ▶ Start rides on from there. The bar shows the percent complete, e.g. "30.8% · 8.6 km of 28 km", plus "% of route" when riding a segment. ✕ appears for segment and map-tap rides: it goes back to the whole route, or ends a map-tap ride.
 - Popups show the OpenStreetMap tags behind each guess (`OSM: highway=… · surface=…`), so you can see why a stretch was called Road or dirt. A wrong surface usually means a wrong or missing OSM tag, which you can fix on openstreetmap.org.

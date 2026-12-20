@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#14110e">
+  <meta name="theme-color" content="#0e0f11">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="dirtType">
@@ -20,12 +20,12 @@
       <div class="now-top">
         <div id="badge" class="badge">—</div>
         <div class="now-text">
-          <div id="nowLabel" class="now-label">Start GPS or a test ride</div>
+          <div id="nowLabel" class="now-label">Start GPS or plan a route</div>
           <div id="nowSub" class="now-sub">Or tap any trail on the map to check it</div>
         </div>
         <div class="conf">
           <div id="confPct" class="conf-pct"></div>
-          <div class="conf-cap">sure</div>
+          <div class="conf-cap">confidence</div>
         </div>
       </div>
       <div id="hazard" class="hazard hidden"></div>
@@ -65,50 +65,25 @@
     </section>
 
     <nav id="controls">
-      <button id="btnGo" title="Start live GPS">▶ GPS</button>
-      <button id="btnMode" title="Activity">🚵 Bike</button>
-      <button id="btnVibe" title="Use vibration sensing">〰 Vibe off</button>
-      <button id="btnReport">✎ Report</button>
-      <button id="btnTools" title="Test tools and settings">⚙︎</button>
+      <button id="btnGo" title="Start live GPS"></button>
+      <button id="btnMode" title="Activity"></button>
+      <button id="btnVibe" title="Use vibration sensing"></button>
+      <button id="btnReport" title="Report the ground here"></button>
+      <button id="btnTools" title="Settings"></button>
     </nav>
 
     <aside id="tools" class="card hidden">
-      <h3>Test it here</h3>
-      <div class="row">
-        <button id="btnDemo">Demo route: calmer than! (Middlesex Fells, MA)</button>
-        <button id="btnPick">Ride from a map tap</button>
-      </div>
-      <div class="row">
-        <label class="file">Load GPX route<input id="gpxFile" type="file"></label>
-        <button id="btnClearRoute" disabled>Clear route</button>
-      </div>
-      <div class="row">
-        <label>Replay speed
-          <select id="speedup"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select>×
-        </label>
-      </div>
-      <h4>Simulated vibration</h4>
-      <div class="row">
-        <label><input id="simVibe" type="checkbox" checked> Simulate the phone's motion sensor</label>
-      </div>
-      <div class="row">
-        <label class="grow">Real ground vs prediction
-          <input id="truthOffset" type="range" min="-2" max="2" step="0.5" value="0">
-          <span id="truthOffsetVal">matches</span>
-        </label>
-      </div>
-      <div class="row">
-        <button id="btnMudPatch">Hit a hidden mud patch (next 250 m)</button>
-      </div>
-      <p class="hint">Vibration nudges the estimate toward what the ground actually feels like. Shift the slider or add a mud patch to watch it correct the map's prediction.</p>
-      <h4>Conditions</h4>
-      <div class="row">
-        <label>As of <input id="asOf" type="datetime-local"></label>
-        <button id="btnNow">Now</button>
-      </div>
+      <div class="tools-head"><h3>Settings</h3><button id="toolsClose" class="icon-btn" title="Close" aria-label="Close">✕</button></div>
+      <h4>Map</h4>
       <div class="row">
         <button id="btnPaint">Color all trails in view</button>
-        <button id="btnUnpaint">Clear</button>
+        <button id="btnUnpaint">Clear colors</button>
+        <button id="btnLayer">Switch to topo map</button>
+      </div>
+      <h4>Routes</h4>
+      <div class="row">
+        <label class="file">Load a GPX route<input id="gpxFile" type="file"></label>
+        <button id="btnClearRoute" disabled>Clear route</button>
       </div>
       <h4>Ride without signal</h4>
       <div class="row">
@@ -120,6 +95,11 @@
         <button id="btnOffStop" class="hidden">Stop</button>
       </div>
       <p class="hint" id="offStatus">Saves the trail map, soil, tree cover, elevation and weather on this phone, so a ride works with no signal (the forecast stays good for about 2 days). The background map isn't included: OpenStreetMap doesn't allow bulk downloads, so only places you've looked at are kept.</p>
+      <h4>Conditions</h4>
+      <div class="row">
+        <label>As of <input id="asOf" type="datetime-local"></label>
+        <button id="btnNow">Now</button>
+      </div>
       <h4>Your reports</h4>
       <div class="row">
         <span id="reportCount"></span>
@@ -129,10 +109,32 @@
       <h4>Privacy</h4>
       <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
       <div class="row"><button id="btnForget">Clear saved places from this phone</button></div>
-      <h4>Map</h4>
-      <div class="row">
-        <button id="btnLayer">Switch to topo map</button>
-      </div>
+      <details id="testTools" class="test-tools">
+        <summary>Test rides</summary>
+        <div class="row">
+          <button id="btnDemo">Demo route: calmer than! (Middlesex Fells, MA)</button>
+          <button id="btnPick">Ride from a map tap</button>
+        </div>
+        <div class="row">
+          <label>Replay speed
+            <select id="speedup"><option>1</option><option>3</option><option selected>5</option><option>10</option><option>20</option></select>×
+          </label>
+        </div>
+        <h4>Simulated vibration</h4>
+        <div class="row">
+          <label><input id="simVibe" type="checkbox" checked> Simulate the phone's motion sensor</label>
+        </div>
+        <div class="row">
+          <label class="grow">Real ground vs prediction
+            <input id="truthOffset" type="range" min="-2" max="2" step="0.5" value="0">
+            <span id="truthOffsetVal">matches</span>
+          </label>
+        </div>
+        <div class="row">
+          <button id="btnMudPatch">Hit a hidden mud patch (next 250 m)</button>
+        </div>
+        <p class="hint">Vibration nudges the estimate toward what the ground actually feels like. Shift the slider or add a mud patch to watch it correct the map's prediction.</p>
+      </details>
       <p id="mapSource" class="app-version"></p>
       <p id="appVersion" class="app-version"></p>
     </aside>
@@ -183,9 +185,19 @@
       </div>
       <div id="rpSummary" class="rp-summary"></div>
       <button id="rpRide" class="primary wide">▶ Ride this route</button>
+      <div id="rpBreakdown"></div>
+      <div id="rpIce" class="ice-card hidden"></div>
+      <div class="strip-head"><span>Along the route, when you get there</span><span id="rpStripMeta"></span></div>
+      <canvas id="rpStrip" class="rp-strip"></canvas>
+      <div class="strip-head"><span>Every point, next 24 h (white line = you)</span><span>tap an hour to leave then</span></div>
+      <canvas id="rpHeat" class="rp-heat"></canvas>
+      <div id="rpHover" class="hint rp-hover"></div>
+      <h4>Stretches</h4>
+      <ol id="rpSegments" class="segments"></ol>
+      <h4>Take it with you</h4>
       <button id="rpOffline" class="wide">⬇ Save this route for no signal</button>
       <div id="rpBike" class="rp-bike">
-        <h4>Bike computer</h4>
+        <p class="muted small">On a bike computer:</p>
         <div class="rp-bike-btns">
           <button id="rpFit" title="A course file with a cue at every terrain change. Wahoo: cue list. Garmin Edge: Up Ahead.">⬇ Course file (.fit)</button>
           <button id="rpGarmin" title="For the dirtType data field on a Garmin Edge">Garmin code</button>
@@ -198,15 +210,6 @@
           <button id="rpGarminCopy">Copy</button> <button id="rpGarminCopy2">Copy part 2</button>
         </div>
       </div>
-      <div id="rpBreakdown"></div>
-      <div id="rpIce" class="ice-card hidden"></div>
-      <div class="strip-head"><span>Along the route, when you get there</span><span id="rpStripMeta"></span></div>
-      <canvas id="rpStrip" class="rp-strip"></canvas>
-      <div class="strip-head"><span>Every point, next 24 h (white line = you)</span><span>tap an hour to leave then</span></div>
-      <canvas id="rpHeat" class="rp-heat"></canvas>
-      <div id="rpHover" class="hint rp-hover"></div>
-      <h4>Stretches</h4>
-      <ol id="rpSegments" class="segments"></ol>
     </div>
   </aside>
 
