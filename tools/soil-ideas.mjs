@@ -22,6 +22,14 @@ const SDA = 'https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
 const dirt = surfaceInfo({ highway: 'path', surface: 'dirt' });
 const SCALES = [0.6, 1.25, 2.0], MIX_W = [0.25, 0.5, 0.25];
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+// Same as moistureWetness() in js/model.js: soil moisture to wetness from rough texture limits (no percentiles)
+function textureWetness(sm, soil) {
+  if (sm == null) return null;
+  const clay = soil?.clay ?? 15, sand = soil?.sand ?? 40;
+  const wp = 0.04 + clay * 0.006 - sand * 0.0002;
+  const sat = 0.38 + clay * 0.003 - sand * 0.0004;
+  return clamp((sm - wp) / (sat - wp));
+}
 
 /** Field capacity and wilting point (volume fractions) of the top horizon, weighted by component share */
 async function waterProps(lat, lon) {
@@ -81,7 +89,7 @@ export async function prepare({ lat, lon, u, j, soil, Series }) {
     bk = bucket(P, j.hourly.et0_fao_evapotranspiration, j.hourly.soil_temperature_0cm, tew, rew);
     bk125 = bucket(P.map((v) => (v ?? 0) * 1.25), j.hourly.et0_fao_evapotranspiration, j.hourly.soil_temperature_0cm, tew, rew);
   }
-  return { sm39: h.soil_moisture_3_to_9cm, sm927: h.soil_moisture_9_to_27cm, st6: h.soil_temperature_6cm, scaled, soil, bk, bk125, tew };
+  return { snow: j.hourly.snow_depth, sm39: h.soil_moisture_3_to_9cm, sm927: h.soil_moisture_9_to_27cm, st6: h.soil_temperature_6cm, scaled, soil, bk, bk125, tew };
 }
 
 export function rowExtras(x, i, t, p) {
@@ -94,6 +102,8 @@ export function rowExtras(x, i, t, p) {
     om39: x.sm39[i], om927: x.sm927[i], st6,
     frozen6: st6 != null && st6 <= -0.5,
     frozen6b: st6 != null && st6 <= 0,
+    frozen6snow: st6 != null && st6 <= -0.5 && !((x.snow[i] ?? 0) >= 0.05), // 5 cm of snow or more insulates the soil
+    wTex39: textureWetness(x.sm39[i], x.soil),
     crust: wx.frozen && !(st6 != null && st6 <= -0.5),
     wAPI: 1 - Math.exp(-wx.api / 10),
     raining: wx.rain1h > 0.3,
@@ -110,6 +120,15 @@ export function scaleStation(rows) {
     const lo = v[Math.floor(0.02 * v.length)], hi = v[Math.floor(0.98 * v.length)];
     if (hi - lo < 0.01) continue;
     for (const r of rows) if (r[k] != null) r[out] = clamp((r[k] - lo) / (hi - lo));
+  }
+  // The same 3–9 cm percentiles, but taken from the other half of the year than the hour being scored, so the
+  // model's scale is not fitted on the hours it is judged on (the probe's scale still is).
+  for (const half of [0, 1]) {
+    const v = rows.filter((r) => r.om39 != null && r.st5 != null && r.st5 > 0.5 && (r.month < 6 ? 0 : 1) !== half).map((r) => r.om39).sort((a, b) => a - b);
+    if (v.length < 50) continue;
+    const lo = v[Math.floor(0.02 * v.length)], hi = v[Math.floor(0.98 * v.length)];
+    if (hi - lo < 0.01) continue;
+    for (const r of rows) if (r.om39 != null && (r.month < 6 ? 0 : 1) === half) r.w39x = clamp((r.om39 - lo) / (hi - lo));
   }
 }
 
@@ -167,6 +186,9 @@ export function report(all, stations) {
     ['Today\'s model', (r) => r.mean],
     ['Rain ×1.25', (r) => r.mScaled?.[1]],
     ['Rain mix ×0.6/1.25/2', (r) => r.mScaled?.[1], (r) => MIX_W.reduce((d, w, k) => d.map((v, i) => v + w * dist(r.mScaled[k], 0.55)[i]), [0, 0, 0, 0, 0])],
+    ['Today\'s formula, 3–9 cm layer', (r) => (r.wTex39 == null ? null : ladder(r, clamp(0.5 * r.wTex39 + 0.5 * r.wAPI + (r.raining ? 0.15 : 0))))],
+    ['3–9 cm texture scale alone', (r) => (r.wTex39 == null ? null : ladder(r, r.wTex39))],
+    ['3–9 cm pct, other half-year', (r) => (r.w39x == null ? null : ladder(r, r.w39x))],
     ['0–3 cm percentile alone', (r) => (r.w03 == null ? null : ladder(r, r.w03))],
     ['3–9 cm percentile alone', (r) => (r.w39 == null ? null : ladder(r, r.w39))],
     ['9–27 cm percentile alone', (r) => (r.w927 == null ? null : ladder(r, r.w927))],
@@ -179,7 +201,10 @@ export function report(all, stations) {
   ];
 
   // Score every variant on the same rows: those where every variant has a value
-  const common = rows.filter((r) => V.every(([, f]) => f(r) != null));
+  // The other-half-year percentiles are left out of the "every idea has data" filter (stations with only half a
+  // year would drop out of every row); that row skips hours it has no value for, and says how many it scored.
+  const OPTIONAL = new Set(['3–9 cm pct, other half-year']);
+  const common = rows.filter((r) => V.every(([label, f]) => OPTIONAL.has(label) || f(r) != null));
   console.log(`Scored on ${common.length} station-hours where every idea has data (${new Set(common.map((r) => r.name)).size} stations).`);
   console.log('RPS: lower is better. Wins: stations where it beats today\'s model on RPS. Bias: + = wetter than measured.\n');
   console.log('idea                              RPS    wins    bias   MAE   same  rank-corr  2–10 d after rain  clay bias  mud missed');
@@ -190,6 +215,7 @@ export function report(all, stations) {
     let sR = 0, sB = 0, sA = 0, same = 0, n = 0, obsMud = 0, missed = 0, rb = 0, rbn = 0, cb = 0, cbn = 0;
     for (const r of common) {
       const m = f(r), o = lvl(r.obsMean);
+      if (m == null) continue;
       const R = rps(df ? df(r) : dist(m, 0.55), o);
       sR += R; sB += m - r.obsMean; sA += Math.abs(m - r.obsMean); if (lvl(m) === o) same++; n++;
       if (o >= 3) { obsMud++; if (lvl(m) <= 1) missed++; }
@@ -201,7 +227,7 @@ export function report(all, stations) {
     let wins = 0; for (const [k, v] of perSt) if (v.s / v.n < base.get(k) - 1e-9) wins++;
     const rho = median([...perSt.values()].map((v) => spearman(v.m, v.o)));
     results.push({ label, rps: sR / n, wins, f });
-    console.log(`${label.padEnd(32)} ${(sR / n).toFixed(3)}  ${String(wins).padStart(2)}/${perSt.size}  ${f2(sB / n)}  ${(sA / n).toFixed(2)}  ${pct(same, n).padStart(4)}   ${f2(rho)}       ${f2(rbn ? rb / rbn : NaN)}            ${f2(cbn ? cb / cbn : NaN)}     ${pct(missed, obsMud)}`);
+    console.log(`${(OPTIONAL.has(label) ? `${label} (${pct(n, common.length)})` : label).padEnd(32)} ${(sR / n).toFixed(4)} ${String(wins).padStart(2)}/${perSt.size}  ${f2(sB / n)}  ${(sA / n).toFixed(2)}  ${pct(same, n).padStart(4)}   ${f2(rho)}       ${f2(rbn ? rb / rbn : NaN)}            ${f2(cbn ? cb / cbn : NaN)}     ${pct(missed, obsMud)}`);
   }
   const span = (a) => `${Math.min(...a)}–${Math.max(...a)} (median ${median(a)})`;
   console.log(`\nFitted weight on soil moisture vs the rain index, leaving each station out: 0–3 cm ${span(f03.chosen)}, 3–9 cm ${span(f39.chosen)}, bucket ${span(fbk.chosen)}`);
@@ -232,10 +258,10 @@ export function report(all, stations) {
   // Frozen ground
   console.log('\nFrozen ground, against the station\'s 5 cm soil (≤ −0.5 °C):');
   const fz = all.filter((r) => r.st5 != null && r.st6 !== undefined);
-  for (const [label, k] of [['Today (0 cm model soil)', 'frozen'], ['6 cm ≤ −0.5 °C', 'frozen6'], ['6 cm ≤ 0 °C', 'frozen6b']]) {
+  for (const [label, k] of [['Today (0 cm model soil)', 'frozen'], ['6 cm ≤ −0.5 °C', 'frozen6'], ['6 cm ≤ 0 °C', 'frozen6b'], ['6 cm ≤ −0.5, not under snow', 'frozen6snow']]) {
     let hit = 0, miss = 0, fa = 0;
     for (const r of fz) { const o = r.st5 <= -0.5, c = !!r[k]; if (o && c) hit++; else if (o) miss++; else if (c) fa++; }
-    console.log(`  ${label.padEnd(26)} caught ${pct(hit, hit + miss).padStart(4)} of ${hit + miss} frozen hours; ${pct(fa, hit + fa).padStart(4)} of ${hit + fa} calls false`);
+    console.log(`  ${label.padEnd(30)} caught ${pct(hit, hit + miss).padStart(4)} of ${hit + miss} frozen hours; ${pct(fa, hit + fa).padStart(4)} of ${hit + fa} calls false`);
   }
   const cr = all.filter((r) => r.crust && r.sur != null);
   console.log(`  "Crust only" calls (0 cm frozen, 6 cm not): ${cr.length}; skin temperature ≤ 0 °C in ${pct(cr.filter((r) => r.sur <= 0).length, cr.length)} of them`);
