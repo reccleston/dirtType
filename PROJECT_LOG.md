@@ -178,6 +178,39 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - **Privacy:** real rides go in `routes/` (git-ignored). `.gitignore` also ignores `*.zip`,
   `replay-cache.json` and `dirttype-trip-*.gpx` anywhere except the demo folder.
 
+## Soil station check of the dirt model (2026-12-20, no app change)
+
+- **Why:** to see how good the wet/muddy and frozen calls are without riding. New `tools/soil-check.mjs` runs
+  `prior()` for natural dirt on open ground every 3 h at NOAA USCRN stations (hourly soil moisture and soil
+  temperature at 5 cm, an infrared ground-skin temperature and a rain gauge), with weather from the Open-Meteo
+  historical forecast API (the same fields the app reads) and soil from USDA SDA via `js/soil.js`.
+  "Measured" level = the same ladder formula fed with the station's own 5 cm moisture, scaled between the driest
+  and wettest it got in the period (unfrozen hours only, since a frozen probe reads dry). `Series` in
+  `js/weather.js` is now exported for the tool; nothing else in the app changed.
+- **Gentle on the services:** one request at a time, 2–8 s apart per host, back off on 5xx, stop at once on 403
+  or a 429 that names a daily/hourly cap, every reply cached in `tools/.cache/` (git-ignored), generic client
+  name. Open-Meteo's daily cap was already used up on the shared cloud address, so the run was done from the
+  owner's Mac (about 26 Open-Meteo requests in all). NOAA's server often times out on connect; the tool retries.
+- **Result, 24 stations, all of 2025, 61,690 unfrozen samples:**
+  - Same level 35%, within one level 79%. The model reads **drier than the sensors at all 24 stations and in
+    every month**: 0.82 of a level on average, about 1.1–1.3 levels from December to April, 1.0 on clay-ish
+    soil (about 0.5 on sand and loam).
+  - It dries out too fast: 6 h after a rain day it's 0.4 level too dry, from 2 to 10 days after about 1.0–1.1.
+    When the sensors read Muddy or worse, the model said Firm or Tacky 66% of the time. When the model said
+    Muddy or worse, the sensors read Firm or Tacky only 11% of the time (it rarely calls mud wrongly).
+  - Ranking (does it rise and fall with the sensor): median 0.48 per station. Open-Meteo's own top-3 cm soil
+    moisture alone scores 0.55, so the rain index isn't adding skill at this depth. OK Goodwell is the outlier (−0.23).
+  - Open-Meteo rain is about 20% below the station gauges (median ratio 0.80; 14 of 23 stations off by > 20–25%).
+  - **Caveats:** the sensors are 5 cm under grass; a packed trail tread dries from the top faster, so part of
+    the long after-rain gap is depth, not model error. The ladder mapping of the sensor is our own choice, so
+    trust the direction and the patterns more than the exact size of the bias.
+- **Frozen ground:** 2,114 frozen hours at 5 cm, 6,632 "Ground frozen" calls. It catches 76% of frozen hours,
+  but 76% of its calls had unfrozen soil at 5 cm. Against the infrared ground-skin temperature only 6% are false,
+  so it really answers "is the surface frozen" (frost crust, snow surface): e.g. 811 calls and no frozen soil at
+  Gaylord, MI, where snow insulates the soil. In "thawing, greasy" hours it reads 0.98 vs 1.71 measured.
+- **Not changed yet** (the owner decides): slower drying on clay and in the cold season, more weight on
+  Open-Meteo soil moisture, and splitting "surface frozen" (short-lived crust) from "ground frozen".
+
 ## v36: the ride bar's back button is a round arrow (2026-12-20)
 
 - **Why:** on a narrow side panel (desktop window, v35 live) "‹ Details" plus ■ Stop and the percent pushed the

@@ -20,3 +20,5 @@ bike/test-files/
 replay-cache.json
 dirttype-trip-*.gpx
 !samples/replay-demo/*
+# Downloads cached by tools/soil-check.mjs
+tools/.cache/
