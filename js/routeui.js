@@ -298,18 +298,19 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       // The other routes: faded, under the chosen one; tap for why, and to switch
       st.alts.forEach((a, i) => {
         if (i === st.altSel) return;
-        L.polyline(a.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 7, opacity: 0.45 }).addTo(layer);
-        for (const c of a.chunks) {
-          const ll = c.points.map((p) => [p.lat, p.lon]);
-          L.polyline(ll, { color: c.trip?.summary.level.color ?? '#aaa', weight: 4, opacity: 0.55, dashArray: '8 6' }).addTo(layer);
-        }
+        // Dark grey so they stand out on any map, but clearly not the chosen one
+        const ll = a.route.points.map((p) => [p.lat, p.lon]);
+        L.polyline(ll, { color: '#0e0f11', weight: 8, opacity: 0.5 }).addTo(layer);
+        L.polyline(ll, { color: '#4a5058', weight: 4.5, opacity: 0.95, dashArray: '10 6', lineCap: 'butt' }).addTo(layer);
         L.polyline(a.route.points.map((p) => [p.lat, p.lon]), { color: '#fff', weight: 18, opacity: 0.01 })
           .bindPopup(() => altPopup(i), { maxWidth: 280 }).addTo(layer);
       });
     }
+    // With other options on the map, the chosen one gets one bright outline so it never blends with them
+    if (multi) L.polyline(st.res.route.points.map((p) => [p.lat, p.lon]), { color: '#f4f5f7', weight: 19, opacity: 1, lineJoin: 'round' }).addTo(layer);
     for (const c of st.res.chunks) {
       const ll = c.points.map((p) => [p.lat, p.lon]);
-      L.polyline(ll, { color: '#000', weight: 9, opacity: 0.35 }).addTo(layer);
+      L.polyline(ll, { color: '#000', weight: multi ? 7 : 9, opacity: multi ? 0.6 : 0.35 }).addTo(layer);
       const canEdit = !st.gpx && PROFILES[st.res.profile]?.brouter;
       const pop = () => (multi ? altPopup(st.altSel) + '<hr class="pop-hr">' : '') + popupHtml({ ...c, ...c.trip }) + `<br><small>Reached ~${fmtTime(c.trip.time)}</small>` +
         (canEdit ? `<button class="via-here" data-d="${Math.round((c.d0 + c.d1) / 2)}">✎ Go a different way here</button>` : '');

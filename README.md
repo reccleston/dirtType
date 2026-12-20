@@ -76,9 +76,9 @@ next export.
 
 - **Search** (top of the map): a city, an address, a place, or coordinates like `40.01, -105.27`. Choosing a result drops a pin with buttons for *Check ground*, *Start (A)* and *End (B)*.
 - **A→B**: set two points (search, 📍 to pick on the map, ◎ for your location, or drag the pins). Choose how you're travelling (mountain bike, hike, road bike, gravel, car or straight line) and when you're leaving, then tap **Analyze terrain**. You get:
-  - **up to 3 routes, best first.** The best is drawn solid and the others faded. The ranking weighs ice, mud
+  - **up to 3 routes, best first.** The best is drawn in its ground colours with a white outline, and the others as dark grey dashes. The ranking weighs ice, mud
     and soft ground at your departure time, with travel time as the tie-breaker. Each route shows its distance,
-    time, climb, ice %, mud %, soft %, road % and worst ground, and says why it ranks where it does. Tap a faded
+    time, climb, ice %, mud %, soft %, road % and worst ground, and says why it ranks where it does. Tap a grey
     route on the map (or in the list) to see why, and to switch to it,
   - **change the route yourself.** Tap the route, choose **✎ Go a different way here**, then tap where you'd
     rather go. The route is redrawn through that stop, and you can add as many as you like. Drag a stop to
