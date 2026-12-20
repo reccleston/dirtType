@@ -102,7 +102,7 @@ export function rowExtras(x, i, t, p) {
   const st6 = x.st6[i];
   const app6 = x.with6.at(t, 30, {});
   return {
-    appFrozen: app6.frozen, appCrust: app6.crust, appThawOver: app6.thawOverFrozen,
+    appFrozen: app6.frozen, appCrust: app6.crust,
     om39: x.sm39[i], om927: x.sm927[i], st6,
     frozen6: st6 != null && st6 <= -0.5,
     frozen6b: st6 != null && st6 <= 0,
@@ -262,15 +262,14 @@ export function report(all, stations) {
   // Frozen ground
   console.log('\nFrozen ground, against the station\'s 5 cm soil (≤ −0.5 °C):');
   const fz = all.filter((r) => r.st5 != null && r.st6 !== undefined);
-  for (const [label, k] of [['Today (0 cm model soil)', 'frozen'], ['6 cm ≤ −0.5 °C', 'frozen6'], ['6 cm ≤ 0 °C', 'frozen6b'], ['6 cm ≤ −0.5, not under snow', 'frozen6snow'], ['App v40: top and 6 cm frozen', 'appFrozen']]) {
+  for (const [label, k] of [['Today (0 cm model soil)', 'frozen'], ['6 cm ≤ −0.5 °C', 'frozen6'], ['6 cm ≤ 0 °C', 'frozen6b'], ['6 cm ≤ −0.5, not under snow', 'frozen6snow'], ['App v40: 6 cm frozen', 'appFrozen']]) {
     let hit = 0, miss = 0, fa = 0;
     for (const r of fz) { const o = r.st5 <= -0.5, c = !!r[k]; if (o && c) hit++; else if (o) miss++; else if (c) fa++; }
     console.log(`  ${label.padEnd(30)} caught ${pct(hit, hit + miss).padStart(4)} of ${hit + miss} frozen hours; ${pct(fa, hit + fa).padStart(4)} of ${hit + fa} calls false`);
   }
   const cr = all.filter((r) => r.crust && r.sur != null);
   console.log(`  "Crust only" calls (0 cm frozen, 6 cm not): ${cr.length}; skin temperature ≤ 0 °C in ${pct(cr.filter((r) => r.sur <= 0).length, cr.length)} of them`);
-  const ac = all.filter((r) => r.appCrust && r.sur != null), at = all.filter((r) => r.appThawOver && r.st5 != null);
+  const ac = all.filter((r) => r.appCrust && r.sur != null);
   console.log(`  App v40 "frozen crust" calls: ${ac.length}; skin ≤ 0 °C in ${pct(ac.filter((r) => r.sur <= 0).length, ac.length)}, 5 cm soil frozen in ${pct(ac.filter((r) => r.st5 != null && r.st5 <= -0.5).length, ac.length)}`);
-  console.log(`  App v40 "thawed on top, frozen below" calls: ${at.length}; 5 cm soil frozen in ${pct(at.filter((r) => r.st5 <= -0.5).length, at.length)}, skin above 0 °C in ${pct(at.filter((r) => r.sur != null && r.sur > 0).length, at.length)}`);
   console.log('\nNot testable here: thaw over frozen ground (the probe reads no moisture while frozen), soil stickiness and water table.');
 }

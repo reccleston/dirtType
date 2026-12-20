@@ -131,10 +131,7 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail
     }
     if (surface.paved && wx.rain24 > 1 && hazard.risk < HAZARD_MIN) reasons.push('Road may be wet from recent rain');
     if (natural && wx.frozen) reasons.push(`Ground frozen (soil ≈ ${wx.soilTemp6.toFixed(1)} °C): firm but slippery`);
-    else if (natural && wx.thawOverFrozen) {
-      thaw = true;
-      reasons.push('Thawed on top but frozen below, so water can\'t drain: greasy mud');
-    } else if (natural && wx.thawing) {
+    else if (natural && wx.thawing) {
       thaw = true;
       reasons.push('Thawing after an overnight freeze, so the surface is greasy');
     } else if (natural && wx.crust) reasons.push(`Frozen on top only (surface ≈ ${wx.soilTemp.toFixed(1)} °C): slick, and the ground below isn't frozen`);

@@ -226,6 +226,7 @@ export class Series {
     // Frozen ground goes by the soil 6 cm down; the 0 cm value says whether the top is frozen. Checked against
     // NOAA soil stations (tools/soil-check.mjs --ideas): the 0 cm value alone called "frozen ground" when the soil
     // at 5 cm wasn't frozen 76% of the time (it was a frozen surface); 6 cm got that to 62%, catching as many.
+    // A frozen top over unfrozen soil is a crust: the stations' skin temperature was ≤ 0 °C in 94% of those calls.
     const soilAt = (k) => (this.soilT[k] ?? 5) + dT - shadeCold;
     const deepAt = (k) => (this.soilT6?.[k] != null ? this.soilT6[k] + dT - shadeCold * 0.5 : soilAt(k));
     const soilNow = soilAt(i), deepNow = deepAt(i);
@@ -233,8 +234,7 @@ export class Series {
     for (let k = Math.max(0, i - 18); k < i; k++) if (soilAt(k) <= -0.5) wasFrozen = true;
     const topFrozen = soilNow <= -0.5;
     const deepFrozen = deepNow <= -0.5;
-    // Firm frozen dirt needs both: a thawed top over frozen soil is mud that can't drain (spring mud season).
-    const frozenNow = topFrozen && deepFrozen;
+    const frozenNow = deepFrozen; // 6 cm alone catches more frozen hours than "top and 6 cm" (77% vs 70%)
     return {
       time: this.times[i],
       rain1h: this.precip[i] ?? 0,
@@ -253,8 +253,7 @@ export class Series {
       et24,
       frozen: frozenNow,
       crust: topFrozen && !deepFrozen, // frozen on top only: slippery, but the dirt below is as wet as before
-      thawing: !topFrozen && (wasFrozen || deepFrozen),
-      thawOverFrozen: !topFrozen && deepFrozen,
+      thawing: !topFrozen && wasFrozen,
     };
   }
 }
