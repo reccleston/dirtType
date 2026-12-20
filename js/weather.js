@@ -134,7 +134,7 @@ async function fetchSeries(lat, lon, asOf) {
   return { hourly: j.hourly, elevation: j.elevation }; // keep only what's used, for the device cache
 }
 
-class Series {
+export class Series {
   constructor(times, h, gridElevation) {
     this.times = times;
     this.gridElevation = gridElevation ?? null;
