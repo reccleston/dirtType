@@ -123,6 +123,43 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Ride replay: test real rides at home (2026-12-20, tools only, no app change)
+
+- **Why:** real-world testing means riding with dirtType open, then guessing afterwards why it said what it
+  said. Recording the ride with the Sensor Logger iPhone app (Location + Accelerometer, zip export) lets the
+  same ride be replayed through the model again and again at the desk, e.g. before and after a model change.
+- **Added `tools/ride-replay.mjs`:** reads a Sensor Logger export (zip or folder) and replays it:
+  - The GPS track goes through the app's own `assessPath` (50 m chunks, the ride's own times, weather as of
+    the ride day), the same way the app treats a loaded GPX route. Live riding without a route looks ahead
+    along the predicted trail instead; for the ground under you that gives the same model inputs.
+  - The accelerometer goes through the app's own `MotionSensor` (1 s RMS windows, its clock driven by the
+    recording) and `VibrationAnalyzer`, once per GPS fix and only off pavement, as `updateHere()` does.
+    iOS `Accelerometer.csv` is acceleration without gravity in m/s², the same as Safari's `acceleration`.
+  - It compares, per stretch: your notes (`notes.txt`: time, distance or clock time plus a ground word;
+    Sensor Logger annotations that start with a ground word count too), the model alone, the model plus
+    vibration, and with the app's own trip file (Save GPX) what the app actually showed. It lists the
+    disagreements in words and scores each against your notes. `--csv` writes per-second rows.
+  - Every outside request is saved to `replay-cache.json` next to the export, so a ride asks the servers
+    once (a 2 km ride: ~4 Overpass tiles, 1 weather, 2 elevation batches, a few soil lookups) and then
+    replays offline. Terrain PNG tiles are refused (node can't decode them), so elevation comes from
+    the app's existing Open-Meteo fallback. `--offline` never touches the network. No coordinates are
+    printed or written.
+- **Added `samples/replay-demo/`** (made by `tools/make-replay-sample.mjs`, all invented): a 1.8 km ride on
+  made-up trails with a street, tacky track, muddy creek trail and firm gravel, accelerometer shaped like
+  the app's simulator, notes, one annotation, a fake trip file and the cache of made-up server answers.
+- **Tested:** `node tools/ride-replay.mjs samples/replay-demo/demo-ride.zip --offline` runs with no
+  network: 16 requests answered from the cache. Model alone matched the notes on 19% of the distance,
+  model + vibration 39% (vibration turned the muddy creek from Soft to Muddy). Gravel reading 1.85×
+  harsher than usual stayed Tacky: vibration's position is relative to the ride's average prior, so it
+  only pulled halfway to Firm. That's the kind of thing to check on a real ride; the model is unchanged.
+- **First real run (fixes):** the replay cache saved binary answers as text, which broke OpenFreeMap's
+  vector tiles ("bad wire type"); it now keeps them as base64 and drops entries in the old format. An
+  Overpass server answering 200 with something other than JSON is no longer cached, and the tool prints
+  the error text it sent (on the first real ride both mirrors sent their XHTML error page; the
+  simplified OpenFreeMap map stood in).
+- **Privacy:** real rides go in `routes/` (git-ignored). `.gitignore` also ignores `*.zip`,
+  `replay-cache.json` and `dirttype-trip-*.gpx` anywhere except the demo folder.
+
 ## v36: the ride bar's back button is a round arrow (2026-12-20)
 
 - **Why:** on a narrow side panel (desktop window, v35 live) "‹ Details" plus ■ Stop and the percent pushed the
