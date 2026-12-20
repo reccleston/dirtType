@@ -5,10 +5,10 @@ import { getSoil } from './soil.js';
 import { getWeather } from './weather.js';
 import { getElevations } from './elevation.js';
 import { canopyWithin } from './canopy.js';
-import { bestWayFor, onAnyWay } from './lookahead.js';
+import { bestWayFor, onAnyWay, nearestWay } from './lookahead.js';
 import { pointAt, haversine, bearing } from './geo.js';
 import { prior, priorDist, fuse, summarize, fuseHazard } from './model.js';
-import { reportEvidence } from './reports.js';
+import { reportEvidence, trailOffset } from './reports.js';
 
 export const CHUNK = 50; // meters
 
@@ -28,7 +28,7 @@ function northShade(eN, eS) {
   return eN != null && eS != null ? Math.max(0, Math.min(0.8, ((eS - eN) / 120) * 3)) : 0;
 }
 
-export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null, soilWait = 1500, onWay = null, wayDist = 0, nearTags = null }) {
+export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null, soilWait = 1500, onWay = null, wayDist = 0, nearTags = null, wayId = null }) {
   const surface = blendOffWay(surfaceInfo(tags), onWay, wayDist, nearTags);
   const needShade = ctx?.shade === undefined; // a single spot: work out which way the ground faces here
   const dLat = 60 / 111000;
@@ -41,13 +41,15 @@ export async function assessPoint(p, { tags, slopePct = null, time, asOf, eviden
   ]);
   const c = { ...(ctx || {}), elevation: elev[0], canopy };
   if (needShade) c.shade = northShade(ns[0], ns[1]);
-  const a = { p, surface, soil, wxSeries, slopePct, ctx: c, evidence };
+  const a = { p, surface, soil, wxSeries, slopePct, ctx: c, evidence, wayId };
   return Object.assign(a, evaluate(a, time));
 }
 
 /** Run the model for an assessed spot at time t (cheap: no network). */
 export function evaluate(a, time) {
-  const pr = prior({ surface: a.surface, soil: a.soil, wxSeries: a.wxSeries, time, slopePct: a.slopePct, ctx: a.ctx });
+  const tw = trailWay(a);
+  const trail = tw ? trailOffset(tw.id, tw.tags?.name, a.p, time) : null;
+  const pr = prior({ surface: a.surface, soil: a.soil, wxSeries: a.wxSeries, time, slopePct: a.slopePct, ctx: a.ctx, trail });
   const reports = reportEvidence(a.p, time, {
     wetness: pr.factors.wetness ?? 0.3,
     rainSince: (t0) => a.wxSeries?.rainBetween(t0, time) ?? 0,
@@ -58,6 +60,14 @@ export function evaluate(a, time) {
   const priorSummary = summarize(pd);
   priorSummary.hazard = pr.hazard;
   return { prior: pr, reports, summary, priorSummary, time };
+}
+
+/** The mapped trail an assessed spot is on (for per-trail corrections): the way it was assessed on, else the nearest. */
+export function trailWay(a) {
+  if (a.trailWay === undefined) {
+    a.trailWay = (a.wayId != null && graph.ways.get(a.wayId)) || nearestWay(a.p, 20)?.way || null;
+  }
+  return a.trailWay;
 }
 
 /** Hour-by-hour predictions for an assessed spot */
@@ -102,10 +112,11 @@ export async function assessPath(path, opts) {
     Array.from({ length: n }, async (_, i) => {
       const d0 = bounds[i], d1 = bounds[i + 1], dm = (d0 + d1) / 2;
       const mid = mids[i];
-      let tags = opts.tagsAt?.(dm);
+      let tags = opts.tagsAt?.(dm), wayId = null;
       if (!tags && path.wayIds) {
         const seg = Math.max(0, path.cum.findIndex((c) => c >= dm) - 1);
-        tags = graph.ways.get(path.wayIds[Math.min(seg, path.wayIds.length - 1)])?.tags;
+        wayId = path.wayIds[Math.min(seg, path.wayIds.length - 1)];
+        tags = graph.ways.get(wayId)?.tags;
       }
       let onWay = null, wayDist = 0, nearTags = null;
       if (!tags) {
@@ -114,7 +125,7 @@ export async function assessPath(path, opts) {
         const pa = pointAt(path.points, path.cum, Math.max(0, dm - 20)), pb = pointAt(path.points, path.cum, Math.min(total, dm + 20));
         const bw = bestWayFor(mid, haversine(pa, pb) > 5 ? bearing(pa, pb) : null, 40, opts.mode);
         if (bw) {
-          tags = bw.way.tags;
+          tags = bw.way.tags; wayId = bw.way.id;
           // Drawn routes have a point every ~30 m and cut corners, so allow ~10 m of slack.
           const any = onAnyWay(mid, 10);
           onWay = any ? any.p : 0; wayDist = any ? any.dist : bw.dist; nearTags = any?.tags ?? null;
@@ -133,7 +144,7 @@ export async function assessPath(path, opts) {
       }
       const etaS = opts.etaAt ? opts.etaAt(dm) : speed > 0.5 ? d0 / speed : 0;
       const eleMid = elev[i] != null && elev[i + 1] != null ? (elev[i] + elev[i + 1]) / 2 : elev[i];
-      const a = await assessPoint(mid, { tags, slopePct, time: time + etaS * 1000, asOf, ctx: { elevation: eleMid, shade }, soilWait: opts.soilWait, onWay, wayDist, nearTags });
+      const a = await assessPoint(mid, { tags, slopePct, time: time + etaS * 1000, asOf, ctx: { elevation: eleMid, shade }, soilWait: opts.soilWait, onWay, wayDist, nearTags, wayId });
       if (opts.hours) a.timeline = timeline(a, opts.timelineStart ?? time, opts.hours);
       if (++done % 20 === 0) opts.onProgress?.(`Checking soil and weather… ${Math.round((done / n) * 100)}%`);
       return Object.assign(a, { d0, d1, ele: eleMid, eta: etaS, tags, mapLoading, points: sliceBetween(path, d0, d1) });
@@ -169,7 +180,7 @@ export async function assessWaysInView(bounds, { time, asOf, limit = 600 }) {
   const mids = ways.map(({ pts }) => pts[Math.floor(pts.length / 2)]);
   const elev = await getElevations(mids);
   return Promise.all(ways.map(async ({ way, pts }, i) => {
-    const a = await assessPoint(mids[i], { tags: way.tags, time, asOf, ctx: { elevation: elev[i] } });
+    const a = await assessPoint(mids[i], { tags: way.tags, time, asOf, ctx: { elevation: elev[i] }, wayId: way.id });
     return Object.assign(a, { way, pts, tags: way.tags });
   }));
 }

@@ -123,6 +123,40 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v35: per-trail corrections learned from your reports (2026-12-20)
+
+- **Why:** from the ideas list ("this trail is always wetter than predicted"). A spring, a clay band or a sunny
+  ridge that the soil map and weather grid miss shows up again and again in reports on the same trail.
+- **How:**
+  - A report now saves the OSM way id and the trail's name (`way`, `name`). Right after a dirt report (Firm to
+    Sloppy), the app assesses that spot and saves the prior's mean on the ladder before reports and before any
+    trail correction (`pm`, from the new `prior().rawMean`). `pm` is null when the comparison means nothing: no
+    weather, a road, a surface that isn't natural ground, or frozen ground.
+  - `reports.computeOffset`: the misses (reported level − `pm`) on one trail, averaged per day so one ride's
+    taps count once, weighted by age (half-life 120 days), and shrunk toward 0 with 2 pseudo-days. It needs
+    3 different days, is capped at ±1.5 levels, and is ignored under ±0.15. "One trail" is the same way id, or
+    the same name within 3 km (a trail is often split into several OSM ways).
+  - `assess.evaluate` finds the trail for each spot (the way it was assessed on, else the nearest within 20 m)
+    and passes `trailOffset(...)` to `prior()`, which adds it to the mean on natural, unfrozen ground and gives
+    a reason. Results are cached per trail and day, and recomputed when reports change.
+  - Settings shows "learning N trails" next to the report count. Clearing reports clears the corrections.
+- **Guesses, to tune with real rides:** 3 days, 2 pseudo-days of shrinkage, 120-day half-life, the ±1.5 cap,
+  3 km for names. The offset is the same whether the ground is dry or wet; a trail that only runs wetter after
+  rain will also read slightly wetter on dry days. Scaling it by wetness is the obvious next step once there
+  is data to tell.
+- **Not done:** reports from before v35 have no `pm`, so they don't count (filling them in would mean asking
+  Open-Meteo for past weather). A report made with no weather data (no signal and nothing cached) never counts.
+- **Tested:**
+  - `node tools/trail-check.mjs` (new, offline): 18 checks, including one day counting once, other trails,
+    Road, Icy and unnoted reports ignored, same-name pieces within 3 km joined and 10 km apart kept apart,
+    ageing, the cap, misses that cancel out, saved reports through localStorage, and `prior()` moving only on
+    dirt, never below Firm, with the reason text. All pass.
+  - Desktop Chromium at phone size with every outside request blocked (Leaflet served from a local copy): a
+    made-up trail injected into the graph, a map tap, then a Muddy report. The saved report carried the way id
+    and name, and `pm: null` because weather was blocked, as intended. Through `assessPoint` with 4 days of
+    +1.5 misses, the prior moved by +1.0 with the reason listed, both by way id and by nearest way, and not at
+    a spot 2 km away. No console errors. Not tried with live weather or on a phone.
+
 ## v34: smooth test-ride playback, speeds up to 20× (2026-12-20)
 
 - **Why:** the rider arrow jumped once a second during a test ride (the replay sent one fix a second and the
@@ -884,7 +918,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 
 - Test on a real iPhone ride: tune vibration for a handlebar mount versus a pocket.
 - Done in v27: offline pre-download of an area or route. Done in v30: an offline vector background map (OpenFreeMap). Next for it: road and trail names.
-- Learn per-trail corrections from reports, such as "this trail is always wetter than predicted".
+- Done in v35: per-trail corrections from reports. Next: tune the guesses with real rides, maybe scale by wetness.
 - Native iOS wrapper if screen-off tracking is needed.
 - Validate the dirt/frost side of the surface model too (soil temperature networks such as SCAN/USCRN), not just pavement.
 - Done in v27: compare BRouter alternatives and show 3 routes, best first.

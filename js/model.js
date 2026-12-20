@@ -66,9 +66,10 @@ function moistureWetness(sm, soil) {
  * Prior from static and weather inputs.
  * inputs: { surface (from osm.surfaceInfo), soil, wxSeries, time, slopePct,
  *          ctx: { elevation, shade (0..1, north-facing), bridge } }
- * Returns { mean, sigma, roadProb, hazard, ice, reasons[], factors{} }
+ * trail: { offset, days } learned from your reports on this trail (reports.trailOffset), or null
+ * Returns { mean, rawMean (before the trail correction), sigma, roadProb, hazard, ice, reasons[], factors{} }
  */
-export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {} }) {
+export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail = null }) {
   const reasons = [];
   const factors = {};
 
@@ -147,6 +148,14 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {} }) {
   let mean = clamp(4.4 * susc * Math.pow(wetness, 0.9), 0, 4);
   if (!natural && surface.susceptibility < 0.35) mean *= 0.7; // gravel and rock rarely get truly muddy
   if (thaw) mean = clamp(mean + 0.8 * susc, 0, 4);
+  const rawMean = mean;
+  // Your reports on this trail say it's usually wetter or drier than all of the above predicts.
+  if (trail?.offset && natural && !wx?.frozen) {
+    mean = clamp(mean + trail.offset, 0, 4);
+    factors.trail = trail.offset;
+    const lv = Math.abs(trail.offset);
+    reasons.push(`Your reports on ${trail.days} days: this trail runs ${trail.offset > 0 ? 'wetter' : 'drier'} than predicted (${trail.offset > 0 ? '+' : '−'}${lv.toFixed(1)} level)`);
+  }
   if (natural && wx?.frozen) mean = Math.min(mean, 0.2); // water locked up as ice: frozen dirt is hard
 
   let sigma = 0.55;
@@ -158,7 +167,7 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {} }) {
   const roadProb = surface.pavedProb ?? (surface.paved ? 0.97 : 0);
   if (!surface.known && roadProb >= 0.5 && roadProb < 0.9) reasons.push(`Surface not mapped; ${Math.round(roadProb * 100)}% likely paved for this kind of way`);
 
-  return { mean, sigma, roadProb, hazard, ice: factors.ice ?? null, reasons, factors };
+  return { mean, rawMean, sigma, roadProb, hazard, ice: factors.ice ?? null, reasons, factors };
 }
 
 /** Turn a prior into a discrete distribution over [firm..sloppy, road] */

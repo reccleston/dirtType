@@ -13,19 +13,41 @@ export function loadReports() {
   // v1 saved "Frozen" as level 5. Level 5 is now Road, so convert old ones to the Icy flag.
   let changed = false;
   for (const r of all) if (!r.v) { if (r.level === 5) r.level = 'icy'; r.v = 2; changed = true; }
-  if (changed) localStorage.setItem(KEY, JSON.stringify(all));
+  if (changed) saveAll(all);
   return all;
 }
 
-export function addReport({ lat, lon, level, t = Date.now(), source = 'live' }) {
+export function addReport({ lat, lon, level, t = Date.now(), source = 'live', way = null, name = null }) {
   const all = loadReports();
-  all.push({ lat, lon, level, t, source, v: 2 });
-  localStorage.setItem(KEY, JSON.stringify(all));
+  const r = { lat, lon, level, t, source, v: 2 };
+  if (way != null) r.way = way; // OSM way id of the trail you were on, for per-trail corrections
+  if (name) r.name = name; // the trail's name, so other mapped pieces of the same trail count too
+  all.push(r);
+  saveAll(all);
   return all;
+}
+
+/**
+ * Note what the model said when you made a report (its prior, before your reports and any per-trail correction).
+ * pm: prior mean on the dirt ladder, or null when the comparison isn't meaningful (road, frozen, no weather).
+ */
+export function noteModel(t, pm) {
+  const all = loadReports();
+  const r = all.find((x) => x.t === t);
+  if (!r) return;
+  r.pm = pm == null ? null : Math.round(pm * 100) / 100;
+  saveAll(all);
 }
 
 export function clearReports() {
   localStorage.removeItem(KEY);
+  version++;
+}
+
+let version = 0; // bumped on every change, so trail corrections recompute
+function saveAll(all) {
+  localStorage.setItem(KEY, JSON.stringify(all));
+  version++;
 }
 
 export function exportReports() {
@@ -57,4 +79,68 @@ export function reportEvidence(p, t, { wetness = 0.3, rainSince = () => 0 } = {}
     );
   }
   return out;
+}
+
+// ---------- Per-trail corrections ----------
+// On a trail you ride often, your reports show whether it tends to be wetter or drier than the model predicts
+// (a spring, a clay band, a sunny ridge the soil map misses). Each report saved with the model's prior gives one
+// "miss": your level minus the prior. The misses on one trail, one per day, averaged and shrunk toward zero,
+// become an offset on the dirt ladder for that trail.
+// GUESSES, not yet checked against real rides: the numbers below.
+export const TRAIL = {
+  minDays: 3, // "ridden often": misses from at least this many different days before any correction
+  shrink: 2, // pseudo-days of "no correction", so 3 days of +1 give +0.6, not +1
+  halfLifeDays: 120, // older days count less (trails change: drainage work, a new reroute, the season)
+  max: 1.5, // never move the prior more than 1.5 levels
+  nameKm: 3, // other pieces of a trail with the same name count within this distance
+};
+
+let cache = { version: -1, map: new Map() };
+
+/**
+ * Correction for the trail at p (OSM way id and name; either may be null) at time t.
+ * Returns { offset, days } or null when there isn't enough to go on.
+ */
+export function trailOffset(wayId, name, p, t = Date.now()) {
+  if (wayId == null && !name) return null;
+  if (cache.version !== version) cache = { version, map: new Map() };
+  const key = `${wayId}|${name || ''}|${Math.round(p.lat * 50)}:${Math.round(p.lon * 50)}|${Math.floor(t / 864e5)}`;
+  if (cache.map.has(key)) return cache.map.get(key);
+  const out = computeOffset(loadReports(), wayId, name, p, t);
+  cache.map.set(key, out);
+  return out;
+}
+
+export function computeOffset(reports, wayId, name, p, t = Date.now(), cfg = TRAIL) {
+  const days = new Map(); // day -> [misses]
+  for (const r of reports) {
+    if (typeof r.level !== 'number' || r.level > 4 || r.pm == null || r.t > t + 60e3) continue;
+    const same = (wayId != null && r.way === wayId) || (name && r.name === name && haversine(p, r) < cfg.nameKm * 1000);
+    if (!same) continue;
+    const day = Math.floor(r.t / 864e5);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(r.level - r.pm);
+  }
+  if (days.size < cfg.minDays) return null;
+  let sw = 0, swr = 0;
+  for (const [day, misses] of days) {
+    const ageDays = Math.max(0, t / 864e5 - day);
+    const w = Math.pow(0.5, ageDays / cfg.halfLifeDays);
+    sw += w;
+    swr += w * (misses.reduce((a, b) => a + b, 0) / misses.length);
+  }
+  const offset = Math.max(-cfg.max, Math.min(cfg.max, swr / (sw + cfg.shrink)));
+  return Math.abs(offset) < 0.15 ? { offset: 0, days: days.size } : { offset, days: days.size };
+}
+
+/** How many trails have enough reports for a correction (for the reports line in Settings). */
+export function trailsLearned(reports = loadReports()) {
+  const days = new Map(); // trail key -> Set of days
+  for (const r of reports) {
+    if (typeof r.level !== 'number' || r.level > 4 || r.pm == null || (r.way == null && !r.name)) continue;
+    const k = r.name || `way ${r.way}`;
+    if (!days.has(k)) days.set(k, new Set());
+    days.get(k).add(Math.floor(r.t / 864e5));
+  }
+  return [...days.values()].filter((d) => d.size >= TRAIL.minDays).length;
 }
