@@ -42,41 +42,79 @@ export class ReplaySource {
   constructor(points, onFix, { speedup = 5, pace = 5, onEnd } = {}) {
     this.points = points; this.onFix = onFix; this.onEnd = onEnd;
     this.cum = cumulative(points);
-    this.speedup = speedup; this.pace = pace;
+    this._speedup = speedup; this.pace = pace;
     this.along = 0; this.timer = null; this.simT = Date.now();
     this.hasTimes = points.every((p) => p.t);
+    // Between fixes the rider moves at a steady rate from (along, baseT), so the map can draw it every frame.
+    this.baseT = 0; this.rate = 0; // m per real ms
+    this.vary = 0; // slow wander in speed (±15%) so a steady pace doesn't look robotic
   }
   get length() { return this.cum[this.cum.length - 1]; }
 
   get paused() { return this.timer == null; }
   get ended() { return this.along >= this.length; }
 
+  get speedup() { return this._speedup; }
+  set speedup(v) {
+    if (!this.paused) { const now = performance.now(); this.along = this.alongAt(now); this.baseT = now; }
+    this.rate *= v / (this._speedup || 1);
+    this._speedup = v;
+  }
+
+  /** Where the rider is (m along the track) at performance.now() time t, between fixes. */
+  alongAt(t = performance.now()) {
+    if (this.paused) return this.along;
+    return Math.min(this.length, this.along + this.rate * Math.max(0, t - this.baseT));
+  }
+
   start() {
     this.stop();
     if (this.ended) this.along = 0; // play again from the top
+    this.baseT = performance.now();
+    this.rate = 0;
     this.timer = setInterval(() => this.tick(), 1000);
     this.tick();
   }
-  stop() { clearInterval(this.timer); this.timer = null; }
-  pause() { this.stop(); }
+  stop() { clearInterval(this.timer); this.timer = null; this.rate = 0; }
+  /** Stop where the rider is drawn now, and say so with a fix. */
+  pause() {
+    if (this.paused) return;
+    this.along = this.alongAt();
+    this.stop();
+    this.seek(this.along, { scrub: false });
+  }
   resume() { if (this.paused) this.start(); }
 
   /** Jump to a distance along the track (for scrubbing). Emits a fix right away. */
-  seek(d) {
+  seek(d, { scrub = true } = {}) {
     d = Math.max(0, Math.min(this.length, d));
     const back = pointAt(this.points, this.cum, Math.max(0, d - 10));
     const fwd = pointAt(this.points, this.cum, Math.min(this.length, Math.max(d, 10)));
-    this.along = d;
+    this.along = d; this.baseT = performance.now();
     const p = pointAt(this.points, this.cum, d);
     this.onFix({
       lat: p.lat, lon: p.lon, speed: this.pace, heading: bearing(d >= 10 ? back : p, d >= 10 ? p : fwd),
-      accuracy: 5, t: Date.now(), simulated: true, scrub: true, along: d,
+      accuracy: 5, t: Date.now(), simulated: true, scrub, along: d,
     });
   }
 
+  /** Once a second: move to where the steady glide has reached, emit a fix, and set the speed for the next second. */
   tick() {
-    const dtSim = this.speedup; // seconds of simulated time per real second
-    let speed = this.pace * (0.85 + Math.random() * 0.3);
+    const now = performance.now();
+    const prevAlong = this.along;
+    const prevPt = pointAt(this.points, this.cum, prevAlong);
+    this.along = this.alongAt(now);
+    this.simT += (now - this.baseT) * this._speedup;
+    this.baseT = now;
+    let ended = false;
+    if (this.along >= this.length) {
+      this.along = this.length;
+      this.stop();
+      ended = true;
+    }
+    // Speed for the coming second
+    this.vary = 0.8 * this.vary + 0.2 * (Math.random() - 0.5) * 0.3;
+    let speed = this.pace * (1 + this.vary);
     if (this.hasTimes) {
       // Speed from the recorded track around here
       const i = Math.max(1, this.cum.findIndex((c) => c >= this.along));
@@ -84,20 +122,13 @@ export class ReplaySource {
       const dt = (b.t - a.t) / 1000;
       if (dt > 0) speed = Math.min(20, haversine(a, b) / dt);
     }
-    const prevPt = pointAt(this.points, this.cum, this.along);
-    this.along += speed * dtSim;
-    this.simT += dtSim * 1000;
-    let ended = false;
-    if (this.along >= this.length) {
-      this.along = this.length;
-      this.stop();
-      ended = true;
-    }
+    if (!ended) this.rate = (speed * this._speedup) / 1000;
     const p = pointAt(this.points, this.cum, this.along);
     const jitter = () => (Math.random() - 0.5) * 0.00002; // ~1-2 m GPS noise
     this.onFix({
       lat: p.lat + jitter(), lon: p.lon + jitter(),
-      speed, heading: bearing(prevPt, p), accuracy: 5, t: Date.now(), simulated: true, along: this.along,
+      speed, heading: bearing(this.along > prevAlong ? prevPt : pointAt(this.points, this.cum, Math.max(0, this.along - 10)), p),
+      accuracy: 5, t: Date.now(), simulated: true, along: this.along, smooth: !ended,
     });
     if (ended) this.onEnd?.();
   }

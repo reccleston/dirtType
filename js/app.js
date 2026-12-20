@@ -14,7 +14,7 @@ import { addReport, loadReports, clearReports, exportReports } from './reports.j
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
 import { drawDistWave } from './wave.js';
-import { haversine, fmtDist, slice, bearing } from './geo.js';
+import { haversine, fmtDist, slice, bearing, pointAt } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 import { vectorBaseLayer } from './basemap.js';
 
@@ -42,7 +42,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v33 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v34 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -100,7 +100,7 @@ let youMarker = null;
 
 function youIcon(heading) {
   const rot = heading ?? 0;
-  const arrow = heading != null ? `<path d="M11 1 L16 12 L11 9.5 L6 12 Z" fill="#fff" transform="rotate(${rot} 11 11)"/>` : '';
+  const arrow = heading != null ? `<path class="you-arrow" d="M11 1 L16 12 L11 9.5 L6 12 Z" fill="#fff" transform="rotate(${rot} 11 11)"/>` : '';
   return L.divIcon({
     className: '',
     iconSize: [22, 22],
@@ -180,10 +180,14 @@ function onFix(fix) {
   state.prevFix = state.fix;
   state.fix = fix;
 
-  if (!youMarker) makeYouMarker(fix);
-  else { youMarker.setLatLng([fix.lat, fix.lon]); youMarker.setIcon(youIcon(fix.speed > 0.8 || fix.scrub ? fix.heading : null)); }
+  if (fix.smooth && youMarker) glideRider(); // a playing test ride: the rider is drawn every frame (see glideRider)
+  else {
+    stopGlide();
+    if (!youMarker) makeYouMarker(fix);
+    else { youMarker.setLatLng([fix.lat, fix.lon]); youMarker.setIcon(youIcon(fix.speed > 0.8 || fix.scrub ? fix.heading : null)); }
+    if (state.follow) map.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 16), { animate: false });
+  }
   renderSimBar();
-  if (state.follow) map.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 16), { animate: false });
 
   ensureArea(fix, 2500).then(() => mapMsg(null)).catch(() => mapMsg("Couldn't load trail map (offline?)"));
 
@@ -349,6 +353,56 @@ const scrub = { active: false, lastSeek: 0, pending: null, timer: null, pointer:
 
 function makeYouMarker(fix) {
   youMarker = L.marker([fix.lat, fix.lon], { icon: youIcon(fix.heading), zIndexOffset: 1000 }).addTo(map);
+}
+
+// ---------- Smooth test ride ----------
+// The ride's fixes come once a second (the terrain work runs then). In between, the rider glides along the
+// route every frame at the ride's speed, the arrow turns smoothly, and the map moves with it (sub-pixel, so
+// the rider sits still in the middle while the ground slides by).
+const glide = { raf: 0, heading: null, lastT: 0, moveEndT: 0 };
+function glideRider() {
+  const src = state.source;
+  if (!(src instanceof ReplaySource) || src.paused || !youMarker) return;
+  if (state.follow && map.getZoom() < 16) map.setView([state.fix.lat, state.fix.lon], 16, { animate: false });
+  if (!glide.raf) { glide.lastT = performance.now(); glide.raf = requestAnimationFrame(glideFrame); }
+}
+/** Keep the map centered on the rider without Leaflet's whole-pixel panning. Tiles and lines catch up twice a second. */
+function followRider(layerPt, now) {
+  const off = layerPt.subtract(map.containerPointToLayerPoint(map.getSize().divideBy(2)));
+  if (Math.abs(off.x) > map.getSize().x / 2 || Math.abs(off.y) > map.getSize().y / 2) {
+    map.setView(map.layerPointToLatLng(layerPt), map.getZoom(), { animate: false }); glide.moveEndT = now; return;
+  }
+  if (Math.abs(off.x) < 0.01 && Math.abs(off.y) < 0.01) return;
+  map._rawPanBy(off); // Leaflet 1.9's own unrounded pan; panBy() rounds to whole pixels and fires moveend each time
+  map.fire('move');
+  if (now - glide.moveEndT > 400) { glide.moveEndT = now; map.fire('moveend'); }
+}
+function stopGlide() { cancelAnimationFrame(glide.raf); glide.raf = 0; glide.heading = null; }
+function glideFrame(now) {
+  glide.raf = 0;
+  const src = state.source;
+  if (!(src instanceof ReplaySource) || src.paused || !youMarker || scrub.active) { glide.heading = null; return; }
+  const d = src.alongAt(now);
+  const p = pointAt(src.points, src.cum, d);
+  youMarker.setLatLng([p.lat, p.lon]);
+  // Leaflet snaps markers to whole pixels; place it exactly so it doesn't wobble against the panning map.
+  const el = youMarker.getElement();
+  if (!map._animatingZoom) {
+    const pt = map.project([p.lat, p.lon]).subtract(map.getPixelOrigin());
+    if (el) L.DomUtil.setPosition(el, pt);
+    if (state.follow) followRider(pt, now);
+  }
+  // Heading: along the route around here (wider look at higher speeds), eased so corners turn rather than snap
+  const span = Math.max(8, Math.min(40, src.rate * 400));
+  const target = bearing(pointAt(src.points, src.cum, Math.max(0, d - span)), pointAt(src.points, src.cum, Math.min(src.length, d + span)));
+  const dt = Math.min(100, now - glide.lastT); glide.lastT = now;
+  if (glide.heading == null) glide.heading = target;
+  else glide.heading += ((((target - glide.heading) % 360) + 540) % 360 - 180) * (1 - Math.exp(-dt / 120));
+  let arrow = el?.querySelector('.you-arrow');
+  if (el && !arrow) { youMarker.setIcon(youIcon(glide.heading)); arrow = youMarker.getElement().querySelector('.you-arrow'); }
+  arrow?.setAttribute('transform', `rotate(${glide.heading.toFixed(1)} 11 11)`);
+  setRideLabel(d, src.length);
+  glide.raf = requestAnimationFrame(glideFrame);
 }
 
 function beginScrub() {
@@ -1027,11 +1081,12 @@ $('btnPick').onclick = () => {
   if (window.innerWidth < 900) $('tools').classList.add('hidden');
 };
 // Rider speed for previews: the chip in the ride bar cycles it; Settings › Test rides has the same setting
-const SPEEDS = [1, 5, 10, 25, 50, 100];
+const SPEEDS = [1, 2, 5, 10, 20]; // 20× at most: faster skips past the terrain before you can read it
 function setSpeed(v) {
+  if (!SPEEDS.includes(v)) v = SPEEDS.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a)); // e.g. an old 100×
   $('speedup').value = String(v);
   $('simSpeed').textContent = `${v}×`;
-  $('simSpeed').classList.toggle('fast', v >= 25);
+  $('simSpeed').classList.toggle('fast', v >= 10);
   if (state.source instanceof ReplaySource) state.source.speedup = v;
 }
 $('speedup').onchange = () => setSpeed(+$('speedup').value);
