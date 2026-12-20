@@ -123,6 +123,31 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v29: a sideways layout for phones (2026-12-19)
+
+- **Seen in v28 testing:** sideways on a phone, the upright layout is taller than the 402 pt screen. The bottom bar
+  went off screen, and the Dynamic Island covered the left edge of the map.
+- **Fix** (`styles.css`, a media query for a sideways screen under 520 pt tall):
+  - The map fills the left. The top card, Trail ahead and the bottom bar stack in a column on the right
+    (360 pt, or 42% of the width).
+  - The top card and waveform are smaller, Trail ahead takes the space left and scrolls if it must, and the
+    bottom bar is tighter.
+  - Left and right safe-area padding keep everything clear of the Dynamic Island on either side.
+  - Settings opens as a full-height panel over the right column. A→B opens as a full-height sheet on the right,
+    always open, with no peek handle (the same as on a computer).
+  - Messages show over the map, not the column (`toast()` in `js/app.js` skips its above-the-strip position
+    when sideways).
+  - Upright and on a computer nothing changes.
+- **Checked in the iOS Simulator** (iPhone 18 Pro, home-screen app):
+  - Sideways with the camera on the left, then on the right: the bottom bar is fully on screen and nothing sits
+    under the camera.
+  - Settings opens down the right side, scrolls and closes. A→B shows A, B, Travel, Leave, the Road/Dirt
+    switch and Analyze in one screen.
+  - Turned back upright: the same as v28.
+- **Seen, not fixed:** after turning the phone, thin seams can show between map tiles until the map is moved to
+  a new area. It's a Safari drawing quirk with Leaflet tiles. Two tries didn't clear it (rounding the map's
+  position after a resize, and tiles half a pixel larger), so both were taken out.
+
 ## v28: the home-screen app now fills the screen (2026-12-19)
 
 - **Seen:** opened from the iPhone home screen, v27 left an empty band (about 90 pt) under the bottom bar.

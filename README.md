@@ -10,6 +10,7 @@ Open **https://reccleston.github.io/dirtType/** in your phone's browser. There's
 
 - **iPhone (Safari):** tap Share → *Add to Home Screen*.
 - **Android (Chrome):** tap ⋮ → *Add to Home screen* (or *Install app*).
+- **Sideways:** on a phone the map fills the left and the readouts move to a column on the right.
 - **Any computer:** it runs in any modern browser, which is handy for planning a route. Live GPS and vibration need a phone.
 
 It works anywhere you have signal. The app and the map tiles you've already seen also work offline.

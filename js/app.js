@@ -41,7 +41,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v28 · 2026-12-19'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v29 · 2026-12-19'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1190,7 +1190,8 @@ function toast(msg) {
   t.textContent = msg; t.classList.remove('hidden');
   // Sit just above the Trail ahead graph so it never covers the ride controls or the graph you're dragging.
   const sw = $('stripWrap').getBoundingClientRect();
-  t.style.bottom = sw.height && innerWidth < 900 ? `${Math.round(innerHeight - sw.top + 10)}px` : '';
+  const sideways = matchMedia('(orientation: landscape) and (max-height: 520px)').matches; // the strip is in the side column then
+  t.style.bottom = sw.height && innerWidth < 900 && !sideways ? `${Math.round(innerHeight - sw.top + 10)}px` : '';
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
 }
