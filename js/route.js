@@ -28,10 +28,24 @@ export async function planRoute(a, b, profileKey, signal, alt = 0, vias = [], te
 
   const ll = [a, ...vias, b].map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join('|');
   const u = `https://brouter.de/brouter?lonlats=${ll}&profile=${brouter}&alternativeidx=${vias.length ? 0 : alt}&format=geojson`;
-  const res = await fetch(u, { signal });
-  const text = await res.text();
+  // brouter.de is free and shared: when it's busy it kills requests ("thread-priority-watchdog") or says 503/429.
+  // Try again twice, gently (2 s, then 5 s), before giving up.
+  let res, text;
+  for (let attempt = 0; ; attempt++) {
+    res = await fetch(u, { signal });
+    text = await res.text();
+    const busy = res.status === 429 || res.status === 503 || /watchdog|too many|busy|overload/i.test(text.slice(0, 200));
+    if (!busy || attempt >= 2) break;
+    await new Promise((ok, no) => {
+      const t = setTimeout(ok, attempt ? 5000 : 2000);
+      signal?.addEventListener('abort', () => { clearTimeout(t); no(new DOMException('Aborted', 'AbortError')); }, { once: true });
+    });
+  }
   if (!res.ok || text.trim().startsWith('Error') || !text.trim().startsWith('{')) {
-    throw new Error(text.slice(0, 160).replace(/\s+/g, ' ') || `Routing failed (${res.status})`);
+    const err = new Error(text.slice(0, 160).replace(/\s+/g, ' ') || `Routing failed (${res.status})`);
+    err.busy = res.status === 429 || res.status === 503 || /watchdog|too many|busy|overload/i.test(text.slice(0, 200));
+    if (err.busy) err.message = 'The routing service is busy right now. Try again in a minute.';
+    throw err;
   }
   const f = JSON.parse(text).features[0];
   const props = f.properties;

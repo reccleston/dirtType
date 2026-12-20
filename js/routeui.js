@@ -130,6 +130,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (!st.gpx && (!st.A || !st.B)) { toast('Set both A and B first'); return; }
     st.ctrl?.abort();
     st.ctrl = new AbortController();
+    st.altsBusy = 0;
     const profile = $('rpProfile').value;
     const depart = $('rpDepart').value ? new Date($('rpDepart').value).getTime() : Date.now();
     const start = Math.floor(depart / 3600e3) * 3600e3;
@@ -175,6 +176,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         const terr = terrainOn() ? st.terrain : null;
         const keyFor = (t) => JSON.stringify([st.A.lat, st.A.lon, st.B.lat, st.B.lon, profile, depart, t]);
         const key = keyFor(terr);
+        st.altsBusy = 0;
         const fetchAlt = async (k, have, t = terr) => {
           try {
             const r = await planRoute(st.A, st.B, profile, st.ctrl.signal, k, [], t);
@@ -186,6 +188,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
             have.push({ route: r, chunks: ch });
           } catch (e) {
             if (e.name === 'AbortError') throw e;
+            if (e.busy) st.altsBusy++;
             console.warn('alternative route', k, e.message); // no alternative there, or the router is busy: fine
           }
         };
@@ -193,15 +196,17 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
           if (st.baseAlts.has(key)) { for (const b of st.baseAlts.get(key)) if (!sameRoute(b.route, route)) st.alts.push(b); } // seen before (back to the original, or the switch flipped back): no need to ask again
           else {
             for (const k of [1, 2]) { status(`Comparing other routes… ${k} of 2`); await fetchAlt(k, st.alts); }
-            st.baseAlts.set(key, st.alts.slice());
+            if (!st.altsBusy) st.baseAlts.set(key, st.alts.slice()); // don't remember a set the busy server cut short
           }
         } else {
           if (!st.baseAlts.has(key)) {
             const base = [];
             for (const k of [0, 1, 2]) { status(`Getting the original routes to compare… ${k + 1} of 3`); await fetchAlt(k, base); }
-            st.baseAlts.set(key, base);
+            if (!st.altsBusy) st.baseAlts.set(key, base);
+            else st.baseAlts.set('tmp', base);
           }
-          for (const b of st.baseAlts.get(key)) if (!sameRoute(b.route, route)) st.alts.push(b);
+          for (const b of st.baseAlts.get(key) || st.baseAlts.get('tmp') || []) if (!sameRoute(b.route, route)) st.alts.push(b);
+          st.baseAlts.delete('tmp');
         }
         // Are road and dirt routes really different here? Ask for the other side's first choice once (one request)
         // and compare. In town over a short way there's often no dirt to choose from.
@@ -226,9 +231,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       if (st.gpx) { st.full = st.res; if (st.seg) st.res = segmentResult(st.seg.d0, st.seg.d1); }
       st.departRow = Math.round((depart - start) / 3600e3);
       const noWx = st.res.chunks.filter((c) => !c.wxSeries).reduce((s, c) => s + (c.d1 - c.d0), 0);
-      status(noWx > 0
+      const busyNote = st.altsBusy && st.alts.length < 3 && !st.gpx
+        ? `⚠︎ The routing service was busy, so ${st.alts.length < 2 ? 'only one route is' : 'only ' + st.alts.length + ' routes are'} shown. Tap Analyze again in a minute for the other options.`
+        : '';
+      status(busyNote || (noWx > 0
         ? `⚠︎ No weather data for ${fmtDist(noWx)} of this route (the weather service may be busy), so those parts ignore rain, frost and ice. Try Analyze again in a minute.`
-        : '');
+        : ''));
       $('rpResults').classList.remove('hidden');
       render();
       if (narrow()) $('routePanel').classList.add('peek'); // phone: show the whole route first; tap the title for details

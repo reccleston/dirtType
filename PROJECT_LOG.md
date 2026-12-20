@@ -123,6 +123,23 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## A→B: other options went missing when the routing service was busy (2026-12-19, v27)
+
+- **Seen:** the owner planned a ~24 km route and got only one route, with no options and no message.
+- **Cause:** brouter.de is free and shared. Under load it refuses requests with "operation killed by
+  thread-priority-watchdog" (HTTP 400). A check with three requests on an unrelated city route got 2 of the 3
+  refused. Alternative routes were fetched in a `try` that only logged to the console, so they silently
+  disappeared.
+- **Fix:**
+  - `planRoute` retries a busy reply (watchdog, 429, 503 or "busy") twice, gently: after 2 s, then 5 s. An
+    error that is still busy is marked `busy`, with a plain message.
+  - The route panel counts busy alternatives and says "The routing service was busy, so only one route is
+    shown. Tap Analyze again in a minute for the other options."
+  - A set cut short isn't remembered, so the next Analyze asks again.
+- **Checked** with a fake BRouter that refuses alternatives like the real one:
+  - Busy once: each alternative was retried once and all 3 routes showed with no warning.
+  - Busy always: 3 tries each, the one route was still shown, and the warning appeared.
+
 ## A→B: Road / Dirt sliding switch (2026-12-19, v27)
 
 - **Ask:** a sliding switch for A→B routes between Road and Dirt. Road shows 3 road-heavy routes and the best of
