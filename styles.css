@@ -50,6 +50,7 @@ a { color: var(--accent-hi); }
 
 #app {
   height: 100%;
+  height: var(--app-h, 100%); /* set from JS when opened from the home screen (see fitScreen in app.js) */
   display: grid;
   grid-template-rows: auto 1fr auto auto;
   grid-template-areas: "now" "map" "strip" "controls";
@@ -434,3 +435,7 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
   transition: transform .32s cubic-bezier(.3,1.4,.5,1), background .3s; }
 .mode-switch.dirt .ms-knob { transform: translateX(66px); background: linear-gradient(180deg, #e2b98d, #b8875a 55%, #8a5f3b); }
 .mode-note { margin: 0 0 10px; padding: 8px 10px; font-size: 13px; line-height: 1.4; color: var(--text); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: linear-gradient(90deg, rgba(184,135,90,.18), rgba(184,135,90,0) 90%); }
+
+/* Opened from the home screen: iOS can report the page shorter than the screen (status bar drawn over the page),
+   which left an empty band under the bottom bar. There are no browser bars there, so use the whole screen. */
+@media (display-mode: standalone) { html, body { height: 100vh; } }

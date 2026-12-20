@@ -123,6 +123,23 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v28: the home-screen app now fills the screen (2026-12-19)
+
+- **Seen:** opened from the iPhone home screen, v27 left an empty band (about 90 pt) under the bottom bar.
+- **Cause:** a known iOS quirk with home-screen web apps that use `black-translucent`: the page's 100% height
+  can come out shorter than the screen, because the status bar is drawn over the page. `#app` used
+  `height: 100%`.
+- **Fix:**
+  - `fitScreen()` in `js/app.js` runs only in a home-screen app (`navigator.standalone` or
+    `display-mode: standalone`). It sets `--app-h` to the larger of `innerHeight` and the screen's height for
+    the current orientation, using the screen height only when the window spans the screen's width (not iPad
+    split view). It runs again on resize and rotation.
+  - `#app` uses `height: var(--app-h, 100%)`, and a `display-mode: standalone` rule sets html/body to
+    `100vh`.
+  - A browser tab is unchanged.
+- **Checked:** in the browser preview at 375×812, the tab is unchanged (the bar's bottom is at 812) and forcing
+  `--app-h` lays out correctly. Not yet checked on a phone: the simulator isn't available (no Xcode).
+
 ## A→B: other options went missing when the routing service was busy (2026-12-19, v27)
 
 - **Seen:** the owner planned a ~24 km route and got only one route, with no options and no message.

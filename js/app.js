@@ -24,7 +24,24 @@ const AHEAD = 2000; // meters to look ahead along a loaded route
 const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v27 · 2026-12-19'; // shown in the tools panel, so you can tell which version the phone runs
+// Home-screen app on iPhone: iOS sometimes reports a page height shorter than the screen (it leaves out the
+// status bar it draws over the page), which left an empty band under the bottom bar. Size the app to the whole
+// screen there. In a browser tab, or an app window narrower than the screen (iPad split view), leave it alone.
+function fitScreen() {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const root = document.documentElement;
+  if (!standalone) { root.style.removeProperty('--app-h'); return; }
+  const portrait = matchMedia('(orientation: portrait)').matches;
+  const sw = portrait ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+  const sh = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const full = Math.abs(window.innerWidth - sw) < 2 ? sh : 0; // the window spans the screen: it's the whole screen
+  root.style.setProperty('--app-h', Math.max(window.innerHeight, full) + 'px');
+}
+fitScreen();
+window.addEventListener('resize', fitScreen);
+window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
+
+const APP_VERSION = 'v28 · 2026-12-19'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
