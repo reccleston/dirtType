@@ -123,6 +123,21 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v46: Settings sideways on a big iPhone no longer splits the screen in four (2026-12-21)
+
+- **Why:** on a Pro Max iPhone held sideways, opening Settings squeezed the app into the top-left quarter with
+  Settings in the bottom-right quarter. The fix was made as v37 (PR 6) but never merged, so it's carried here.
+  Those phones are over 900 px wide sideways, so the computer layout (`min-width: 900px`) and the sideways-phone
+  layout both applied. The computer layout makes Settings a cell of the page grid (`grid-area: tools`); the
+  sideways grid has no such cell, so the browser added a row and a column and split the page four ways.
+  Smaller iPhones are under 900 px sideways and never hit it.
+- **Changed:** the computer layout now also needs a height over 520 px, so a phone held sideways only gets the
+  sideways layout, and the sideways layout keeps Settings an overlay (`position: fixed; grid-area: auto`)
+  either way. The JS checks that said "narrower than 900 px means phone" now use the same media rules from the
+  new `js/layout.js` (`isWide`, `isSideways`, `isUpright`): closing Settings when the A→B panel opens, the A→B
+  panel's peek and swipe (upright only), fitting a route beside the panel, and where messages sit.
+- **Tested** in the iOS Simulator (iOS 27.3): see the PR.
+
 ## v44: explore can cut and reroute the route, and kept trails can be undone (2026-12-21)
 
 - **Why (owner's test of v41 on a real loop near a peak):** he tried to make the route take a trail loop instead of a

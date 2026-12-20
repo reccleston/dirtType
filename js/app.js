@@ -18,6 +18,7 @@ import { drawDistWave } from './wave.js';
 import { haversine, fmtDist, slice, bearing, pointAt } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 import { vectorBaseLayer } from './basemap.js';
+import { isWide, isUpright } from './layout.js';
 
 let offJob = null; // a running "save for offline" download ({ aborted })
 
@@ -43,7 +44,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v44 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v46 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1108,7 +1109,7 @@ function startReplay(points, label, { route = null, part = null, autoplay = true
     pace: state.mode === 'bike' ? 5 : 1.3,
     onEnd: () => { toast(`End of the ${part ? 'segment' : 'route'}. Drag the graph to look again, or ↺ Start again`); renderSimBar(); },
   });
-  if (window.innerWidth < 900) $('tools').classList.add('hidden');
+  if (!isWide()) $('tools').classList.add('hidden');
   if (!autoplay) { state.source.seek(0); renderSimBar(); return; } // rider waits at the start
   state.source.start();
   renderSimBar();
@@ -1132,7 +1133,7 @@ async function loadDemoRoute(play = true) {
 $('btnPick').onclick = () => {
   state.picking = true;
   mapMsg('Tap a trail on the map to start riding from there');
-  if (window.innerWidth < 900) $('tools').classList.add('hidden');
+  if (!isWide()) $('tools').classList.add('hidden');
 };
 // Rider speed for previews: the chip in the ride bar cycles it; Settings › Test rides has the same setting
 const SPEEDS = [1, 2, 5, 10, 20]; // 20× at most: faster skips past the terrain before you can read it
@@ -1168,7 +1169,7 @@ $('gpxFile').onchange = async (e) => {
   if (points.length < 2) { toast('No track points in that file'); return; }
   newRoute();
   setRoute(name, points);
-  if (window.innerWidth < 900) $('tools').classList.add('hidden');
+  if (!isWide()) $('tools').classList.add('hidden');
   routeUI.showRoute(name, points); // the whole route, start to finish
   e.target.value = '';
 };
@@ -1320,8 +1321,7 @@ function toast(msg) {
   t.textContent = msg; t.classList.remove('hidden');
   // Sit just above the Trail ahead graph so it never covers the ride controls or the graph you're dragging.
   const sw = $('stripWrap').getBoundingClientRect();
-  const sideways = matchMedia('(orientation: landscape) and (max-height: 520px)').matches; // the strip is in the side column then
-  t.style.bottom = sw.height && innerWidth < 900 && !sideways ? `${Math.round(innerHeight - sw.top + 10)}px` : '';
+  t.style.bottom = sw.height && isUpright() ? `${Math.round(innerHeight - sw.top + 10)}px` : ''; // sideways and wide: the strip is in the side column
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
 }
@@ -1400,7 +1400,7 @@ const routeUI = initRoutePanel({
   onShow: (open) => {
     abLabel();
     $('btnAB').classList.toggle('on', open);
-    if (open && window.innerWidth < 900) $('tools').classList.add('hidden');
+    if (open && !isWide()) $('tools').classList.add('hidden');
     renderSimBar(); // the ride bar's ‹ Routes shows only while the panel is closed
   },
 });

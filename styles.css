@@ -356,8 +356,11 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 #app { grid-template-columns: minmax(0, 1fr); }
 #app > * { min-width: 0; }
 
-/* ---- Desktop: map on the left, the instrument column on the right ---- */
-@media (min-width: 900px) {
+/* ---- Desktop and iPad sideways: map on the left, the instrument column on the right ----
+   It needs some height too: a big phone held sideways is over 900 px wide, and this layout's Settings
+   (a cell in the grid) mixed with the sideways phone layout below squeezed the app into a corner.
+   Keep in step with WIDE in js/layout.js. */
+@media (min-width: 900px) and (min-height: 521px) {
   #app {
     grid-template-columns: minmax(0, 1fr) 400px;
     grid-template-rows: auto auto auto 1fr;
@@ -430,7 +433,8 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 
 /* ===== Phone held sideways: map on the left, a column on the right (top card, Trail ahead, bottom bar) =====
    The upright layout stacks ~560 pt of cards on a ~400 pt tall screen, which pushed the bottom bar off screen.
-   Settings and the A→B panel slide in from the right, and nothing sits under the camera cutout. */
+   Settings and the A→B panel slide in from the right, and nothing sits under the camera cutout.
+   Keep in step with SIDEWAYS in js/layout.js. */
 @media (orientation: landscape) and (max-height: 520px) {
   :root { --side: min(360px, 42vw); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px); }
   #app {
@@ -459,6 +463,7 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
   #searchBar { right: 62px; max-width: 420px; }
   /* Settings: a panel down the right side, over the column */
   #tools {
+    position: fixed; grid-area: auto; /* an overlay, never a cell of the grid (that split the screen in four) */
     left: auto; right: calc(6px + var(--safe-r)); top: 6px; bottom: calc(6px + var(--safe-b));
     width: var(--side); max-height: none;
   }
