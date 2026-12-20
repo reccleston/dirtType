@@ -10,7 +10,7 @@ import { cellColor } from './heatmap.js';
 import { riskWindows, fmtWindow, fmtHour, ICE_KINDS } from './roadwx.js';
 import { ALL, ROAD_INDEX, ICE, priorDist, fuse, summarize, fuseHazard, hasHazard } from './model.js';
 import { MotionSensor, VibrationAnalyzer, simulatedRms } from './vibration.js';
-import { addReport, loadReports, clearReports, exportReports } from './reports.js';
+import { addReport, noteModel, trailsLearned, loadReports, clearReports, exportReports } from './reports.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
 import { drawDistWave } from './wave.js';
@@ -42,7 +42,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v30 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v32 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -247,8 +247,9 @@ async function refreshAhead() {
       if (guess) for (const c of chunks) c.guess = true;
     } else {
       // No route (or off it): assess the ground right here, on the way you're matched to.
-      const tags = (!route && state.match && graph.ways.get(state.match.wayId)?.tags) || nearestWay(fix, 40)?.way.tags || null;
-      const a = await assessPoint(fix, { tags: tags ?? { highway: 'path' }, time: now(), asOf: state.asOf });
+      const way = (!route && state.match && graph.ways.get(state.match.wayId)) || nearestWay(fix, 40)?.way || null;
+      const tags = way?.tags ?? null;
+      const a = await assessPoint(fix, { tags: tags ?? { highway: 'path' }, time: now(), asOf: state.asOf, wayId: way?.id ?? null });
       chunks = [{ ...a, d0: 0, d1: 50, here: true, ele: null, tags: tags ?? { highway: 'path' }, mapLoading: !tags && mapLoadingAt(fix), points: [fix] }];
     }
     state.chunks = chunks;
@@ -691,7 +692,7 @@ async function inspect(p) {
     await Promise.race([ensureArea(p, 300).catch(() => {}), new Promise((r) => setTimeout(r, 6000))]);
     const nw = bestWayFor(p, null, 40, state.mode);
     const tags = nw?.way.tags ?? { highway: 'path' };
-    const a = await assessPoint(p, { tags, time: now(), asOf: state.asOf });
+    const a = await assessPoint(p, { tags, time: now(), asOf: state.asOf, wayId: nw?.way.id ?? null });
     a.tags = tags;
     a.timeline = timeline(a, now(), 24);
     pop.setContent((nw ? '' : '<small>No mapped trail here, so this is the general ground.</small><br>') + popupHtml(a));
@@ -866,12 +867,27 @@ $('reportSheet').addEventListener('close', () => {
   if (v === 'cancel' || v === '') return;
   const p = state.fix || state.inspectPt;
   const level = v === 'icy' ? 'icy' : +v;
-  addReport({ lat: p.lat, lon: p.lon, level, t: now(), source: state.fix?.simulated ? 'test' : 'live' });
+  // Which trail you're on, so reports over many rides can learn whether it runs wetter or drier than predicted
+  const way = (state.fix && p === state.fix && state.match && graph.ways.get(state.match.wayId)) ||
+    bestWayFor(p, null, 25, state.mode)?.way || null;
+  const t = now();
+  addReport({ lat: p.lat, lon: p.lon, level, t, source: state.fix?.simulated ? 'test' : 'live', way: way?.id ?? null, name: way?.tags.name ?? null });
+  if (way && typeof level === 'number' && level <= 4) noteReportModel(p, way, t);
   toast(`Saved: ${reportLabel(level)}`);
   drawReports();
   state.lastRefreshT = 0;
   if (state.fix) refreshAhead();
 });
+/** Save what the model predicted where you reported (its prior, before reports), to compare with what you saw. */
+async function noteReportModel(p, way, t) {
+  try {
+    const a = await assessPoint(p, { tags: way.tags, time: t, asOf: state.asOf, wayId: way.id, soilWait: 8000 });
+    const pr = a.prior;
+    const usable = pr.factors.wetness != null && pr.roadProb < 0.5 && a.surface.susceptibility >= 0.55 && !pr.factors.wx?.frozen;
+    noteModel(t, usable ? pr.rawMean : null);
+    drawReports(); state.lastRefreshT = 0; // the trail's correction may have changed
+  } catch (e) { console.warn('Report: could not note the prediction', e); }
+}
 const reportLabel = (level) => (level === 'icy' ? '❄︎ Icy / frozen' : ALL[level]?.label ?? '?');
 
 function drawReports() {
@@ -883,7 +899,8 @@ function drawReports() {
       .bindPopup(`Reported <b>${reportLabel(r.level)}</b><br><small>${new Date(r.t).toLocaleString()}</small>`)
       .addTo(reportLayer);
   }
-  $('reportCount').textContent = `${reps.length} saved on this device`;
+  const learned = trailsLearned(reps);
+  $('reportCount').textContent = `${reps.length} saved on this device` + (learned ? ` · learning ${learned} trail${learned > 1 ? 's' : ''}` : '');
 }
 drawReports();
 $('btnExport').onclick = () => {

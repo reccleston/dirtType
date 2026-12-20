@@ -41,6 +41,7 @@ To publish your own copy, fork the repo and turn on GitHub Pages for the `main` 
 4. With a route loaded (a GPX file or A→B), the **Trail ahead** strip shows the next 2 km of it: color is the condition, height is confidence, and the white line is elevation. The note under the card calls out the next change, for example "Muddy in 400 m for ~150 m". Without a route, live GPS shows a **likely path**: the next 1 km of the way you're on, as a light dotted line marked "a guess". It only appears once the app is fairly sure which way you're heading and that you're on the way, and it redraws when you turn. Test rides never guess.
 5. **▶ GPS records your trip** until you tap **■ GPS**. Then "Your trip" shows the distance, time and terrain by type, with **Save GPX** to download the track with terrain per point. The trip is kept in memory only; nothing is saved unless you tap Save GPX.
 6. Tap **✎ Report** to log what the ground is really like (any of the types, including Road, or **❄ Icy/frozen**). Reports override predictions nearby for about a day, and wetter weather extends that.
+7. **Trails you ride often learn from your reports.** Each dirt report also saves what the model predicted there (before your reports), and which trail you were on. Once a trail has reports from 3 or more different days, the app works out whether it usually runs wetter or drier than predicted and shifts that trail's prediction by that much on every later ride, up to 1½ levels. The "why" list says so, for example "Your reports on 4 days: this trail runs wetter than predicted (+0.6 level)", and Settings shows how many trails it's learning. Pieces of a trail with the same name within 3 km count as one trail. Older days count less (half as much after about 4 months), and it only applies on dirt that isn't frozen. Reports made without weather data, on roads or on frozen ground don't count, and neither do reports from before v32. Deleting your reports deletes what it learned.
 
 **On a phone, the route panel is a bottom sheet:** swipe it down, or tap the arrow or the title, to see the map with just a one-line summary. Swipe it up to see the details again.
 
@@ -136,6 +137,8 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `js/bikeexport.js` | Bike computer exports: Garmin code and FIT course with terrain cues (`bike/FORMAT.md`) |
 | `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
 | `tools/fit-check.mjs` | Offline check of both bike exports |
+| `js/reports.js` | Your reports, and the per-trail corrections learned from them |
+| `tools/trail-check.mjs` | Offline check of per-trail corrections: `node tools/trail-check.mjs` |
 | `js/canopy.js` | Tree canopy cover (NLCD 2021, 30 m) from MRLC, in ~2 km cells saved on the device |
 | `tools/rwis-check.mjs` | Checks the road surface temperature model against Iowa DOT road sensors: `node tools/rwis-check.mjs [start] [end] [stations] [--fit]` |
 | `js/lookahead.js` | Snaps you to a trail or to a loaded route |
