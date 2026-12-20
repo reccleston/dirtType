@@ -108,6 +108,8 @@ next export.
 
 Roads ice when the **surface** is at or below 0 °C and there is water on it. The app estimates the surface temperature hour by hour: clear, calm nights make pavement colder than the air, sun warms it, and bridges, higher ground and shaded north-facing slopes stay colder. The water comes from recent rain, snow, freezing rain, frost, or snowmelt that refreezes after dark. Tap anything on the map to see a 24-hour bar for that spot.
 
+On dirt the app tells **frozen ground** from a **frozen crust**. Frozen ground (the soil 6 cm down is frozen) is firm but slippery. A frozen crust (only the top frozen, often frost) is slick, and it softens to whatever is underneath once the sun is on it.
+
 Shade matters both ways. **Trees and north-facing slopes** keep dirt wet longer after rain (less sun and wind), though leaves catch part of a light shower. On roads, shade keeps ice from melting in the day, while trees overhead also stop the pavement losing heat to the sky at night, so there's less frost under them. The road surface model was checked against real pavement sensors (see `PROJECT_LOG.md`).
 
 ## Testing without going outside

@@ -121,18 +121,21 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail
     } else {
       // Dirt: frozen soil, snow cover, or frost and ice on top (a bit less slick than on pavement)
       if (wx.frozen) {
-        hazard = { risk: wx.soilTemp < -2 ? 0.9 : 0.7, kind: 'frozenGround', why: [`Soil ≈ ${wx.soilTemp.toFixed(1)} °C`] };
+        hazard = { risk: wx.soilTemp6 < -2 ? 0.9 : 0.7, kind: 'frozenGround', why: [`Soil ≈ ${wx.soilTemp6.toFixed(1)} °C`] };
+      } else if (wx.crust) {
+        // Only the top is frozen (frost, a crust): slick, and it softens as soon as the sun gets on it
+        hazard = { risk: wx.soilTemp < -2 ? 0.6 : 0.45, kind: 'frozenCrust', why: [`surface ≈ ${wx.soilTemp.toFixed(1)} °C, soil below ≈ ${wx.soilTemp6.toFixed(1)} °C`] };
       }
       const r = ice.kind === 'snow' ? ice.risk : ice.risk * 0.6;
       if (r > hazard.risk) hazard = { risk: r, kind: ice.kind, why: ice.why };
     }
     if (surface.paved && wx.rain24 > 1 && hazard.risk < HAZARD_MIN) reasons.push('Road may be wet from recent rain');
-    if (natural && wx.frozen) reasons.push(`Ground frozen (soil ≈ ${wx.soilTemp.toFixed(1)} °C): firm but slippery`);
+    if (natural && wx.frozen) reasons.push(`Ground frozen (soil ≈ ${wx.soilTemp6.toFixed(1)} °C): firm but slippery`);
     else if (natural && wx.thawing) {
       thaw = true;
       reasons.push('Thawing after an overnight freeze, so the surface is greasy');
-    }
-    if (hazard.risk >= HAZARD_MIN && hazard.kind !== 'frozenGround') reasons.push(`${ICE_KINDS[hazard.kind].label}: ${hazard.why.join(', ')}`);
+    } else if (natural && wx.crust) reasons.push(`Frozen on top only (surface ≈ ${wx.soilTemp.toFixed(1)} °C): slick, and the ground below isn't frozen`);
+    if (hazard.risk >= HAZARD_MIN && hazard.kind !== 'frozenGround' && hazard.kind !== 'frozenCrust') reasons.push(`${ICE_KINDS[hazard.kind].label}: ${hazard.why.join(', ')}`);
     else if (wx.tempOffset < -1) reasons.push(`About ${(-wx.tempOffset).toFixed(1)} °C colder than the forecast grid (higher up)`);
     if (wx.rainNext3h > 1) reasons.push(`Rain coming: ${wx.rainNext3h.toFixed(1)} mm in next 3 h`);
   } else {

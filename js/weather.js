@@ -15,7 +15,7 @@ const cache = new Map(); // key -> { t, job }
 let blockedUntil = 0;
 const VARS = [
   'precipitation', 'soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm',
-  'soil_temperature_0cm', 'temperature_2m', 'et0_fao_evapotranspiration',
+  'soil_temperature_0cm', 'soil_temperature_6cm', 'temperature_2m', 'et0_fao_evapotranspiration',
   'cloud_cover', 'wind_speed_10m', 'shortwave_radiation', 'dew_point_2m',
   'snowfall', 'snow_depth', 'weather_code',
 ].join(',');
@@ -142,6 +142,7 @@ export class Series {
     this.sm0 = h.soil_moisture_0_to_1cm;
     this.sm1 = h.soil_moisture_1_to_3cm;
     this.soilT = h.soil_temperature_0cm;
+    this.soilT6 = h.soil_temperature_6cm ?? null; // missing in weather saved before v40
     this.airT = h.temperature_2m;
     this.et0 = h.et0_fao_evapotranspiration;
     this.cloud = h.cloud_cover;
@@ -222,11 +223,18 @@ export class Series {
     const et24 = sum(this.et0, i - 23, i);
     api = Math.max(0, api - et24 * 0.5 * (1 - block * 0.6));
 
+    // Frozen ground goes by the soil 6 cm down; the 0 cm value says whether the top is frozen. Checked against
+    // NOAA soil stations (tools/soil-check.mjs --ideas): the 0 cm value alone called "frozen ground" when the soil
+    // at 5 cm wasn't frozen 76% of the time (it was a frozen surface); 6 cm got that to 62%, catching as many.
+    // A frozen top over unfrozen soil is a crust: the stations' skin temperature was ≤ 0 °C in 94% of those calls.
     const soilAt = (k) => (this.soilT[k] ?? 5) + dT - shadeCold;
-    const soilNow = soilAt(i);
+    const deepAt = (k) => (this.soilT6?.[k] != null ? this.soilT6[k] + dT - shadeCold * 0.5 : soilAt(k));
+    const soilNow = soilAt(i), deepNow = deepAt(i);
     let wasFrozen = false;
     for (let k = Math.max(0, i - 18); k < i; k++) if (soilAt(k) <= -0.5) wasFrozen = true;
-    const frozenNow = soilNow <= -0.5;
+    const topFrozen = soilNow <= -0.5;
+    const deepFrozen = deepNow <= -0.5;
+    const frozenNow = deepFrozen; // 6 cm alone catches more frozen hours than "top and 6 cm" (77% vs 70%)
     return {
       time: this.times[i],
       rain1h: this.precip[i] ?? 0,
@@ -238,12 +246,14 @@ export class Series {
       sm0: this.sm0[i],
       sm1: this.sm1[i],
       soilTemp: soilNow,
+      soilTemp6: deepNow,
       airTemp: (this.airT[i] ?? 5) + dT,
       tempOffset: dT,
       snowDepth: this.snowDepth[i] ?? 0,
       et24,
       frozen: frozenNow,
-      thawing: !frozenNow && wasFrozen,
+      crust: topFrozen && !deepFrozen, // frozen on top only: slippery, but the dirt below is as wet as before
+      thawing: !topFrozen && wasFrozen,
     };
   }
 }
