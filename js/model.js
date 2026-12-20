@@ -80,7 +80,9 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail
     ? 0.4 * surface.susceptibility + 0.6 * soilS.s
     : 0.85 * surface.susceptibility + 0.15 * soilS.s;
   factors.susceptibility = susc;
-  reasons.push(surface.label + (surface.known ? '' : ' (guess)'));
+  reasons.push(surface.label + (surface.known || surface.kind != null ? '' : ' (guess)'));
+  if (surface.ctxWhy) reasons.push(surface.ctxWhy);
+  if (surface.canopyWhy) reasons.push(surface.canopyWhy);
   if (surface.offWhy) reasons.push(surface.offWhy);
   if (soilS.why && natural) reasons.push(soilS.why);
 
@@ -165,7 +167,7 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail
 
   // How sure are we this is pavement? Tagged pavement is near certain; untagged roads usually are.
   const roadProb = surface.pavedProb ?? (surface.paved ? 0.97 : 0);
-  if (!surface.known && roadProb >= 0.5 && roadProb < 0.9) reasons.push(`Surface not mapped; ${Math.round(roadProb * 100)}% likely paved for this kind of way`);
+  if (!surface.known && roadProb > 0.03 && roadProb < 0.9) reasons.push(`Surface not mapped: ${Math.round(roadProb * 100)}% likely paved` + (surface.ctxWhy || surface.canopyWhy ? '' : ' for this kind of way'));
 
   return { mean, rawMean, sigma, roadProb, hazard, ice: factors.ice ?? null, reasons, factors };
 }
@@ -187,6 +189,15 @@ export function fuse(dist, evidences) {
   let post = dist.slice();
   for (const ev of evidences) {
     if (!ev || !(ev.weight > 0) || ev.icy) continue; // ice reports are a hazard, not a type
+    if (ev.surface) {
+      // Phone vibration says pavement or not: ev.llr = log(likelihood dirt / likelihood pavement).
+      // Only the Road-versus-dirt split moves; which dirt level is left to the other evidence.
+      const k = Math.exp(ev.llr);
+      post = post.map((v, i) => (i === ROAD_INDEX ? v : v * k));
+      const s = post.reduce((a, b) => a + b, 0) || 1;
+      post = post.map((v) => v / s);
+      continue;
+    }
     if (ev.road) {
       // You said it's a road: blend straight toward Road, even where the map didn't know
       post = post.map((v, i) => (1 - ev.weight) * v + (i === ROAD_INDEX ? ev.weight : 0));
@@ -197,6 +208,14 @@ export function fuse(dist, evidences) {
       const g = Math.exp(-((pos - ev.position) ** 2) / (2 * ev.sigma ** 2));
       return ev.weight * g + (1 - ev.weight);
     });
+    if (ev.ladderOnly) {
+      // Only how soft the dirt is (vibration on the dirt ladder): the Road-versus-dirt split stays where it was
+      const dirt0 = post.reduce((a, v, i) => a + (i === ROAD_INDEX ? 0 : v), 0);
+      const upd = post.map((v, i) => (i === ROAD_INDEX ? v : v * lik[i]));
+      const dirt1 = upd.reduce((a, v, i) => a + (i === ROAD_INDEX ? 0 : v), 0) || 1;
+      post = upd.map((v, i) => (i === ROAD_INDEX ? v : (v / dirt1) * dirt0));
+      continue;
+    }
     post = post.map((v, i) => v * lik[i]);
     const s = post.reduce((a, b) => a + b, 0) || 1;
     post = post.map((v) => v / s);

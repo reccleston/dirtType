@@ -9,7 +9,7 @@ import { initRoutePanel } from './routeui.js';
 import { cellColor } from './heatmap.js';
 import { riskWindows, fmtWindow, fmtHour, ICE_KINDS } from './roadwx.js';
 import { ALL, ROAD_INDEX, ICE, priorDist, fuse, summarize, fuseHazard, hasHazard } from './model.js';
-import { MotionSensor, VibrationAnalyzer, simulatedRms } from './vibration.js';
+import { MotionSensor, VibrationAnalyzer, SurfaceSense, liveEstimate, simulatedRms } from './vibration.js';
 import { addReport, noteModel, trailsLearned, loadReports, clearReports, exportReports } from './reports.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip } from './strip.js';
@@ -42,7 +42,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v38 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v39 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -53,7 +53,7 @@ const state = {
   here: null, history: [],
   follow: true, picking: false, inspectPt: null,
   asOf: null,
-  vibe: { enabled: false, real: null, lastRms: null, lastT: 0, analyzer: new VibrationAnalyzer() },
+  vibe: { enabled: false, real: null, lastRms: null, lastT: 0, analyzer: new VibrationAnalyzer(), sense: new SurfaceSense() },
   simCfg: { offset: 0, patchUntil: -1 },
   wakeLock: null,
   trip: null, // live GPS recording: { t0, t1, pts, dist, byLevel, ice }. Kept in memory only.
@@ -307,10 +307,9 @@ function updateHere() {
   }
   const priorMean = base.prior.mean;
 
-  // Vibration evidence (optional)
-  let vibEv = null;
-  if (state.vibe.enabled && state.fix && !state.fix.scrub && !base.surface.paved) { // vibration tells dirt apart, not pavement
-    let rms = null;
+  // Vibration (optional). While riding it gets the final say on pavement or not, and on how soft the dirt is.
+  let rms = null;
+  if (state.vibe.enabled && state.fix && !state.fix.scrub) {
     if (state.fix.simulated && $('simVibe').checked) {
       const patch = state.traveled < state.simCfg.patchUntil ? 2 : 0;
       const truth = Math.max(0, Math.min(4, priorMean + state.simCfg.offset + patch));
@@ -318,17 +317,11 @@ function updateHere() {
     } else if (!state.fix.simulated && Date.now() - state.vibe.lastT < 3000) {
       rms = state.vibe.lastRms;
     }
-    if (rms != null) {
-      vibEv = state.vibe.analyzer.add({ rms, speed: state.fix.speed, priorMean, roughness: base.surface.roughness, mode: state.mode });
-    }
   }
-
-  const pd = priorDist(base.prior);
-  const withReports = fuse(pd, base.reports);
-  const post = fuse(withReports, vibEv ? [vibEv] : []);
+  const { pd, post, surfEv, vibEv } = liveEstimate(base, { rms, speed: state.fix?.speed ?? 0, mode: state.mode, sense: state.vibe.sense, analyzer: state.vibe.analyzer, fuse, priorDist });
   const summary = summarize(post);
   summary.hazard = fuseHazard(base.prior.hazard, base.reports);
-  state.here = { base, summary, priorSummary: summarize(pd), vibEv };
+  state.here = { base, summary, priorSummary: summarize(pd), vibEv, surfEv };
 
   // History (for the strip and the map trail)
   if (state.fix) {
@@ -499,7 +492,7 @@ function trimHistory(d) {
   while (state.history.length && state.history[state.history.length - 1].traveled > d) {
     for (const l of state.history.pop().lines || []) historyLayer.removeLayer(l);
   }
-  state.vibe.analyzer.reset();
+  state.vibe.analyzer.reset(); state.vibe.sense.reset();
 }
 
 function renderSimBar() {
@@ -541,7 +534,7 @@ $('simEnd').onclick = () => { // end a segment or map-tap ride; with a route loa
 function renderNow(chunks) {
   const h = state.here;
   if (!h) return;
-  const { summary, priorSummary, base, vibEv } = h;
+  const { summary, priorSummary, base, vibEv, surfEv } = h;
   const lvl = summary.level;
   $('badge').style.background = lvl.color;
   $('badge').textContent = SHORT[summary.best];
@@ -556,25 +549,28 @@ function renderNow(chunks) {
   } else hz.classList.add('hidden');
   renderOutlook(base, summary);
   $('nowLabel').textContent = lvl.label;
-  const bits = [base.surface.name, base.surface.label, !base.surface.paved && base.soil?.texture].filter(Boolean);
+  // When vibration overrules the map on pavement or not, say so instead of the map's surface
+  const felt = surfEv && (summary.best === ROAD_INDEX) !== base.surface.paved ? (summary.best === ROAD_INDEX ? 'Feels paved' : 'Feels like dirt') + ' (map: ' + base.surface.label.toLowerCase() + ')' : null;
+  const bits = [base.surface.name, felt || base.surface.label, summary.best !== ROAD_INDEX && base.soil?.texture].filter(Boolean);
   $('nowSub').textContent = base.mapLoading
     ? ['Trail map loading… general ground for now', base.soil?.texture].filter(Boolean).join(' · ')
     : bits.join(' · ') || lvl.desc;
   $('confPct').textContent = Math.round(summary.confidence * 100) + '%';
 
-  const showGhost = vibEv || base.reports.length;
+  const showGhost = vibEv || surfEv || base.reports.length;
   if (!wave.to || summary.dist.some((v, i) => Math.abs(v - wave.to[i]) > 0.005)) setWave(summary.dist.slice(), showGhost ? priorSummary.dist : null);
 
   // Vibration line
   const vl = $('vibeLine');
   if (state.vibe.enabled) {
     vl.classList.remove('hidden');
-    const cur = state.vibe.analyzer.current;
-    if (vibEv) {
+    const cur = state.vibe.analyzer.current, sc = state.vibe.sense.current;
+    if (vibEv || surfEv) {
       const gain = Math.round((summary.confidence - summarize(fuse(priorDist(base.prior), base.reports)).confidence) * 100);
-      vl.innerHTML = `〰 Vibration: <b>${vibEv.note}</b> (${vibEv.ratio.toFixed(2)}× your usual)` +
+      const parts = [surfEv && `<b>${surfEv.note}</b>`, vibEv && `<b>${vibEv.note}</b> (${vibEv.ratio.toFixed(2)}× your usual)`].filter(Boolean);
+      vl.innerHTML = `〰 Vibration: ${parts.join(' · ')}` +
         (gain ? ` · ${gain > 0 ? '+' : ''}${gain}% certainty` : '') + ' · dashed line = map-only estimate';
-    } else if (cur?.warming) {
+    } else if (cur?.warming && sc?.warming) {
       vl.innerHTML = `〰 Vibration: learning your baseline… (${cur.n}/20 s of riding)`;
     } else if (state.live && state.vibe.real === false) {
       vl.innerHTML = '〰 Vibration: no motion sensor on this device';
@@ -586,6 +582,7 @@ function renderNow(chunks) {
   // Why
   const why = [...base.prior.reasons];
   if (base.reports.length) why.push(`${base.reports.length} recent report(s) nearby`);
+  if (surfEv) why.push(`Vibration: ${surfEv.note} (${surfEv.ratio.toFixed(2)}× your pavement)`);
   if (vibEv) why.push(`Vibration: ${vibEv.note}`);
   if (base.soil?.name) why.push(`Soil map unit: ${base.soil.name}`);
   if (state.asOf) why.push(`Showing conditions as of ${state.asOf.toLocaleString()}`);
@@ -869,7 +866,7 @@ function resetRide() {
   state.simRoute = null; state.ridePart = null;
   state.traveled = 0; state.history = []; state.match = null; state.chunks = []; state.fix = null; state.prevFix = null;
   state.lastRefreshPt = null; state.simCfg.patchUntil = -1;
-  state.vibe.analyzer.reset();
+  state.vibe.analyzer.reset(); state.vibe.sense.reset();
   historyLayer.clearLayers(); aheadLayer.clearLayers();
 }
 
@@ -921,7 +918,7 @@ renderMode();
 $('btnMode').onclick = () => {
   state.mode = state.mode === 'bike' ? 'hike' : 'bike';
   localStorage.setItem('dirttype:mode', state.mode);
-  state.vibe.analyzer.reset();
+  state.vibe.analyzer.reset(); state.vibe.sense.reset();
   renderMode();
 };
 
@@ -932,7 +929,7 @@ $('btnVibe').onclick = async () => {
     v.enabled = false; motion?.stop();
   } else {
     v.enabled = true;
-    v.analyzer.reset();
+    v.analyzer.reset(); v.sense.reset();
     if (MotionSensor.supported()) {
       try {
         motion = motion || new MotionSensor(({ rms, t }) => { v.lastRms = rms; v.lastT = t; });

@@ -123,6 +123,40 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v39: pavement or dirt: the sensor decides on a ride, the neighbours when planning (2026-12-20)
+
+(v37 and v38 are the sideways-layout and screen-awake PRs; this one is numbered after them.)
+
+- **Why:** the first real ride (all paved, mostly bike path) read 13% Tacky, because paths with no surface tag
+  default to dirt. Making untagged paths lean paved would hide what the owner wants to catch on a ride: a short
+  dirt cut-through between two streets. One lean can't serve both, so it now depends on what the app knows.
+- **On a ride (vibration on, bike mode):** the map is only the starting guess and vibration gets the final say on
+  pavement or not. `SurfaceSense` (js/vibration.js) learns your own pavement feel (rms per speed) on ground the map is
+  sure is paved (≥ 85%) and your dirt feel where it's sure it's dirt (≤ 5%). Until it has one of them it assumes dirt
+  shakes 1.8× as hard. Each second gives a log likelihood ratio, dirt vs pavement, capped at ×3 at first and growing
+  with every second that keeps feeling the same, up to ×60. So one curb or rough crossing doesn't flip a street, a dirt
+  patch mapped as an untagged street turns to dirt in about 3 s (tests: 1–3 s), and even tagged asphalt turns if it
+  keeps feeling like dirt (about 8 s). Smooth ground *tagged* dirt stays dirt (packed or damp dirt is smooth too).
+  Hike mode leaves this to the map (steps drown out the ground). The saved trip records what it showed.
+- The dirt-ladder analyzer (how soft) now runs wherever the estimate is dirt, including a patch the map called
+  pavement, and its evidence no longer moves the Road-versus-dirt split (`ladderOnly` in model.fuse).
+- App and replay share one function, `liveEstimate`, so the replay tool tests exactly what the app does.
+  The replay's "Vibration feel" column now shows "× pavement" too.
+- **Planning or a loaded GPX (no sensor):** an untagged trail, footpath or bike path reads its surface from the ways
+  around it (`surfaceInContext`, js/osm.js). Tagged trails it joins vote (×2 for the same name, ×2 when it's paved, or
+  dirt, at both ends); roads count a quarter; untagged pieces of the same kind are walked through for up to 400 m.
+  An untagged link between paved pieces of a bike path goes from 12% to about 80–90% paved; between dirt trails to 3%.
+  Under trees (≥ 50% canopy) an untagged trail is 30% less likely paved. Routed (A→B) stretches find their mapped way
+  so they get the same treatment.
+- Untagged ways no longer pretend: the label says e.g. "Trail: surface unknown, likely paved" (or "likely dirt or
+  gravel"), and the reasons say why ("Joins paved paths at both ends"). The card shows "Feels like dirt (map: …)" when
+  vibration overrules the map.
+- **Tested:** `node tools/surface-check.mjs` (new, offline, 18 checks: neighbours, a dirt patch on a street, a bump,
+  tagged asphalt, a smooth untagged path, starting on dirt, hike mode). The replay demo gives the same table as before
+  (its dirt is tagged). Trail and FIT checks pass. App loads in Chromium with no console errors.
+- **Not done:** the 1.8× dirt-to-pavement guess and the ×60 cap are from made-up data. The real bike-path ride should be
+  replayed on the Mac with this branch, and a ride with a real dirt patch is needed to tune them.
+
 ## v38: the screen stays on while dirtType is open (2026-12-20)
 
 - **Why:** the owner asked for the screen to stay on the whole time dirtType is open on the phone, and to turn
