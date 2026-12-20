@@ -54,9 +54,14 @@ if (!globalThis.localStorage) {
 export function installFetch({ cachePath = null, offline = false, responder = null } = {}) {
   const realFetch = globalThis.__realFetch || globalThis.fetch;
   globalThis.__realFetch = realFetch;
-  const cache = cachePath && existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, 'utf8')) : {};
+  // Cache entries: { f: 2, status, type, body, b64 } (b64: binary body, e.g. vector tiles). Older entries
+  // stored binary bodies as text, which broke them, so they're dropped.
+  const loaded = cachePath && existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, 'utf8')) : {};
+  const cache = Object.fromEntries(Object.entries(loaded).filter(([, v]) => v.f === 2));
   const stats = { hits: 0, fetched: 0, failed: 0, hosts: {} };
-  let dirty = false;
+  let dirty = Object.keys(cache).length !== Object.keys(loaded).length;
+  const isText = (type) => /json|text|xml|javascript/i.test(type || '');
+  const toResponse = (e) => new Response(e.b64 ? Buffer.from(e.body, 'base64') : e.body, { status: e.status, headers: { 'content-type': e.type || '' } });
   globalThis.fetch = async (input, init = {}) => {
     const url = String(input instanceof Request ? input.url : input);
     const method = (init.method || 'GET').toUpperCase();
@@ -66,7 +71,7 @@ export function installFetch({ cachePath = null, offline = false, responder = nu
     const note = (ok) => { const h = (stats.hosts[host] ||= { ok: 0, failed: 0 }); ok ? h.ok++ : h.failed++; };
     if (/elevation-tiles-prod/.test(url)) return new Response('', { status: 404 });
     const hit = cache[key];
-    if (hit) { stats.hits++; note(hit.status < 400); return new Response(hit.body, { status: hit.status, headers: { 'content-type': hit.type || 'application/json' } }); }
+    if (hit) { stats.hits++; note(hit.status < 400); return toResponse(hit); }
     let res = responder ? await responder(url, { method, body }) : null;
     if (!res) {
       if (offline) { stats.failed++; note(false); throw new TypeError(`offline: ${host} is not in the replay cache`); }
@@ -76,14 +81,18 @@ export function installFetch({ cachePath = null, offline = false, responder = nu
       } catch (e) { stats.failed++; note(false); throw e; }
       stats.fetched++;
     }
-    const text = await res.text();
-    note(res.ok);
+    const type = res.headers.get('content-type') || '';
+    const buf = Buffer.from(await res.arrayBuffer());
+    const b64 = !isText(type);
+    const entry = { f: 2, status: res.status, type, body: b64 ? buf.toString('base64') : buf.toString('utf8'), b64 };
+    // A trail-map server that answers 200 with something other than JSON (an error page) is having trouble:
+    // say what it sent, and don't keep it.
+    const badMap = /overpass/.test(host) && res.ok && !/^\s*\{/.test(entry.body);
+    if (badMap) console.warn(`replay: ${host} sent ${type || 'no type'}, not map data: ${entry.body.slice(0, 300).replace(/\s+/g, ' ')}`);
+    note(res.ok && !badMap);
     // Keep answers that will be the same next time; not rate limits or server trouble.
-    if (res.status < 500 && res.status !== 429 && res.status !== 403) {
-      cache[key] = { status: res.status, type: res.headers.get('content-type') || '', body: text };
-      dirty = true;
-    }
-    return new Response(text, { status: res.status, headers: { 'content-type': res.headers.get('content-type') || '' } });
+    if (!badMap && res.status < 500 && res.status !== 429 && res.status !== 403) { cache[key] = entry; dirty = true; }
+    return toResponse(entry);
   };
   return {
     stats,
