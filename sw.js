@@ -1,10 +1,11 @@
 // Service worker: keep the app shell, recently seen map tiles and terrain tiles available offline.
+// OpenFreeMap vector tiles (the "Offline" background map) are kept here too, and saved areas' copies are read first.
 // Live data (weather, soil, trail map) always goes to the network; the app caches what it needs itself.
 
-const VERSION = 'dirttype-v29';
+const VERSION = 'dirttype-v30';
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'samples/calmer-than.gpx', 'icons/icon.svg', 'icons/icon-192.png',
-  'js/app.js', 'js/assess.js', 'js/canopy.js', 'js/vectortiles.js', 'js/offline.js', 'js/wave.js', 'js/bikeexport.js', 'bike/wahoo/fitcourse.js', 'js/elevation.js', 'js/geo.js', 'js/lookahead.js', 'js/model.js',
+  'js/app.js', 'js/assess.js', 'js/canopy.js', 'js/vectortiles.js', 'js/basemap.js', 'js/offline.js', 'js/wave.js', 'js/bikeexport.js', 'bike/wahoo/fitcourse.js', 'js/elevation.js', 'js/geo.js', 'js/lookahead.js', 'js/model.js',
   'js/osm.js', 'js/reports.js', 'js/roadwx.js', 'js/search.js', 'js/route.js', 'js/routeui.js', 'js/heatmap.js', 'js/soil.js', 'js/store.js', 'js/strip.js', 'js/tracker.js', 'js/vibration.js', 'js/weather.js',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
@@ -13,6 +14,12 @@ const TILE_CACHE = 'dirttype-tiles';
 const MAX_TILES = 1500;
 const ELEV_CACHE = 'dirttype-elev'; // terrain (elevation) tiles, ~95 KB each
 const MAX_ELEV = 400; // ~38 MB
+const VTILE_CACHE = 'dirttype-vtiles'; // OpenFreeMap vector tiles you've looked at, ~10–150 KB each
+const MAX_VTILES = 600;
+const SAVED_BASEMAP = 'dirttype-basemap'; // vector tiles of saved areas and routes (js/basemap.js), not trimmed
+const VTILE_AGE = 30 * 864e5; // refresh a vector tile older than this when there's signal
+// The weekly build name is left out of the key, so saved tiles outlive a new build (same rule as basemap.js)
+const OFM_TILE = /^\/planet\/[^/]+\/(\d+\/\d+\/\d+\.pbf)$/;
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -20,7 +27,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== TILE_CACHE && k !== ELEV_CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && ![TILE_CACHE, ELEV_CACHE, VTILE_CACHE, SAVED_BASEMAP].includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -28,6 +35,11 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
+
+  if (url.hostname === 'tiles.openfreemap.org' && OFM_TILE.test(url.pathname)) {
+    e.respondWith(vectorTile(e.request, `https://tiles.openfreemap.org/planet/_/${url.pathname.match(OFM_TILE)[1]}`));
+    return;
+  }
 
   // Map tiles and terrain (elevation) tiles: cache first, so places you've been work without signal.
   // Terrain tiles never change, so they're also never re-downloaded.
@@ -65,3 +77,25 @@ self.addEventListener('fetch', (e) => {
     );
   }
 });
+
+// Vector tile: a saved copy, then a looked-at copy, then the network. A copy older than 30 days is refreshed
+// when the network answers, and used anyway when it doesn't.
+async function vectorTile(req, key) {
+  const saved = await caches.open(SAVED_BASEMAP), seen = await caches.open(VTILE_CACHE);
+  const savedHit = await saved.match(key);
+  const hit = savedHit || (await seen.match(key));
+  if (hit && Date.now() - +(hit.headers.get('x-saved') || 0) < VTILE_AGE) return hit;
+  let res;
+  try { res = await fetch(req); } catch (err) { if (hit) return hit; throw err; }
+  if (!res.ok) return hit || res;
+  const empty = res.status === 204;
+  const copy = new Response(empty ? null : await res.blob(), {
+    status: empty ? 204 : 200, headers: { 'Content-Type': 'application/x-protobuf', 'x-saved': String(Date.now()) },
+  });
+  if (savedHit) await saved.put(key, copy.clone());
+  else {
+    await seen.put(key, copy.clone());
+    seen.keys().then((keys) => { if (keys.length > MAX_VTILES) keys.slice(0, keys.length - MAX_VTILES).forEach((k) => seen.delete(k)); });
+  }
+  return copy;
+}
