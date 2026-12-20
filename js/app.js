@@ -42,7 +42,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v30 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v33 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -460,6 +460,11 @@ function renderSimBar() {
   $('simPause').classList.toggle('primary', src.paused);
   // ✕ only for rides that aren't a loaded route (a map-tap ride); a loaded route keeps its Start button until you clear it
   $('simEnd').classList.toggle('hidden', !!state.route && !state.simRoute);
+  // Riding an A→B or GPX result with its panel closed: a way back to the route options (or the route's details)
+  const n = routeUI.routeCount();
+  $('simRoutes').classList.toggle('hidden', !n || routeUI.isOpen());
+  $('simRoutes').textContent = n > 1 ? '‹ Routes' : '‹ Details';
+  $('simRoutes').title = n > 1 ? 'Back to the route options, to compare them' : 'Back to the terrain along this route';
   if (!scrub.active) setRideLabel(src.along, src.length); // don't fight the finger
 }
 $('simPause').onclick = () => {
@@ -467,6 +472,11 @@ $('simPause').onclick = () => {
   if (!(src instanceof ReplaySource)) return;
   if (src.paused) { src.start(); state.follow = true; $('recenter').classList.add('hidden'); } else src.pause();
   renderSimBar();
+};
+$('simRoutes').onclick = () => {
+  const src = state.source;
+  if (src instanceof ReplaySource && !src.paused) src.pause(); // stop where you are; ▶ Start carries on from here
+  routeUI.showRoutes();
 };
 $('simEnd').onclick = () => { // end a segment or map-tap ride; with a route loaded, go back to riding the whole route
   if (state.route) { rideRoute({ autoplay: false }); toast('Back to the whole route. ▶ Start to ride it'); } else { resetMap(); toast('Test ride ended'); }
@@ -994,7 +1004,7 @@ function startReplay(points, label, { route = null, part = null, autoplay = true
   if (!autoplay) { state.source.seek(0); renderSimBar(); return; } // rider waits at the start
   state.source.start();
   renderSimBar();
-  setTimeout(() => toast('Tip: drag the Trail ahead graph to move along the ride'), 2500);
+  setTimeout(() => { if (state.source instanceof ReplaySource && !state.source.paused) toast('Tip: drag the Trail ahead graph to move along the ride'); }, 2500);
   toast(`${label} started${state.vibe.enabled ? '' : '. Turn on Vibration to see it sharpen the estimate'}`);
 }
 
@@ -1281,6 +1291,7 @@ const routeUI = initRoutePanel({
     abLabel();
     $('btnAB').classList.toggle('on', open);
     if (open && window.innerWidth < 900) $('tools').classList.add('hidden');
+    renderSimBar(); // the ride bar's ‹ Routes shows only while the panel is closed
   },
 });
 $('btnAB').onclick = () => (routeUI.isOpen() ? routeUI.close() : routeUI.open());

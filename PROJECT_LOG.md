@@ -123,6 +123,28 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v33: picking a route: tap it on the map, and back from a test ride (2026-12-20)
+
+- **Why:** the owner found the route options flow unclear. Tapping a grey route opened a popup with a
+  "Use this route" step, and after **▶ Ride this route** there was no obvious way back to compare the options
+  (only the A→B button, which doesn't say that).
+- **Changed:**
+  - Tapping a grey route on the map shows it straight away (no popup, no "Use this route"). On a computer,
+    hovering a grey route shows its name, distance and time with "Tap to show this route". The list says
+    "Tap one here or on the map to show it."
+  - The phone's one-line summary (panel swiped down) starts with which route is shown, e.g. "Option 2 of 3".
+  - The ride bar has **‹ Routes** (‹ Details for a single route) while an A→B or GPX ride runs with the panel
+    closed. It pauses the rider, opens the panel at the route options (not the swiped-down view on a phone)
+    and fits every route in view. ▶ Start resumes from the same spot.
+  - The "drag the Trail ahead graph" tip no longer pops up 2.5 s after the ride if it's already stopped.
+- **Version:** v33, because two unmerged branches both say v30 (smooth playback, per-trail corrections) and
+  will take v31 and v32 when they ship.
+- **Tested** in headless Chromium with BRouter faked (three bends of the demo route) and every other outside
+  request blocked: 3 routes listed; hovering a grey route showed "Option 2 · 12 km · ~33 min / Tap to show this
+  route"; tapping it made Option 2 the shown route with no popup and no pin dropped; ▶ Ride this route closed
+  the panel and showed ‹ Routes; ‹ Routes reopened the list with Option 2 still highlighted, all routes in view,
+  rider stopped (▶ Start). Same at phone size (390×844): the panel opens full at the route list.
+
 ## v30: the background map works offline (2026-12-20)
 
 - **Why:** next on the ideas list. Saved areas and routes worked with no signal, but the map under them was
