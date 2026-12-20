@@ -324,6 +324,12 @@ export function blendOffWay(surface, onWay, dist, nearTags = null) {
   return b;
 }
 
+/** "Trail: surface unknown, likely dirt". The map doesn't say, so say what's likely instead of picking one. */
+export function unknownLabel(kind, pavedProb) {
+  const likely = pavedProb >= 0.5 ? 'paved' : 'dirt or gravel';
+  return (kind ? kind + ': s' : 'S') + 'urface unknown, likely ' + likely;
+}
+
 export function surfaceInfo(tags = {}) {
   const s = (tags.surface || '').toLowerCase();
   const table = {
@@ -339,7 +345,7 @@ export function surfaceInfo(tags = {}) {
     sand: ['Sand', 0.2, 0.3], woodchips: ['Wood chips', 0.3, 0.3],
     unpaved: ['Unpaved', 0.6, 0.5],
   };
-  let label, susc, rough, known = true;
+  let label, susc, rough, known = true, kind = null;
   // pavedProb: how likely this is pavement (becomes the "Road" type's probability)
   let pavedProb;
   const hw = tags.highway || '';
@@ -359,23 +365,24 @@ export function surfaceInfo(tags = {}) {
       // Sidewalks and crossings are almost always concrete or asphalt, even untagged
       label = tags.footway === 'crossing' ? 'Crossing' : 'Sidewalk'; susc = 0.4; rough = 0.2; pavedProb = 0.92;
     } else if (hw === 'cycleway') {
-      label = 'Bike path (surface untagged)'; susc = 0.45; rough = 0.25; pavedProb = 0.75;
+      kind = 'Bike path'; susc = 0.45; rough = 0.25; pavedProb = 0.75;
     } else if (hw === 'footway') {
-      label = 'Footpath (surface untagged)'; susc = 0.6; rough = 0.35; pavedProb = 0.5;
+      kind = 'Footpath'; susc = 0.6; rough = 0.35; pavedProb = 0.5;
     } else if (hw === 'path') {
-      label = 'Trail (surface untagged)'; susc = 0.65; rough = 0.5; pavedProb = 0.12;
+      kind = 'Trail'; susc = 0.65; rough = 0.5; pavedProb = 0.12;
     } else if (hw === 'track') {
-      label = 'Dirt/gravel track (untagged)'; susc = 0.6; rough = 0.5; pavedProb = 0.05;
+      kind = 'Track'; susc = 0.6; rough = 0.5; pavedProb = 0.05;
     } else if (hw === 'bridleway') {
-      label = 'Bridleway (surface untagged)'; susc = 0.7; rough = 0.5; pavedProb = 0.02;
+      kind = 'Bridleway'; susc = 0.7; rough = 0.5; pavedProb = 0.02;
     } else {
-      label = 'Surface untagged'; susc = 0.05; rough = 0.15; pavedProb = hw === 'service' ? 0.8 : 0.88;
+      kind = ''; susc = 0.05; rough = 0.15; pavedProb = hw === 'service' ? 0.8 : 0.88;
     }
     // Hints that an untagged way is paved
     if (pavedProb > 0.02 && pavedProb < 0.9) {
       if (tags.lit === 'yes') pavedProb = Math.max(pavedProb, 0.75);
       if (/^(excellent|good)$/.test(tags.smoothness || '')) pavedProb = Math.max(pavedProb, 0.8);
     }
+    if (kind != null) label = unknownLabel(kind, pavedProb);
   }
   // Dirt fire roads often carry "Road" in their name (e.g. "Ram's Head Road") but aren't pavement.
   if (pavedProb < 0.5 && /^(path|track|bridleway)$/.test(hw) && /\b(road|rd)\b/i.test(tags.name || '') && susc >= 0.3) {
@@ -387,6 +394,7 @@ export function surfaceInfo(tags = {}) {
   if (!isNaN(mtb)) rough += mtb * 0.08;
   return {
     label,
+    kind,
     known,
     pavedProb,
     paved: pavedProb >= 0.5,
@@ -400,3 +408,88 @@ export function surfaceInfo(tags = {}) {
 }
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---- Untagged ways: read the surface from the neighbours ----
+// When planning there's no sensor, so an untagged way's surface comes from what it connects to.
+// An untagged link between two paved pieces of a bike path is almost surely paved; an untagged path
+// whose neighbours are dirt trails is probably dirt. Roads it meets count a little (a trail can start at a street).
+const contextCache = new Map(); // way id -> { pavedProb, why } | null
+onGraphChange(() => contextCache.clear());
+
+/** surfaceInfo for a mapped way, with an untagged surface guessed from the ways around it. */
+export function surfaceInContext(way) {
+  const base = surfaceInfo(way.tags);
+  if (base.known || base.kind == null || base.pavedProb <= 0.02 || base.pavedProb >= 0.9) return base;
+  if (!contextCache.has(way.id)) contextCache.set(way.id, neighbourVotes(way, base));
+  const c = contextCache.get(way.id);
+  if (!c) return base;
+  return { ...base, pavedProb: c.pavedProb, paved: c.pavedProb >= 0.5, label: unknownLabel(base.kind, c.pavedProb), ctxWhy: c.why };
+}
+
+const TRAILISH = /^(path|track|footway|bridleway|cycleway)$/;
+
+function neighbourVotes(way, base) {
+  // Walk out from the way's nodes, through other untagged trail pieces of the same kind (up to ~400 m),
+  // and collect votes from tagged ways. Each end is scored on its own so "paved at both ends" can count extra.
+  const ends = [way.nodes[0], way.nodes[way.nodes.length - 1]];
+  const sides = [];
+  for (const start of [...ends, ...way.nodes.slice(1, -1)]) {
+    const v = { paved: 0, dirt: 0, pavedTrail: 0, dirtTrail: 0 };
+    const seen = new Set([way.id]);
+    let frontier = [{ node: start, len: 0 }];
+    for (let depth = 0; depth < 3 && frontier.length; depth++) {
+      const next = [];
+      for (const { node, len } of frontier) {
+        for (const wid of graph.nodes.get(node)?.ways || []) {
+          if (seen.has(wid)) continue;
+          seen.add(wid);
+          const w = graph.ways.get(wid);
+          const si = surfaceInfo(w.tags);
+          const trail = TRAILISH.test(w.tags.highway || '');
+          if (trail && !si.known) {
+            // Another untagged piece: look past it (same kind of way only), but it casts no vote itself
+            const wl = wayLength(w);
+            if (w.tags.highway === way.tags.highway && len + wl < 400) {
+              const far = w.nodes[0] === node ? w.nodes[w.nodes.length - 1] : w.nodes[0];
+              next.push({ node: far, len: len + wl });
+            }
+            continue;
+          }
+          let wt = trail ? 1 : 0.25;
+          if (trail && w.tags.name && w.tags.name === way.tags.name) wt *= 2; // the same named path
+          if (!trail && !si.known && si.pavedProb < 0.5) continue;
+          v.paved += wt * si.pavedProb; v.dirt += wt * (1 - si.pavedProb);
+          if (trail) { if (si.pavedProb >= 0.5) v.pavedTrail += wt; else v.dirtTrail += wt; }
+        }
+      }
+      frontier = next;
+    }
+    sides.push(v);
+  }
+  const sum = (k) => sides.reduce((a, v) => a + v[k], 0);
+  let paved = sum('paved'), dirt = sum('dirt');
+  if (paved + dirt < 0.2) return null;
+  // Paved trail at both ends: the way is a link in a paved path. Same for dirt.
+  const [a, b] = sides;
+  const bothPaved = a.pavedTrail > 0 && b.pavedTrail > 0 && !a.dirtTrail && !b.dirtTrail;
+  const bothDirt = a.dirtTrail > 0 && b.dirtTrail > 0 && !a.pavedTrail && !b.pavedTrail;
+  if (bothPaved) paved *= 2;
+  if (bothDirt) dirt *= 2;
+  const K = 1; // how much the kind of way counts, in votes
+  const p = Math.max(0.03, Math.min(0.92, (base.pavedProb * K + paved) / (K + paved + dirt)));
+  const why = bothPaved ? 'Joins paved paths at both ends'
+    : bothDirt ? 'Joins dirt or gravel trails at both ends'
+    : p > base.pavedProb + 0.1 ? 'Ways around it are mostly paved'
+    : p < base.pavedProb - 0.1 ? 'Ways around it are mostly dirt or gravel' : null;
+  return { pavedProb: p, why };
+}
+
+function wayLength(w) {
+  let d = 0;
+  for (let i = 1; i < w.nodes.length; i++) {
+    const p = graph.nodes.get(w.nodes[i - 1]), q = graph.nodes.get(w.nodes[i]);
+    const dy = (q.lat - p.lat) * 111000, dx = (q.lon - p.lon) * 111000 * Math.cos((p.lat * Math.PI) / 180);
+    d += Math.hypot(dx, dy);
+  }
+  return d;
+}

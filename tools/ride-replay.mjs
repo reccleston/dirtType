@@ -7,7 +7,8 @@
 //  - Reads the Sensor Logger export (Location.csv, Accelerometer.csv, Metadata.csv, Annotation.csv if present).
 //  - Runs the recorded GPS track through the app's terrain model the way the app runs a loaded route
 //    (js/assess.js assessPath: trail map, soil, weather at the ride's time, slope, canopy), 50 m at a time.
-//  - Feeds the accelerometer through the app's own MotionSensor (1 s RMS windows) and VibrationAnalyzer,
+//  - Feeds the accelerometer through the app's own MotionSensor (1 s RMS windows), SurfaceSense (pavement or
+//    not) and VibrationAnalyzer (how soft the dirt is),
 //    once per GPS fix, exactly as the app does on a live ride, and fuses the result into the call.
 //  - Compares, stretch by stretch: your notes on the real ground, the model alone, the model + vibration,
 //    and (with --trip) what the app actually showed on the ride (its "Save GPX" trip file).
@@ -220,7 +221,7 @@ export function parseNotes(text) {
 
 // ---------------------------------------------------------------- the replay
 export async function replay(rec, { mode = 'bike', notes = [], trip = null, onProgress = () => {} } = {}) {
-  const { MotionSensor, VibrationAnalyzer } = await import('../js/vibration.js');
+  const { MotionSensor, VibrationAnalyzer, SurfaceSense, liveEstimate } = await import('../js/vibration.js');
   const { assessPath } = await import('../js/assess.js');
   const { ensureArea } = await import('../js/osm.js');
   const { priorDist, fuse, summarize, ALL, hasHazard } = await import('../js/model.js');
@@ -315,18 +316,13 @@ export async function replay(rec, { mode = 'bike', notes = [], trip = null, onPr
   };
 
   // 6. Once per GPS fix, as the app's updateHere() does.
-  const analyzer = new VibrationAnalyzer();
+  const analyzer = new VibrationAnalyzer(), sense = new SurfaceSense();
   let wi = 0;
   const rows = fixes.map((f, i) => {
     const c = chunkAt(f.along);
     while (wi + 1 < windows.length && windows[wi + 1].t <= f.t) wi++;
     const w = windows[wi] && windows[wi].t <= f.t && f.t - windows[wi].t < 3000 ? windows[wi] : null;
-    let vibEv = null;
-    if (w && !c.surface.paved) { // vibration tells dirt apart, not pavement
-      vibEv = analyzer.add({ rms: w.rms, speed: f.speed, priorMean: c.prior.mean, roughness: c.surface.roughness, mode, t: f.t });
-    }
-    const pd = priorDist(c.prior);
-    const post = fuse(fuse(pd, c.reports), vibEv ? [vibEv] : []);
+    const { pd, post, surfEv, vibEv } = liveEstimate(c, { rms: w?.rms ?? null, speed: f.speed, mode, sense, analyzer, fuse, priorDist });
     const s = summarize(post), sp = summarize(pd);
     const truth = truthAt(f.along);
     const app = tripAt(f.t);
@@ -335,6 +331,7 @@ export async function replay(rec, { mode = 'bike', notes = [], trip = null, onPr
       rms: w?.rms ?? null, surface: c.surface.label, paved: c.surface.paved, mapLoading: !!c.mapLoading,
       priorBest: sp.best, priorMean: c.prior.mean, best: s.best, confidence: s.confidence,
       vib: vibEv ? { note: vibEv.note, ratio: vibEv.ratio, position: vibEv.position } : analyzer.current?.warming ? { warming: true } : null,
+      surf: surfEv ? { note: surfEv.note, ratio: surfEv.ratio, llr: surfEv.llr } : null,
       ice: hasHazard(c.prior.hazard), truth: truth.level, truthIcy: truth.icy, truthNote: truth.note,
       app: app ? app.best : null, appIce: app ? app.ice : null,
     };
@@ -388,11 +385,12 @@ export function stretches(result, block = 250) {
     const rs = rows.filter((r) => r.along >= d0 && r.along < d1);
     if (!rs.length) return null;
     const ratios = rs.map((r) => r.vib?.ratio).filter((v) => v != null);
+    const sratios = rs.map((r) => r.surf?.ratio).filter((v) => v != null);
     return {
       d0, d1: Math.min(d1, length), e0: rs[0].elapsed, e1: rs.at(-1).elapsed, rows: rs,
       truth: dominant(rs, 'truth'), truthIcy: rs.some((r) => r.truthIcy), prior: dominant(rs, 'priorBest'), fused: dominant(rs, 'best'),
       app: dominant(rs, 'app'), appIce: rs.some((r) => r.appIce), modelIce: rs.some((r) => r.ice), surface: dominant(rs, 'surface'),
-      vibRatio: median(ratios), vibN: ratios.length, warming: rs.some((r) => r.vib?.warming), paved: rs.every((r) => r.paved),
+      vibRatio: median(ratios), vibN: ratios.length, surfRatio: median(sratios), warming: rs.some((r) => r.vib?.warming), paved: rs.every((r) => r.paved),
       speed: median(rs.map((r) => r.speed)), note: rs.find((r) => r.truthNote)?.truthNote?.text ?? null,
     };
   }).filter(Boolean);
@@ -428,8 +426,10 @@ export function report(result, rec, { block = 250 } = {}) {
   const S = stretches(result, block);
   const hasApp = S.some((s) => s.app != null);
   const cols = ['Time', 'Distance', 'Map says', 'Notes', 'Model', '+Vibration', 'Vibration feel', ...(hasApp ? ['App showed'] : [])];
-  const feel = (s) => s.paved ? '(not used on pavement)' : s.vibRatio == null ? (s.warming ? 'warming up' : '–')
-    : `${s.vibRatio.toFixed(2)}× usual ${s.vibRatio < 0.78 ? '(damped)' : s.vibRatio > 1.28 ? '(harsher)' : ''}`.trim();
+  const feel = (s) => [
+    s.surfRatio != null && `${s.surfRatio.toFixed(2)}× pavement`,
+    s.vibRatio != null && `${s.vibRatio.toFixed(2)}× usual ${s.vibRatio < 0.78 ? '(damped)' : s.vibRatio > 1.28 ? '(harsher)' : ''}`.trim(),
+  ].filter(Boolean).join(', ') || (s.warming ? 'warming up' : '–');
   const ice = (b) => (b ? ' ❄' : '');
   const table = S.map((s) => [
     `${fmtT(s.e0)}–${fmtT(s.e1)}`, `${fmtD(s.d0)}–${fmtD(s.d1)}`, s.surface || '–',

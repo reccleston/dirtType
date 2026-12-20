@@ -1,6 +1,6 @@
 // Runs the model over stretches of trail: the path ahead, a tapped point, a route, or every trail in view.
 
-import { graph, surfaceInfo, wayPoints, mapLoadingAt, blendOffWay } from './osm.js';
+import { graph, surfaceInfo, surfaceInContext, unknownLabel, wayPoints, mapLoadingAt, blendOffWay } from './osm.js';
 import { getSoil } from './soil.js';
 import { getWeather } from './weather.js';
 import { getElevations } from './elevation.js';
@@ -28,8 +28,22 @@ function northShade(eN, eS) {
   return eN != null && eS != null ? Math.max(0, Math.min(0.8, ((eS - eN) / 120) * 3)) : 0;
 }
 
+/** The map's surface for a way: an untagged one is read from the ways around it (osm.surfaceInContext). */
+function mapSurface(tags, wayId) {
+  const way = wayId != null ? graph.ways.get(wayId) : null;
+  return way && way.tags.highway === tags.highway && way.tags.surface === tags.surface ? surfaceInContext(way) : surfaceInfo(tags);
+}
+
+/** Under trees, an untagged trail is more likely dirt (paved paths run through parks and towns, not woods). */
+function canopyHint(surface, canopy) {
+  if (surface.known || surface.kind == null || !/^(Trail|Footpath|Bike path|Track|Bridleway)$/.test(surface.kind)) return surface;
+  if (canopy == null || canopy < 0.5 || !(surface.pavedProb > 0.03 && surface.pavedProb < 0.9)) return surface;
+  const pavedProb = surface.pavedProb * 0.7;
+  return { ...surface, pavedProb, paved: pavedProb >= 0.5, label: unknownLabel(surface.kind, pavedProb), canopyWhy: 'Untagged and under trees, so more likely dirt' };
+}
+
 export async function assessPoint(p, { tags, slopePct = null, time, asOf, evidence = [], ctx = null, soilWait = 1500, onWay = null, wayDist = 0, nearTags = null, wayId = null }) {
-  const surface = blendOffWay(surfaceInfo(tags), onWay, wayDist, nearTags);
+  let surface = mapSurface(tags, wayId);
   const needShade = ctx?.shade === undefined; // a single spot: work out which way the ground faces here
   const dLat = 60 / 111000;
   const [soil, wxSeries, elev, canopy, ns] = await Promise.all([
@@ -40,6 +54,7 @@ export async function assessPoint(p, { tags, slopePct = null, time, asOf, eviden
     needShade ? getElevations([{ lat: p.lat + dLat, lon: p.lon }, { lat: p.lat - dLat, lon: p.lon }]).catch(() => [null, null]) : null,
   ]);
   const c = { ...(ctx || {}), elevation: elev[0], canopy };
+  surface = blendOffWay(canopyHint(surface, canopy), onWay, wayDist, nearTags);
   if (needShade) c.shade = northShade(ns[0], ns[1]);
   const a = { p, surface, soil, wxSeries, slopePct, ctx: c, evidence, wayId };
   return Object.assign(a, evaluate(a, time));
@@ -113,6 +128,11 @@ export async function assessPath(path, opts) {
       const d0 = bounds[i], d1 = bounds[i + 1], dm = (d0 + d1) / 2;
       const mid = mids[i];
       let tags = opts.tagsAt?.(dm), wayId = null;
+      if (tags && !tags.surface && graph.ways.size) {
+        // A routed stretch says what kind of way it is but not which one: find it, so an untagged surface can be read from its neighbours
+        const bw = bestWayFor(mid, null, 15, opts.mode);
+        if (bw && bw.way.tags.highway === tags.highway && !bw.way.tags.surface) wayId = bw.way.id;
+      }
       if (!tags && path.wayIds) {
         const seg = Math.max(0, path.cum.findIndex((c) => c >= dm) - 1);
         wayId = path.wayIds[Math.min(seg, path.wayIds.length - 1)];
