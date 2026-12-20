@@ -19,8 +19,9 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 
 - Bump `APP_VERSION` in `js/app.js` and `VERSION` in `sw.js` together. Add any new JS file to `SHELL` in `sw.js`.
 - Update `README.md` and add a `PROJECT_LOG.md` entry: what changed, why, and what was tested.
-- Commits use the GitHub noreply address that is already in `git config`. Pushing to `main` deploys. It's fine
-  to hold commits and push in batches; say when something isn't live yet.
+- Commits use the GitHub noreply address that is already in `git config`. Pushing to `main` deploys.
+- Don't push until the owner says to. Commit locally and push in larger batches when asked, and say what isn't
+  live yet. Bump the version once per push.
 
 ## Privacy (the owner's standing instructions)
 
