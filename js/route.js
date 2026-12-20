@@ -70,6 +70,7 @@ export async function planRoute(a, b, profileKey, signal) {
     ascent: +props['filtered ascend'] || ascentOf(points),
     duration: +props['total-time'] || cum[cum.length - 1] / prof.speed,
     tagsAt, etaAt, profile: profileKey, profileLabel: prof.label,
+    routed: true, // tagsAt is the router's own record of each way it took (a GPX's is only a guess from the map)
   };
 }
 

@@ -20,7 +20,7 @@ const AHEAD = 2000; // meters to look ahead along a loaded route
 const GUESS = 1000; // live GPS without a route: how far to follow the trail you're on (a guess, so kept short)
 const SHORT = ['FRM', 'TCK', 'SFT', 'MUD', 'SLP', 'ROAD'];
 const DEMO_ROUTE = 'samples/calmer-than.gpx';
-const APP_VERSION = 'v25 · 2026-12-12'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v26 · 2026-12-19'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -184,7 +184,8 @@ async function refreshAhead() {
 
     let chunks;
     if (path && path.cum[path.cum.length - 1] > 20) {
-      chunks = await assessPath(path, { time: now(), asOf: state.asOf, speed: fix.speed, mode: state.mode });
+      // An A→B route knows which way each stretch is on (as in the route panel); otherwise match to the trail map
+      chunks = await assessPath(path, { time: now(), asOf: state.asOf, speed: fix.speed, mode: state.mode, tagsAt: path.tagsAt ?? undefined });
       if (guess) for (const c of chunks) c.guess = true;
     } else {
       // No route (or off it): assess the ground right here, on the way you're matched to.
@@ -937,8 +938,8 @@ function newRoute({ keepPanel = false } = {}) {
   if (!keepPanel) { routeUI.clear(); routeUI.close(); }
   resetMap({ home: false });
 }
-function setRoute(name, points, { quiet = false } = {}) {
-  state.route = new RouteFollower(points);
+function setRoute(name, points, { quiet = false, tagsAt = null } = {}) {
+  state.route = new RouteFollower(points, tagsAt);
   state.route.name = name;
   drawRoute();
   if (!quiet) map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
@@ -1145,7 +1146,7 @@ const routeUI = initRoutePanel({
     if (!route) { resetMap(); return; } // the panel's Clear
     if (gpxName && state.route?.points === route.points) return;
     if (!gpxName) newRoute({ keepPanel: true }); // a new A→B result replaces whatever was there
-    setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true });
+    setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true, tagsAt: route.routed ? route.tagsAt : null });
   },
   // Ride the analyzed route, or only the picked segment of it (the slider then spans the segment)
   onRide: (seg) => {
@@ -1154,7 +1155,8 @@ const routeUI = initRoutePanel({
     if (!seg) { rideRoute(); return; }
     const pts = slice(r.points, r.cum, seg.d0, seg.d1);
     ensureArea(pts[0], 1000).catch(() => {});
-    startReplay(pts, `Segment ${fmtDist(seg.d0)}–${fmtDist(seg.d1)}`, { route: new RouteFollower(pts), part: { d0: seg.d0, total: r.length } });
+    const tagsAt = r.tagsAt ? (d) => r.tagsAt(seg.d0 + d) : null;
+    startReplay(pts, `Segment ${fmtDist(seg.d0)}–${fmtDist(seg.d1)}`, { route: new RouteFollower(pts, tagsAt), part: { d0: seg.d0, total: r.length } });
   },
   onShow: (open) => {
     abLabel();

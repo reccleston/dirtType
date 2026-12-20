@@ -123,6 +123,25 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## Riding an A→B route: roads no longer read as open ground (2026-12-19, v26)
+
+- **Report:** on a planned A→B commute that was all road, the route panel said "Road 100%". But once the
+  route was ridden, the top card said "Tacky · Off the mapped way (open ground)", and the strip showed
+  Tacky and Soft stretches.
+- **Cause:** the route panel uses the router's own record of each way it took (BRouter's WayTags,
+  `route.tagsAt`). Riding the route kept only its points (`RouteFollower(points)`), so the look-ahead matched
+  the line against the downloaded trail map instead. Where that map was missing ways, or simplified (the
+  OpenFreeMap fallback), points more than ~10 m from a mapped line were blended toward open ground.
+- **Fix:** `RouteFollower` keeps the router's `tagsAt`, and `ahead()` passes it on, shifted to the stretch
+  ahead. `refreshAhead` gives it to `assessPath`, and segment rides shift it by the segment start. GPX routes
+  are unchanged: their tags were only ever a guess from the map, so they still use map matching.
+- **Tested (all outside requests blocked):**
+  - The same road line ahead read "Paved" with the router's tags, and "Trail (surface untagged)" without
+    them.
+  - The offset is right for a stretch starting mid-route.
+  - End to end with a mocked BRouter reply: the panel said Road 100%, Ride this route gave only Paved
+    chunks, and the follower carried tagsAt.
+
 ## Bike computers: ROAM testing, .tcx and .gpx courses (2026-12-12, v25)
 
 - **Ask:** the owner has a Wahoo ELEMNT ROAM, no Garmin, and wants to test with it. Keep the Garmin

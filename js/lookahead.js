@@ -190,8 +190,10 @@ const sameClass = (a, b) => TRAILS.has(a.highway) === TRAILS.has(b.highway);
 
 /** For a planned route (GPX): where am I on it, and what's ahead. */
 export class RouteFollower {
-  constructor(points) {
+  /** tagsAt(d): the way at distance d along the route, when the router said which (A→B routes) */
+  constructor(points, tagsAt = null) {
     this.points = points;
+    this.tagsAt = tagsAt;
     this.cum = cumulative(points);
     this.lastIndex = 0;
   }
@@ -210,6 +212,7 @@ export class RouteFollower {
     const pts = [pointAt(this.points, this.cum, along)];
     for (let i = 0; i < this.points.length; i++) if (this.cum[i] > along && this.cum[i] < end) pts.push(this.points[i]);
     pts.push(pointAt(this.points, this.cum, end));
-    return { points: pts, wayIds: null, cum: cumulative(pts) };
+    const tagsAt = this.tagsAt ? (d) => this.tagsAt(along + d) : null;
+    return { points: pts, wayIds: null, cum: cumulative(pts), tagsAt };
   }
 }
