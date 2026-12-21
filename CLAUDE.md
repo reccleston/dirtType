@@ -13,6 +13,7 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 - `node tools/surface-check.mjs`: pavement or dirt (vibration on a ride, neighbouring ways when planning). Offline.
 - `node tools/trip-check.mjs`: the ride kept on the phone while recording (saving in blocks, GPX gaps). Offline.
 - `node tools/review-check.mjs`: looking back over a recorded ride (stretches, map lines, gaps). Offline.
+- `node tools/compare-check.mjs`: finding rides of the same route and lining them up. Offline.
 - `node tools/saved-check.mjs`: saved routes (what's stored, and that a loaded one is the same route). Offline.
 - `node tools/ask-check.mjs`: the locked prediction, the questions after a ride, and reading a ride file. Offline.
 - `node tools/fit-check.mjs`: bike computer exports (Garmin code round-trip, FIT course decode). Offline.

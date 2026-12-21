@@ -336,6 +336,21 @@ body.looking-back .leaflet-overlay-pane, body.looking-back .leaflet-popup-pane {
 .review-text { display: block; width: 100%; text-align: left; margin-top: 6px; padding: 2px 0; background: none; border: 0; box-shadow: none; font-size: 14px; line-height: 1.4; max-height: 62px; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; }
 .review-text.empty { color: var(--accent-hi); font-size: 13px; }
 /* Saved rides in Activities */
+.review-same { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; margin-top: 7px; padding: 6px 10px; font-size: 13.5px; }
+#compareSheet form { display: flex; flex-direction: column; max-height: calc(86vh - 36px); max-height: calc(86dvh - 36px); }
+.cmp-title { display: flex; align-items: flex-start; justify-content: space-between; }
+.cmp-title button { padding: 4px 10px; }
+#cmpChange { margin: 0 0 10px; font-size: 14px; line-height: 1.45; }
+.cmp-where { font-size: 13px; color: var(--accent-hi); font-variant-numeric: tabular-nums; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+#cmpBody { overflow-y: auto; min-height: 0; }
+.cmp-row { padding: 9px 0 5px; border-bottom: 1px solid var(--line); }
+.cmp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; font-size: 14px; }
+.cmp-head button { padding: 0; background: none; border: 0; box-shadow: none; text-align: left; font-size: 15px; }
+.cmp-head button small { margin-left: 8px; color: var(--accent-hi); font-size: 12.5px; font-weight: 400; }
+.cmp-row.on .cmp-head button small { color: var(--muted); }
+.cmp-at { text-align: right; white-space: nowrap; }
+.cmp-at small { display: block; color: var(--muted); font-size: 12px; }
+.cmp-row canvas { display: block; width: 100%; height: 32px; margin-top: 3px; touch-action: pan-y; cursor: ew-resize; }
 .rides h4 { margin: 10px 0 2px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .13em; color: var(--accent); }
 .rides h4:first-child { margin-top: 0; }
 .rides b { font-size: 16px; }
@@ -603,6 +618,12 @@ button.danger { color: #ff8f86; }
   #routePanel.peek .news-more { display: none; }
 } }
 #reportTitle:focus { outline: none; }
+@media (orientation: portrait) and (max-height: 700px) { /* a small phone: leave the map some room */
+  .review-bar .trip-bar { display: none; }
+  .review-bar .trip-btns { margin-top: 7px; }
+  .review-text { max-height: 40px; }
+  body.looking-back .legend, body.looking-back #dist { display: none; } /* the ground is named above, and by the graph */
+}
 @media (orientation: landscape) and (max-height: 520px) { /* sideways: the questions go in the empty column */
   .review-text { max-height: 22px; margin-top: 3px; } /* and a ride's entry stays short, to leave the map room */
   .review-bar .trip-bar { display: none; }

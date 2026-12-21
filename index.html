@@ -55,6 +55,7 @@
           <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground, and your answers">Details</button><button id="reviewDone" class="hidden" title="Close this ride" aria-label="Close">✕</button></div>
           <div id="reviewDay" class="review-day hidden"></div>
           <button id="reviewText" class="review-text"></button>
+          <button id="reviewSame" class="review-same hidden"></button>
           <div class="trip-bar"></div>
           <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX file</button><button id="reviewSave" class="primary">Save ride</button><button id="reviewAgain" class="hidden" title="Load this ride as a route, predicted for today">Ride again</button></div>
         </div>
@@ -295,6 +296,18 @@
       <h3>About this ride</h3>
       <textarea id="storyText" class="note-box" rows="5" maxlength="4000" placeholder="How was it? Who came along, what to remember next time…" aria-label="About this ride"></textarea>
       <div class="trip-btns"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="compareSheet">
+    <form method="dialog">
+      <div class="cmp-title"><h3>This route over time</h3><button aria-label="Close">✕</button></div>
+      <p id="cmpChange"></p>
+      <div id="cmpWhere" class="cmp-where" role="slider" tabindex="0" aria-label="Spot along the route" aria-valuemin="0"></div>
+      <div id="cmpBody">
+        <div id="cmpRows"></div>
+        <p id="cmpNote" class="trip-note"></p>
+      </div>
     </form>
   </dialog>
 
