@@ -14,6 +14,21 @@ export function stripDistanceAt(canvas, x, { chunks = [], behind = BEHIND }) {
   return (x / canvas.clientWidth) * span - behind;
 }
 
+/**
+ * Elevation (m) at distance d along the chunks, from the chunk midpoints (each chunk's ele is at its middle).
+ * Past the first or last midpoint it carries the slope on for up to half a chunk, i.e. to the chunk's edge.
+ */
+export function eleAlong(chunks, d) {
+  const pts = chunks.filter((c) => c.ele != null).map((c) => [(c.d0 + c.d1) / 2, c.ele]);
+  if (!pts.length || d == null) return null;
+  if (pts.length === 1) return pts[0][1];
+  let i = pts.findIndex((q) => q[0] >= d);
+  if (i === -1) i = pts.length - 1; else if (i === 0) i = 1;
+  const [d0, e0] = pts[i - 1], [d1, e1] = pts[i];
+  const t = Math.max(-0.5, Math.min(1.5, (d - d0) / (d1 - d0 || 1)));
+  return e0 + t * (e1 - e0);
+}
+
 /** Ice flag: pale blue diagonal stripes over whatever the ground color is. Stronger = more likely. */
 export function drawIceStripes(ctx, x, y, w, h, risk) {
   if (!(risk >= 0.3) || w <= 0) return;
@@ -34,7 +49,7 @@ export function drawIceStripes(ctx, x, y, w, h, risk) {
   ctx.restore();
 }
 
-export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, behind = BEHIND, summaryOf = (c) => c.summary, marker = null }) {
+export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, behind = BEHIND, summaryOf = (c) => c.summary, marker = null, here = null }) {
   const BEHIND = behind;
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -93,8 +108,9 @@ export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, beh
   const eles = chunks.map((c) => c.ele).filter((e) => e != null);
   if (eles.length > 1) {
     const lo = Math.min(...eles), hi = Math.max(...eles), rng = Math.max(15, hi - lo);
+    const yOf = (e) => top + bandH - 4 - ((Math.max(lo, Math.min(hi, e)) - lo) / rng) * (bandH - 10);
     // A smooth curve through the chunk midpoints
-    const pts = chunks.filter((c) => c.ele != null).map((c) => [x((c.d0 + c.d1) / 2), top + bandH - 4 - ((c.ele - lo) / rng) * (bandH - 10)]);
+    const pts = chunks.filter((c) => c.ele != null).map((c) => [x((c.d0 + c.d1) / 2), yOf(c.ele)]);
     ctx.beginPath();
     ctx.moveTo(pts[0][0], pts[0][1]);
     for (let i = 1; i < pts.length - 1; i++) {
@@ -111,6 +127,16 @@ export function drawStrip(canvas, { chunks = [], history = [], traveled = 0, beh
     ctx.font = '10px system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(`${Math.round(hi - lo)} m relief`, w - 4, top + 11);
+    // You (or the point in focus) on the profile: the elevation shown in the strip's header
+    if (here?.ele != null && here.d != null) {
+      ctx.beginPath();
+      ctx.arc(x(here.d), yOf(here.ele), 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   // Hover marker
