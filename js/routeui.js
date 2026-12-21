@@ -13,11 +13,12 @@ import { ICE_KINDS, riskWindows, fmtWindow, fmtHour } from './roadwx.js';
 import { fmtDist, fmtEle, cumulative, slice, nearestOnPolyline } from './geo.js';
 import { garminCode, fitCourse, tcxCourse, gpxCourse } from './bikeexport.js';
 import { isUpright } from './layout.js';
+import { saveRoute, cutSegs } from './savedroutes.js';
 
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
 
-export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, checkGround, onShow, onRoute, onRide }) {
+export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, popupHtml, checkGround, onShow, onRoute, onRide, onSaved, onOpenSaved }) {
   const st = { terrain: localStorage.getItem('dirttype:terrain') === 'road' ? 'road' : 'dirt', similar: new Map(), alts: null, altSel: 0, baseAlts: new Map(), vias: [], viaHistory: [], viaPicking: null, gpx: null, full: null, seg: null, segPicking: null, A: null, B: null, markers: {}, picking: null, res: null, departRow: 0, hoverD: null, hoverCell: null, ctrl: null };
   const layer = L.layerGroup().addTo(map);
   const viaLayer = L.layerGroup().addTo(map); // the rider's own stops (drawn above the route)
@@ -144,7 +145,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     try {
       let route;
       if (st.gpx) {
-        route = gpxRoute(st.gpx.name, st.gpx.points, profile);
+        route = gpxRoute(st.gpx.name, st.gpx.points, profile, st.gpx.ways);
         // Trail map along the whole route, one ~3 km tile area at a time
         const step = Math.max(1, Math.floor(route.points.length / Math.max(1, Math.ceil(route.length / 2500))));
         const todo = [];
@@ -299,6 +300,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     renderAlts();
     renderModeNote();
     renderEdit();
+    saveUi();
     $('rpGarminBox').classList.add('hidden'); // a new result needs a new code
     drawRouteOnMap();
     redrawCanvases();
@@ -739,7 +741,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function leaveGpx() {
     endExplore({ drop: true });
     st.explored = null;
-    st.gpx = null; st.full = null; st.seg = null; st.segPicking = null;
+    st.gpx = null; st.full = null; st.seg = null; st.segPicking = null; st.saved = null;
     $('rpRide').textContent = '▶ Ride this route';
     $('routePanel').classList.remove('gpx');
     $('rpSeg').classList.add('hidden');
@@ -748,10 +750,15 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   }
 
   /** Analyze a whole uploaded route (GPX): no A or B to set */
-  function showRoute(name, points) {
+  function showRoute(name, points, { ways = null, profile = null, savedId = null } = {}) {
     removePins();
     $('inA').value = ''; $('inB').value = '';
-    st.gpx = { name, points }; st.full = null; st.seg = null; st.segPicking = null; st.explored = null;
+    st.saved = savedId ? { id: savedId, name, points } : null;
+    if (PROFILES[profile]) $('rpProfile').value = profile; // the way you travelled when you saved it
+    // Loading a route is about going from now on: a leave time that has gone by moves up to the next hour
+    if (new Date($('rpDepart').value).getTime() < Date.now()) $('rpDepart').value = localIso(Math.ceil(Date.now() / 3600e3) * 3600e3);
+    $('rpDepart').max = localIso(Date.now() + 2 * 864e5);
+    st.gpx = { name, points, ways }; st.full = null; st.seg = null; st.segPicking = null; st.explored = null;
     $('routePanel').classList.add('gpx');
     $('rpSeg').classList.remove('hidden');
     $('rpTitle').textContent = name;
@@ -934,6 +941,69 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     panel.addEventListener('touchcancel', end);
   }
 
+  // ---- Save the route shown (or the segment picked), to load and ride another day (js/savedroutes.js) ----
+  const waysOf = (r) => (r.segs?.length ? { segs: r.segs } : r.straight ? { straight: true } : null);
+  /** The line on screen: a loaded route's own points, or the A→B option shown */
+  const shownPoints = () => (st.gpx && !st.seg ? st.gpx.points : st.res?.route.points);
+  const isSaved = () => (st.seg ? !!st.segSaved && st.segSaved === shownPoints() : !!st.saved && st.saved.points === shownPoints());
+  function saveUi() {
+    const on = isSaved();
+    $('rpSave').textContent = on ? '★ Saved' : st.saved && st.gpx && !st.seg ? '☆ Save changes' : '☆ Save';
+    $('rpSave').title = on ? 'See your saved routes' : 'Keep this route in the app, to load and ride another day';
+    $('rpSave').classList.toggle('on', on);
+  }
+  function suggestedName() {
+    if (st.gpx) return st.seg ? `${st.gpx.name} (${fmtDist(st.seg.d0)}–${fmtDist(st.seg.d1)})` : st.gpx.name;
+    const place = (p) => (p?.name && !/^(Pin |My location)/.test(p.name) ? p.name.split(',')[0] : null);
+    const a = place(st.A), b = place(st.B);
+    return a && b ? `${a} → ${b}` : b ? `To ${b}` : `A→B ${fmtDist(st.res.route.length)}`;
+  }
+  $('rpSave').onclick = () => {
+    if (!st.res) return;
+    if (isSaved()) { onOpenSaved?.(); return; }
+    const over = st.gpx && !st.seg && st.saved; // a saved route you changed: update it, or keep both
+    $('saveTitle').textContent = over ? 'Save changes' : st.seg ? 'Save this segment' : 'Save this route';
+    $('saveName').value = over ? st.saved.name : suggestedName();
+    $('saveNew').classList.toggle('hidden', !over);
+    $('saveGo').textContent = over ? 'Update' : 'Save';
+    $('saveSheet').showModal();
+  };
+  $('saveCancel').onclick = () => $('saveSheet').close();
+  $('saveNew').onclick = () => save(false);
+  $('saveForm').onsubmit = (e) => { e.preventDefault(); save(!$('saveNew').classList.contains('hidden')); };
+  async function save(over) {
+    const seg = st.seg, points = shownPoints(), route = st.res.route, gpx = st.gpx, saved = st.saved;
+    let name = $('saveName').value.trim() || suggestedName();
+    if (!over && saved && gpx && !seg && name === saved.name) name = suggestedName() === name ? `${name} (2)` : suggestedName();
+    const known = gpx ? gpx.ways : waysOf(route);
+    const ways = seg && known?.segs ? { segs: cutSegs(known.segs, seg.d0, seg.d1) } : known;
+    $('saveGo').disabled = $('saveNew').disabled = true;
+    const entry = await saveRoute({ id: over ? saved.id : null, name, points, ...ways, ascent: route.ascent ?? null,
+      kind: st.explored ? 'changed' : gpx ? (over ? saved.kind : null) || 'gpx' : 'ab', profile: $('rpProfile').value });
+    $('saveGo').disabled = $('saveNew').disabled = false;
+    if (!entry) { toast("Couldn't save it: this browser isn't letting dirtType store anything"); return; }
+    $('saveSheet').close();
+    if (seg) st.segSaved = points;
+    else if (shownPoints() === points) {
+      st.saved = { id: entry.id, name, points };
+      if (st.gpx) { st.gpx.name = name; $('rpTitle').textContent = name; }
+    }
+    saveUi();
+    toast(`Saved “${name}”. Find it under the bookmark button by the search box`);
+    onSaved?.({ entry, points, whole: !seg, offline: $('saveOffline').checked });
+    $('saveOffline').checked = false;
+  }
+  /** A saved route was renamed or deleted in the list while it's loaded here */
+  function savedChanged(id, name) {
+    if (st.saved?.id !== id) return;
+    if (name == null) st.saved = null;
+    else {
+      if (st.gpx && isSaved()) { st.gpx.name = name; $('rpTitle').textContent = name; }
+      st.saved.name = name;
+    }
+    if (st.res) saveUi();
+  }
+
   // ---- Bike computer export (js/bikeexport.js): the same terrain as shown here, for the trip as planned ----
   const saveCourse = (make, ext, type) => (ev) => {
     ev?.preventDefault();
@@ -1011,11 +1081,13 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   // The A/B pins and other route options go; Clear starts a new A→B.
   function adoptAB() {
     const r = st.res.route;
-    const name = `A→B ${fmtDist(r.length)}`;
+    const saved = st.saved?.points === r.points ? st.saved : null;
+    const name = saved?.name || `A→B ${fmtDist(r.length)}`;
     removePins(); dropVias();
     st.alts = null; st.altSel = 0; st.modeNote = null; renderModeNote();
     $('rpAlts').classList.add('hidden'); $('rpEdit').classList.add('hidden');
-    st.gpx = { name, points: r.points.map((q) => ({ lat: q.lat, lon: q.lon, ...(q.ele != null ? { ele: q.ele } : {}) })) };
+    st.gpx = { name, points: r.points.map((q) => ({ lat: q.lat, lon: q.lon, ...(q.ele != null ? { ele: q.ele } : {}) })), ways: waysOf(r) };
+    if (saved) saved.points = st.gpx.points; else st.saved = null;
     st.full = st.res; st.seg = null; st.segPicking = null; st.explored = null;
     $('routePanel').classList.add('gpx');
     $('rpSeg').classList.remove('hidden');
@@ -1038,7 +1110,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     st.segPicking = null;
     // Trails added earlier carry on (Undo in the bar can take them off too)
     const kept = st.explored;
-    st.explore = { base: kept?.base ?? { name: st.gpx.name, points: st.gpx.points }, adds: kept ? kept.adds.slice() : [],
+    st.explore = { base: kept?.base ?? { name: st.gpx.name, points: st.gpx.points, ways: st.gpx.ways }, adds: kept ? kept.adds.slice() : [],
       pending: [], busy: false, checking: 0, queue: null, sugg: [] };
     drawExplore(); drawRouteOnMap();
     $('routePanel').classList.add('exploring');
@@ -1182,7 +1254,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const before = st.gpx.points, cum = cumulative(before);
     const skippedPts = loop.skipped > 5 ? slice(before, cum, loop.a0, loop.a1) : null;
     ex.adds.push({ before, loop, skippedPts, pending });
-    st.gpx = { ...st.gpx, points: spliceLoop(before, cum, loop) };
+    ex.adds[ex.adds.length - 1].ways = st.gpx.ways; // the router's ways fit the line before this change only
+    st.gpx = { ...st.gpx, points: spliceLoop(before, cum, loop), ways: null };
     syncName();
     drawPending(); drawExplore();
     showLoop(loop);
@@ -1267,7 +1340,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (ex.pending.length) { ex.pending.pop(); drawPending(); exploreBar(); return; }
     const last = ex.adds.pop();
     if (!last) return;
-    st.gpx = { ...st.gpx, points: last.before };
+    st.gpx = { ...st.gpx, points: last.before, ways: last.ways };
     syncName();
     drawExplore(); drawPending();
     flash(`Took off ${fmtDist(last.loop.length)}`, 2500);
@@ -1279,7 +1352,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function syncName() {
     const ex = st.explore;
     st.explored = ex.adds.length ? { base: ex.base, adds: ex.adds } : null;
-    st.gpx = { ...st.gpx, name: exploredName() };
+    st.gpx = { ...st.gpx, name: exploredName(ex.base) };
     $('rpTitle').textContent = st.gpx.name;
   }
 
@@ -1297,14 +1370,15 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     document.body.classList.remove('exploring');
     if (!st.gpx || drop) return; // the route itself is being cleared
     st.explored = ex.adds.length ? { base: ex.base, adds: ex.adds } : null;
-    st.gpx = { ...st.gpx, name: exploredName() };
+    st.gpx = { ...st.gpx, name: exploredName(ex.base) };
     $('rpTitle').textContent = st.gpx.name;
     if (st.full) onRoute?.(st.full.route, st.gpx.name); // the ride and exports carry the new name
     segUi();
   }
-  const exploredName = () => {
+  const exploredName = (base) => {
     const e = st.explored;
-    return e ? `${e.base.name} + ${e.adds.length} trail${e.adds.length > 1 ? 's' : ''}` : st.gpx.name.replace(/ \+ \d+ trails?$/, '');
+    if (st.saved?.points === st.gpx.points) return st.saved.name; // saved like this: the name you gave it
+    return e ? `${e.base.name} + ${e.adds.length} trail${e.adds.length > 1 ? 's' : ''}` : base.name;
   };
 
   // After Keep: take the last addition off, or go back to the route as uploaded (the Route panel's explore box)
@@ -1313,20 +1387,22 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (!e || st.explore) return;
     const last = e.adds.pop();
     if (!e.adds.length) st.explored = null;
-    st.gpx = { ...st.gpx, points: last.before, name: st.explored ? exploredName() : e.base.name };
+    st.gpx = { ...st.gpx, points: last.before, ways: last.ways };
+    st.gpx.name = exploredName(e.base);
     $('rpTitle').textContent = st.gpx.name;
     segUi();
-    toast(st.explored ? 'Took the last added trail off' : 'Back to the route as uploaded');
+    toast(st.explored ? 'Took the last added trail off' : 'Back to the route as you loaded it');
     analyze({ fit: false });
   };
   $('rpExploreOrig').onclick = () => {
     const e = st.explored;
     if (!e || st.explore) return;
     st.explored = null;
-    st.gpx = { ...st.gpx, points: e.base.points, name: e.base.name };
+    st.gpx = { ...st.gpx, points: e.base.points, ways: e.base.ways };
+    st.gpx.name = exploredName(e.base);
     $('rpTitle').textContent = st.gpx.name;
     segUi();
-    toast('Back to the route as uploaded');
+    toast('Back to the route as you loaded it');
     analyze({ fit: false });
   }
 
@@ -1356,7 +1432,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const x = e.target.closest('button')?.dataset.x;
     if (!x || st.explore?.busy) return;
     if (x === 'undo') undoTrail();
-    else if (x === 'done') { const n = st.explore.adds.length; endExplore(); if (n) toast('Ride it or export it from the Route panel'); }
+    else if (x === 'done') { const n = st.explore.adds.length; endExplore(); if (n) toast('Ride it, save it or export it from the Route panel'); }
     else if (x === 'connect') connect();
     else if (x === 'cancel') { st.explore.pending = []; map.closePopup(); drawPending(); exploreBar(); }
   });
@@ -1425,7 +1501,9 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     setTimeout(() => box.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0);
     fitShown(true);
   }
-  return { open, close, clear, setPoint, showRoute, showRoutes, handleMapClick, hasGpx: () => !!st.gpx, exploring: () => !!st.explore,
+  return { open, close, clear, setPoint, showRoute, showRoutes, savedChanged,
+    savedId: () => (st.saved && st.saved.points === (st.gpx ? st.gpx.points : st.res?.route.points) ? st.saved.id : null),
+    handleMapClick, hasGpx: () => !!st.gpx, exploring: () => !!st.explore,
     routeCount: () => (st.res ? (!st.gpx && st.alts?.length) || 1 : 0), isOpen: () => !$('routePanel').classList.contains('hidden') };
 }
 

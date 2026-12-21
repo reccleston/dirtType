@@ -13,6 +13,7 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 - `node tools/surface-check.mjs`: pavement or dirt (vibration on a ride, neighbouring ways when planning). Offline.
 - `node tools/trip-check.mjs`: the ride kept on the phone while recording (saving in blocks, GPX gaps). Offline.
 - `node tools/review-check.mjs`: looking back over a recorded ride (stretches, map lines, gaps). Offline.
+- `node tools/saved-check.mjs`: saved routes (what's stored, and that a loaded one is the same route). Offline.
 - `node tools/fit-check.mjs`: bike computer exports (Garmin code round-trip, FIT course decode). Offline.
 - `node tools/rwis-check.mjs [start] [end] [stations] [--fit]`: road surface model against Iowa DOT
   pavement sensors. Uses IEM and the Open-Meteo archive; run it rarely.
@@ -35,7 +36,8 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 
 - Never put the owner's name, email or location in files or commits. Don't publish places, coordinates or
   street names from personal routes. `routes/` is git-ignored and only `samples/calmer-than.gpx` is published.
-- Uploaded GPX files are never stored or uploaded. "Clear saved places" must delete every cached place.
+- Routes and GPX files are never uploaded, and are stored on the phone only when the user taps ☆ Save (owner's ask,
+  2026-12-21). "Clear saved places" must delete every cached place and every saved route.
 - A removed place-specific request is not to be logged.
 
 ## Public servers: be gentle

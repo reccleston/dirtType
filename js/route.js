@@ -85,10 +85,6 @@ export async function planRoute(a, b, profileKey, signal, alt = 0, vias = [], te
     segs.push({ end: cum[best], tags: parseTags(r[iTags]) });
   }
 
-  const tagsAt = (d) => {
-    const s = segs.find((x) => x.end >= d) || segs[segs.length - 1];
-    return s?.tags ?? null;
-  };
   const etaAt = (d) => {
     if (times.length === points.length) {
       let i = cum.findIndex((c) => c >= d);
@@ -103,13 +99,25 @@ export async function planRoute(a, b, profileKey, signal, alt = 0, vias = [], te
     length: cum[cum.length - 1],
     ascent: +props['filtered ascend'] || ascentOf(points),
     duration: +props['total-time'] || cum[cum.length - 1] / prof.speed,
-    tagsAt, etaAt, profile: profileKey, profileLabel: prof.label,
+    segs, tagsAt: tagsFrom(segs), etaAt, profile: profileKey, profileLabel: prof.label,
     routed: true, // tagsAt is the router's own record of each way it took (a GPX's is only a guess from the map)
   };
 }
 
-/** A route from a GPX file, timed at the chosen travel speed. Surfaces come from the mapped ways it follows. */
-export function gpxRoute(name, points, profileKey) {
+/** The way's tags at distance d, from the router's list of ways */
+const tagsFrom = (segs) => (d) => (segs.find((x) => x.end >= d) || segs[segs.length - 1])?.tags ?? null;
+/** A straight line: a mapped way only where the line actually runs along one; otherwise it's open ground. */
+const openGround = (points, cum) => (d) => nearestWay(pointAt(points, cum, d), 12)?.way.tags ?? { highway: 'none' };
+/** What's known about the ways under a saved A→B route: the router's list, or a straight line. Null for any other route. */
+export const knownWays = (points, ways) =>
+  ways?.segs?.length ? tagsFrom(ways.segs) : ways?.straight ? openGround(points, cumulative(points)) : null;
+
+/**
+ * A route from a GPX file (or a saved one), timed at the chosen travel speed. Surfaces come from the mapped ways it
+ * follows, or for a saved A→B route from the ways the router said it takes (ways: { segs, straight }).
+ */
+export function gpxRoute(name, points, profileKey, ways) {
+  const tagsAt = knownWays(points, ways);
   const prof = PROFILES[profileKey] || PROFILES.mtb;
   const speed = profileKey === 'line' ? PROFILES.hike.speed : prof.speed;
   const cum = cumulative(points);
@@ -123,6 +131,7 @@ export function gpxRoute(name, points, profileKey) {
     points, cum, length: total, ascent, duration: total / speed,
     etaAt: (d) => d / speed,
     profile: profileKey, profileLabel: `${name} · ${prof.label}`, gpx: true,
+    ...(tagsAt ? { ...ways, tagsAt, routed: true } : {}),
   };
 }
 
@@ -136,8 +145,7 @@ function straightLine(a, b, prof, key) {
   const cum = cumulative(points);
   return {
     points, cum, length: total, ascent: null, duration: total / prof.speed,
-    // Use a mapped way only if the line actually runs along one; otherwise it's open ground.
-    tagsAt: (d) => nearestWay(pointAt(points, cum, d), 12)?.way.tags ?? { highway: 'none' },
+    straight: true, tagsAt: openGround(points, cum),
     etaAt: (d) => d / prof.speed,
     profile: key, profileLabel: prof.label,
   };

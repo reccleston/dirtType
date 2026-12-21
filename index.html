@@ -92,18 +92,19 @@
       <h4>Routes</h4>
       <div class="row">
         <label class="file">Load a GPX route<input id="gpxFile" type="file"></label>
+        <button id="btnSaved">Saved routes</button>
         <button id="btnClearRoute" disabled>Clear route</button>
       </div>
       <h4>Ride without signal</h4>
       <div class="row">
         <label>Area <select id="offRadius"><option value="2">2 km</option><option value="5" selected>5 km</option><option value="10">10 km</option></select> around the map's center</label>
-        <button id="btnOffArea">Save for offline</button>
+        <button id="btnOffArea">Download for no signal</button>
       </div>
       <div class="row">
-        <button id="btnOffRoute" disabled>Save the loaded route for offline</button>
+        <button id="btnOffRoute" disabled>Download along the loaded route</button>
         <button id="btnOffStop" class="hidden">Stop</button>
       </div>
-      <p class="hint" id="offStatus">Saves the trail map, soil, tree cover, elevation, weather and background map on this phone, so a ride works with no signal (the forecast stays good for about 2 days). The saved background map is the Offline-ready one (from OpenFreeMap). With no signal it fills in wherever the Street or Topo map has gaps.</p>
+      <p class="hint" id="offStatus">Downloads the trail map, soil, tree cover, elevation, weather and background map to this phone, so a ride works with no signal (the forecast stays good for about 2 days). The saved background map is the Offline-ready one (from OpenFreeMap). With no signal it fills in wherever the Street or Topo map has gaps.</p>
       <h4>Conditions</h4>
       <div class="row">
         <label>As of <input id="asOf" type="datetime-local"></label>
@@ -119,7 +120,7 @@
       <div class="row"><label><input id="awakeChk" type="checkbox" checked> Keep the screen on while dirtType is open</label></div>
       <p class="hint" id="awakeHint">The screen still turns off when you lock the phone or switch apps, and comes back on its own when you return. Uses more battery. While GPS is tracking, the screen always stays on, because phones pause GPS when the screen locks. If you do lock it, the ride is kept and recording goes on when you come back; only the part in between is missing.</p>
       <h4>Privacy</h4>
-      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. A ride you're recording is kept on this phone, so it survives a locked screen, until you save or discard it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
+      <div class="hint">Routes you load or plan are never uploaded, and they're gone when you close the app unless you tap ☆ Save. Saved routes stay on this phone only. A ride you're recording is kept on this phone, so it survives a locked screen, until you save or discard it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only. The button below deletes those and your saved routes.</div>
       <div class="row"><button id="btnForget">Clear saved places from this phone</button></div>
       <details id="testTools" class="test-tools">
         <summary>Test rides</summary>
@@ -203,7 +204,7 @@
         </div>
       </div>
       <div id="rpSummary" class="rp-summary"></div>
-      <button id="rpRide" class="primary wide">▶ Ride this route</button>
+      <div class="rp-go"><button id="rpRide" class="primary wide">▶ Ride this route</button><button id="rpSave">☆ Save</button></div>
       <div id="rpBreakdown"></div>
       <div id="rpIce" class="ice-card hidden"></div>
       <div class="strip-head"><span>Along the route, when you get there</span><span id="rpStripMeta"></span></div>
@@ -214,7 +215,7 @@
       <h4>Stretches</h4>
       <ol id="rpSegments" class="segments"></ol>
       <h4>Take it with you</h4>
-      <div class="rp-take"><button id="rpOffline">⬇ Save for no signal</button><button id="rpGpxBtn" title="The route as a .gpx file, with a cue at every terrain change">⬇ Export .gpx</button></div>
+      <div class="rp-take"><button id="rpOffline">⬇ Download for no signal</button><button id="rpGpxBtn" title="The route as a .gpx file, with a cue at every terrain change">⬇ Export .gpx</button></div>
       <div id="rpBike" class="rp-bike">
         <p class="muted small">On a bike computer:</p>
         <div class="rp-bike-btns">
@@ -236,6 +237,16 @@
     <div class="lib-head"><h3 id="libTitle">Saved</h3><button type="button" id="libClose" class="icon-btn" title="Close" aria-label="Close">✕</button></div>
     <div id="libTabs" class="lib-tabs hidden" role="tablist"></div>
     <div id="libBody" class="lib-body"></div>
+  </dialog>
+
+  <dialog id="saveSheet" aria-labelledby="saveTitle">
+    <form id="saveForm">
+      <h3 id="saveTitle">Save this route</h3>
+      <label class="save-name">Name <input id="saveName" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
+      <p class="trip-note">Keeps the route in the app, on this phone only. The ground is predicted fresh each time you load it.</p>
+      <label class="save-off"><input id="saveOffline" type="checkbox"> <span>Also download the map and weather along it, to ride with no signal<small>Takes a minute or two. The forecast lasts about 2 days.</small></span></label>
+      <div class="trip-btns"><button type="button" id="saveCancel">Cancel</button><button type="button" id="saveNew" class="hidden">Save as new</button><button id="saveGo" class="primary">Save</button></div>
+    </form>
   </dialog>
 
   <dialog id="reportSheet">
