@@ -104,6 +104,19 @@ next export.
   "Trail: surface unknown, likely paved", with a lower certainty, rather than picking one. On a ride with Vibe on,
   the phone's feel of the ground decides instead.
 
+## How wet the dirt is
+
+Wetness comes mostly from Open-Meteo's soil moisture **3–9 cm down**, read against **this spot's own past year**:
+the app places today's value between the driest and wettest that 5 km grid cell got (its 2nd and 98th percentile,
+over hours when the soil wasn't frozen). A tenth comes from recent rain, with a bump while it's raining. Checked
+against NOAA soil probes at 21 stations, this was much closer than the old fixed scale (see `PROJECT_LOG.md`, v43).
+
+That past year is one download per 5 km cell (one request to Open-Meteo's historical forecast API, one at a
+time), made only the first time the app looks at a spot in that cell, and then kept on the phone for good.
+"Save an area" doesn't fetch it. Until it arrives, or with no signal in a cell you've never looked at, the app
+uses the older, rougher reading (the top 3 cm of soil on a scale set by soil texture, half and half with rain),
+and the "why" list says so. **Clear saved places** deletes these too.
+
 ## Roads and ice
 
 Roads ice when the **surface** is at or below 0 °C and there is water on it. The app estimates the surface temperature hour by hour: clear, calm nights make pavement colder than the air, sun warms it, and bridges, higher ground and shaded north-facing slopes stay colder. The water comes from recent rain, snow, freezing rain, frost, or snowmelt that refreezes after dark. Tap anything on the map to see a 24-hour bar for that spot.
@@ -154,7 +167,7 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `js/osm.js` | Trail map loading (one Overpass server at a time, resting any that fail), tile cache, surface tag interpretation |
 | `js/vectortiles.js` | Fallback trail map from OpenFreeMap vector tiles when every Overpass server is resting |
 | `js/soil.js` | USDA Soil Data Access lookups |
-| `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour |
+| `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour; each cell's year of 3–9 cm soil moisture (its usual range), saved for good |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
 | `js/offline.js` | Save an area or a route corridor for riding without signal |
 | `js/basemap.js` | The Offline-ready background map: OpenFreeMap vector tiles drawn on the phone, and saving them |

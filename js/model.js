@@ -93,10 +93,18 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail
   let wx = null;
   if (wxSeries) {
     wx = wxSeries.at(time, tau, ctx);
-    const smAvg = wx.sm0 != null && wx.sm1 != null ? (wx.sm0 + wx.sm1) / 2 : wx.sm0 ?? wx.sm1;
-    const wSM = moistureWetness(smAvg, soil);
     const wAPI = 1 - Math.exp(-wx.api / 10);
-    wetness = wSM == null ? wAPI : 0.5 * wSM + 0.5 * wAPI;
+    // Best: 3–9 cm soil moisture read against this spot's own year (its 2nd to 98th percentile), mostly, plus a
+    // little of the rain index. Against NOAA soil probes this cut the scoring error (RPS) from 0.183 to 0.102 and
+    // beat the old formula at all 21 stations (tools/soil-check.mjs --ideas). Until that year is downloaded for
+    // this cell (once, the first time it's looked at), the old formula: the top 3 cm on a texture scale, half and
+    // half with the rain index.
+    const clim = wxSeries.clim;
+    const useClim = !!clim && wx.sm39 != null;
+    const smAvg = wx.sm0 != null && wx.sm1 != null ? (wx.sm0 + wx.sm1) / 2 : wx.sm0 ?? wx.sm1;
+    const wSM = useClim ? clamp((wx.sm39 - clim.p2) / (clim.p98 - clim.p2)) : moistureWetness(smAvg, soil);
+    wetness = wSM == null ? wAPI : useClim ? 0.9 * wSM + 0.1 * wAPI : 0.5 * wSM + 0.5 * wAPI;
+    factors.soilRange = useClim ? wSM : null;
     if (wx.rain1h > 0.3) wetness += 0.15;
     wetness = clamp(wetness);
     factors.wetness = wetness;
@@ -105,7 +113,8 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail
     if (wx.rain1h > 0.3) reasons.push(`Raining now (${wx.rain1h.toFixed(1)} mm/h)`);
     if (wx.rain72 >= 1) reasons.push(`${wx.rain72.toFixed(0)} mm rain in last 72 h (${wx.rain24.toFixed(0)} mm in 24 h)`);
     else reasons.push('Little or no rain in last 72 h');
-    if (smAvg != null) reasons.push(`Surface soil moisture ${(smAvg * 100).toFixed(0)}% → ${wetWord(wetness)}`);
+    if (useClim) reasons.push(`Soil 3–9 cm down at ${Math.round(wSM * 100)}% of its usual range here → ${wetWord(wetness)}`);
+    else if (smAvg != null) reasons.push(`Surface soil moisture ${(smAvg * 100).toFixed(0)}% → ${wetWord(wetness)} (rough: no soil history for this spot yet)`);
     // Shade: trees and north-facing slopes keep the sun and wind off, so rain lingers (already in the drying math)
     if (natural) {
       const wetish = wetness > 0.35 && wx.rain72 >= 1;
@@ -163,7 +172,8 @@ export function prior({ surface, soil, wxSeries, time, slopePct, ctx = {}, trail
   }
   if (natural && wx?.frozen) mean = Math.min(mean, 0.2); // water locked up as ice: frozen dirt is hard
 
-  let sigma = 0.55;
+  // The spread that scored best against the soil probes for the 3–9 cm reading (fitted leaving one station out)
+  let sigma = factors.soilRange != null ? 0.9 : 0.55;
   if (!surface.known) sigma += 0.3;
   if (!soil || soil.clay == null) sigma += 0.25;
   if (!wxSeries) sigma += 0.6;

@@ -2,6 +2,7 @@
 
 import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay, graph, mapSourceStatus } from './osm.js';
 import { onSoilArrived } from './soil.js';
+import { onSoilClimateArrived } from './weather.js';
 import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js';
 import { assessPath, assessPoint, assessWaysInView, timeline, evaluate } from './assess.js';
 import { attachSearch } from './search.js';
@@ -42,7 +43,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v40 · 2026-12-20'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v43 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -163,6 +164,7 @@ function dataArrived() {
 }
 onGraphChange(dataArrived);
 onSoilArrived(dataArrived);
+onSoilClimateArrived(dataArrived); // this spot's soil moisture range (a year of history) arrived
 
 function onFix(fix) {
   if (fix.along != null) {
