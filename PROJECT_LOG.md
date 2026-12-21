@@ -123,6 +123,37 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v48: explore in one tap per trail, and trails join across short map gaps (2026-12-21)
+
+- **Why (owner, on the live v47):** too many taps to add a trail, adding them one by one, and going back and forth
+  between Keep, the route panel and Explore again.
+- **Measured first, on real map data** (Overpass tiles and OpenFreeMap tiles around a 49 km uploaded mountain route,
+  tapping the middle of every trail 40 m–1.2 km from it): 34% of taps found no way back on the full map and 57% on
+  the simplified (OpenFreeMap) map, and 78% of the simplified map's loops were out-and-backs. Mapped trails often
+  stop a few meters short of the road or trail they meet, and the simplified map has no shared point at crossings
+  or tile edges. Overpass was also failing most requests that day (one mirror down, the other busy), so the
+  simplified map is what many explore taps really get.
+- **What changed:**
+  - `js/explore.js`: a dead-end trail end within 20 m of another way is joined to it (`gapLinks`, both
+    directions, a gap meter costs two). Same taps afterwards: 12% fail on the full map, 20% on the simplified
+    map, and out-and-backs there fall to 23%. A trail 40 m away still isn't joined.
+  - One tap adds: a tap on a trail adds it straight away by the smallest loop back to the route, with no popup and
+    no Connect. The next tap chains on. A tap on the route starts a cut: tap trails, then the route again to
+    rejoin, and it joins on that tap (**⤴ Loop back** finds the shortest way back instead). Cancel drops the cut.
+  - No Keep and no Discard: every change goes straight into the route and its name. The bar shows the total added,
+    **↶ Undo** and **Done**. Done just closes Explore; opening it again carries on. Undo last trail and Original
+    route stay in the panel.
+  - The ground check of the new route runs in the background (a newer change cancels an older check), so you can
+    tap the next trail at once; a tap while a trail is still being joined goes next. A failed check no longer
+    undoes the trail. The map only moves if the new bit is out of view.
+  - A tap off any mapped way still shows the ground popup; a tap where the trail map hasn't arrived yet says so.
+- **Tested:** `node tools/explore-check.mjs` adds a trail that stops 12 m short of the road (now a loop, not an
+  out-and-back) and one 40 m away (not joined). Browser at phone size with the uploaded route, Overpass mocked with
+  the real tiles saved that day (simplified-map tiles where Overpass had failed), everything else outside blocked:
+  one tap added a 1.1 km loop; a second tap right after added 2.3 km; Undo; a tap on open ground showed the ground
+  popup; Done renamed the route "+ 1 trail"; Explore again carried on; route → trail → route cut 1.2 km and added
+  2.0 km on the rejoin tap; Undo. No console errors besides the blocked services.
+
 ## v47: A→B explore looks and works like the uploaded route's (2026-12-21)
 
 - **Why (owner, on the live v46):** on an A→B result the Explore button sat far down under ▶ Ride, styled

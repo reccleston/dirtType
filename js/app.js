@@ -44,7 +44,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v47 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v48 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',

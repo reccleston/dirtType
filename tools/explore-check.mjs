@@ -136,5 +136,34 @@ ok(!cutC.error && cutC.wayIds && near(cutC.length, 1800, 40), `two points on the
 // One point on the route alone can't make a new way
 ok(findLoopVia(g2, r2, [{ p: at(600, 5), way: g2.ways.get(11) }]).error === 'onRoute', 'a single point on the route says to add a trail');
 
+// Real trails often stop short of the road they meet (or, on the simplified map, cross it with no shared point).
+// A loop whose far end stops 12 m short of the road still closes, and a trail crossing the road without a junction joins it.
+{
+  const g3 = { nodes: new Map(), ways: new Map() };
+  let id3 = 1;
+  const way3 = (wid, xy, tags) => {
+    const ids = xy.map(([x, y]) => { const id = id3++; g3.nodes.set(id, { id, ...at(x, y), ways: new Set() }); return id; });
+    g3.ways.set(wid, { id: wid, nodes: ids, tags });
+    ids.forEach((n) => g3.nodes.get(n).ways.add(wid));
+    return ids;
+  };
+  const road = way3(1, line(0, 0, 2000, 0), { highway: 'residential' });
+  const up = way3(2, line(500, 0, 500, 300), { highway: 'path' });
+  // Share the junction at 500,0 with the road, like a real map
+  const j = road[10]; g3.nodes.get(up[0]).ways.delete(2); g3.nodes.delete(up[0]); g3.ways.get(2).nodes[0] = j; g3.nodes.get(j).ways.add(2);
+  const top = way3(3, line(500, 300, 900, 300), { highway: 'path' });
+  g3.nodes.delete(top[0]); g3.ways.get(3).nodes[0] = g3.ways.get(2).nodes.at(-1); g3.nodes.get(g3.ways.get(2).nodes.at(-1)).ways.add(3);
+  const down = way3(4, line(900, 300, 900, 12), { highway: 'path' }); // stops 12 m short of the road
+  g3.nodes.delete(down[0]); g3.ways.get(4).nodes[0] = g3.ways.get(3).nodes.at(-1); g3.nodes.get(g3.ways.get(3).nodes.at(-1)).ways.add(4);
+  const rp = line(0, 0, 2000, 0, 20).map(([x, y]) => at(x, y));
+  const r3 = { points: rp, cum: cumulative(rp) };
+  const gap = findLoop(g3, r3, at(700, 305), g3.ways.get(3));
+  ok(!gap.error && !gap.spur && near(gap.a1, 900, 30), `a trail ending 12 m short of the road still makes a loop, not an out-and-back (got ${gap.error || (gap.spur ? 'spur' : gap.a1?.toFixed(0))})`);
+  // A trail 40 m short is not joined
+  const far = way3(5, line(1500, 300, 1500, 40), { highway: 'path' });
+  const lone = findLoop(g3, r3, at(1500, 200), g3.ways.get(5));
+  ok(lone.error === 'noWay', `a trail 40 m from the road isn't joined to it (got ${lone.error || 'a loop'})`);
+}
+
 console.log(fails ? `\n${fails} check(s) failed` : '\nAll explore checks passed');
 process.exit(fails ? 1 : 0);

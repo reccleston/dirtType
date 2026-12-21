@@ -79,6 +79,64 @@ class Heap {
 
 const edgeKey = (u, v) => (u < v ? `${u}|${v}` : `${v}|${u}`);
 
+// Mapped trails often stop a few meters short of the road or trail they meet (and on the simplified map, crossings
+// and tile edges don't share a point at all). A trail end this close to another way is treated as joined to it.
+export const GAP = 20;
+const GAP_COST = 2; // a meter across an unmapped gap counts as two
+const GCELL = 0.0003; // ~30 m
+const gapCache = new WeakMap(); // graph -> { size, links: Map<nodeId, [{ id, d }]> }
+
+/** Links across short gaps from dead-end trail ends to the nearest ways, both directions. Rebuilt when the map grows. */
+export function gapLinks(graph) {
+  const c = gapCache.get(graph);
+  if (c && c.size === graph.nodes.size && c.ways === graph.ways.size) return c.links;
+  const grid = new Map();
+  const cell = (lat, lon) => `${Math.floor(lat / GCELL)}:${Math.floor(lon / GCELL)}`;
+  for (const w of graph.ways.values()) {
+    for (let i = 0; i + 1 < w.nodes.length; i++) {
+      const a = graph.nodes.get(w.nodes[i]), b = graph.nodes.get(w.nodes[i + 1]);
+      if (!a || !b) continue;
+      const y0 = Math.floor(Math.min(a.lat, b.lat) / GCELL), y1 = Math.floor(Math.max(a.lat, b.lat) / GCELL);
+      const x0 = Math.floor(Math.min(a.lon, b.lon) / GCELL), x1 = Math.floor(Math.max(a.lon, b.lon) / GCELL);
+      if ((y1 - y0 + 1) * (x1 - x0 + 1) > 100) continue;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const k = `${y}:${x}`; let arr = grid.get(k); if (!arr) grid.set(k, (arr = [])); arr.push([w, i]);
+      }
+    }
+  }
+  const links = new Map();
+  const add = (u, v, d) => {
+    if (u === v) return;
+    let a = links.get(u); if (!a) links.set(u, (a = []));
+    const old = a.find((x) => x.id === v);
+    if (!old) a.push({ id: v, d }); else if (d < old.d) old.d = d;
+  };
+  for (const w of graph.ways.values()) {
+    for (const id of [w.nodes[0], w.nodes[w.nodes.length - 1]]) {
+      const n = graph.nodes.get(id);
+      if (!n || n.ways.size > 1) continue; // joined already
+      const [cy, cx] = cell(n.lat, n.lon).split(':').map(Number);
+      const best = new Map(); // way id -> nearest segment of that way
+      for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
+        for (const [v, i] of grid.get(`${y}:${x}`) || []) {
+          if (v.id === w.id) continue;
+          const a = graph.nodes.get(v.nodes[i]), b = graph.nodes.get(v.nodes[i + 1]);
+          const r = projectOnSegment(n, a, b);
+          if (r.dist <= GAP && (!best.has(v.id) || r.dist < best.get(v.id).r.dist)) best.set(v.id, { r, a, b });
+        }
+      }
+      for (const { r, a, b } of best.values()) {
+        for (const [m, t] of [[a, r.t], [b, 1 - r.t]]) {
+          const d = r.dist * GAP_COST + t * haversine(a, b);
+          add(id, m.id, d); add(m.id, id, d);
+        }
+      }
+    }
+  }
+  gapCache.set(graph, { size: graph.nodes.size, ways: graph.ways.size, links });
+  return links;
+}
+
 /**
  * One leg: from the tapped spot through one end of its stretch of trail, out along mapped ways until it meets the route.
  * Returns the places it can meet the route: [{ node, cost, len, at: {dist, along, point}, path: [nodeIds from start] }].
@@ -91,6 +149,7 @@ function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, a
   }
   const out = [];
   const done = new Set();
+  const gaps = gapLinks(graph);
   while (heap.size) {
     const { c, n } = heap.pop();
     if (done.has(n) || c > best.get(n)) continue;
@@ -122,6 +181,13 @@ function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, a
           if (cc < (best.get(m) ?? Infinity)) { best.set(m, cc); len.set(m, l); prev.set(m, n); heap.push({ c: cc, n: m }); }
         }
       }
+    }
+    for (const { id: m, d } of gaps.get(n) || []) { // across a short unmapped gap
+      if (banned.has(edgeKey(n, m)) || !graph.nodes.has(m)) continue;
+      const l = len.get(n) + d;
+      if (l > maxLen) continue;
+      const cc = c + d * (used?.has(edgeKey(n, m)) ? 5 : 1) * (avoid ? avoid(n, m) : 1);
+      if (cc < (best.get(m) ?? Infinity)) { best.set(m, cc); len.set(m, l); prev.set(m, n); heap.push({ c: cc, n: m }); }
     }
   }
   return out;
