@@ -43,7 +43,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v44 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v45 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1374,6 +1374,15 @@ function showPlace(place) {
 }
 attachSearch($('q'), $('qResults'), { onPick: showPlace, getBias: bias });
 
+// Exploring a route: a tap on any coloured line (the ride ahead, painted trails) is a point for the explore tool,
+// not that line's popup. Leaflet 1.9's Layer._openPopup stops the tap; skipping it lets the tap reach the map.
+{
+  const openPopup = L.Layer.prototype._openPopup;
+  L.Layer.prototype._openPopup = function (e) {
+    if (this instanceof L.Path && routeUI?.exploring()) return;
+    return openPopup.call(this, e);
+  };
+}
 const routeUI = initRoutePanel({
   map, toast, mapMsg, getBias: bias,
   getMyPosition: () => state.fix,
