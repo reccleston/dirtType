@@ -6,11 +6,11 @@ import { assessPath, evaluate } from './assess.js';
 import { ensureArea, graph, isTrail, onGraphChange, surfaceInfo } from './osm.js';
 import { findLoopVia, spliceLoop, snapToWay, onRoute as nearRouteNow, MAX_POINTS } from './explore.js';
 import { attachSearch } from './search.js';
-import { drawStrip, stripDistanceAt } from './strip.js';
+import { drawStrip, stripDistanceAt, eleAlong } from './strip.js';
 import { drawHeatmap, heatmapHit, cellColor } from './heatmap.js';
 import { ALL, ROAD_INDEX, ICE, hasHazard } from './model.js';
 import { ICE_KINDS, riskWindows, fmtWindow, fmtHour } from './roadwx.js';
-import { fmtDist, cumulative, slice, nearestOnPolyline } from './geo.js';
+import { fmtDist, fmtEle, cumulative, slice, nearestOnPolyline } from './geo.js';
 import { garminCode, fitCourse, tcxCourse, gpxCourse } from './bikeexport.js';
 import { isUpright } from './layout.js';
 
@@ -611,9 +611,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   function redrawCanvases() {
     if (!st.res) return;
-    drawStrip($('rpStrip'), { chunks: st.res.chunks, behind: 0, summaryOf: (c) => c.trip.summary, marker: st.hoverD });
+    // Elevation at the point in focus (hovered or tapped), else at the start: the same readout as the ride strip
+    const d = st.hoverD ?? 0, ele = eleAlong(st.res.chunks, d);
+    drawStrip($('rpStrip'), { chunks: st.res.chunks, behind: 0, summaryOf: (c) => c.trip.summary, marker: st.hoverD, here: { d, ele } });
     drawHeatmap($('rpHeat'), { chunks: st.res.chunks, departRow: st.departRow, hover: st.hoverCell });
-    $('rpStripMeta').textContent = `leaving ${fmtTime(st.res.start + st.departRow * 3600e3)}`;
+    $('rpStripMeta').textContent = (ele != null ? `${fmtEle(ele)} ${st.hoverD != null ? `at ${fmtDist(d)}` : 'at start'} · ` : '') +
+      `leaving ${fmtTime(st.res.start + st.departRow * 3600e3)}`;
   }
 
   function renderSegments() {
@@ -657,7 +660,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const hz = cell ? cell.hazard : c.trip.summary.hazard;
     const iceTxt = hasHazard(hz) ? ` · ❄︎ ${ICE_KINDS[hz.kind]?.label || 'Ice'} ${Math.round(hz.risk * 100)}%` : '';
     const ts = ice ? ` · surface ≈ ${ice.ts.toFixed(1)} °C` : '';
-    $('rpHover').innerHTML = `<b>${fmtDist((c.d0 + c.d1) / 2)}</b> at ${fmtTime(t)}: <b style="color:${cell ? cellColor(cell) : s.level.color}">${s.level.label}</b> ${Math.round(s.confidence * 100)}%${iceTxt}${ts} · ${esc(c.surface.label)}${c.ele != null ? ` · ${Math.round(c.ele)} m` : ''}`;
+    $('rpHover').innerHTML = `<b>${fmtDist((c.d0 + c.d1) / 2)}</b> at ${fmtTime(t)}: <b style="color:${cell ? cellColor(cell) : s.level.color}">${s.level.label}</b> ${Math.round(s.confidence * 100)}%${iceTxt}${ts} · ${esc(c.surface.label)}${c.ele != null ? ` · ${fmtEle(c.ele)}` : ''}`;
   }
 
   // Hover and tap on the strip

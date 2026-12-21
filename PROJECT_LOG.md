@@ -123,6 +123,23 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v49: Elevation where you are, on both route strips (2026-12-21)
+
+- **Why (owner):** while previewing a route, show the current elevation in the side panel, the same way
+  everywhere a route can be previewed.
+- **What changed:**
+  - The **Trail ahead** header reads e.g. "Elev 312 m · 2.0 km ahead" whenever the elevation is known: riding or
+    dragging through a route (uploaded GPX, A→B, demo, segment), and on live GPS (the spot you're on).
+  - The route panel's strip header reads "Elev 312 m at start · leaving 4:00 AM", and "Elev 340 m at 1.2 km" while
+    you hover or tap the strip. Its hover line uses the same "Elev 340 m" wording.
+  - Both strips put a white dot on the elevation line at that point. One formatter (`fmtEle` in `geo.js`) and one
+    interpolation (`eleAlong` in `strip.js`) serve both, so they always agree.
+  - `pointAt` now keeps a route's own elevation (GPX, BRouter) when it interpolates. Before, the ride strip's
+    look-ahead lost it and fetched terrain tiles instead, so its numbers could differ from the route panel's.
+- **Tested:** browser at desktop and phone size, outside services blocked, demo GPX: route panel "Elev 15 m at
+  start", hover at 17 km "Elev 7 m"; ride strip "Elev 15 m" at the start and "Elev 13 m" 155 m in; the header
+  fits on one line at 390 px. surface-check, fit-check, trail-check and explore-check pass.
+
 ## v47: A→B explore looks and works like the uploaded route's (2026-12-21)
 
 - **Why (owner, on the live v46):** on an A→B result the Explore button sat far down under ▶ Ride, styled
