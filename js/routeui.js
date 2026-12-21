@@ -786,7 +786,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $('rpSegPick').textContent = st.segPicking ? 'Cancel' : st.seg ? '📍 Pick another segment' : '📍 Pick a segment';
     $('rpRide').textContent = st.seg ? `▶ Ride this segment (${fmtDist(st.seg.d0)}–${fmtDist(st.seg.d1)})` : '▶ Ride this route';
     $('rpSegInfo').textContent = st.explore
-      ? 'Exploring: tap a blue trail to add it (the smallest loop back to your route). To cut a stretch: tap your route where to leave it, the trails to ride, then your route where to rejoin it. Every change goes straight into the route; Undo takes it back.'
+      ? 'Exploring: tap any trail or road to ride it. Your route goes through it and back, and the stretch it bypasses is cut (red dots); a dead end is out and back. To choose where to leave and rejoin: tap your route, the ways to ride, then your route again. Every change goes straight into the route; Undo takes it back.'
       : st.segPicking
       ? (st.segPicking.length ? 'Now tap where the segment ends.' : 'Tap the route where the segment starts.')
       : st.seg ? `Segment ${fmtDist(st.seg.d0)} → ${fmtDist(st.seg.d1)} of ${fmtDist(full?.length ?? 0)}. Drag the pins along the route to adjust.`
@@ -1188,7 +1188,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (!nw) {
       if (mapLoadingAtTap(p)) { flash('Loading the trail map here… tap again in a moment'); ensureArea(p, 1500, { background: false }).catch(() => {}); return; }
       if (onIt) { flash("Your route isn't on a mapped way here, so it can't be joined here. Tap it along a mapped trail or road"); return; }
-      checkGround(p, () => ({ note: 'No mapped trail here. Tap one of the <b class="ex-blue">blue lines</b> to add it.' }));
+      checkGround(p, () => ({ note: 'No mapped trail or road here. Tap a <b class="ex-blue">blue trail</b> or a road to ride it.' }));
       return;
     }
     const pt = addPoint(p, nw.way, onIt);
@@ -1205,7 +1205,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     for (const w of graph.ways.values()) {
       if (!w.nodes.length) continue;
       const trail = isTrail(w.tags) && !/^(sidewalk|crossing)$/.test(w.tags.footway || '');
-      const lim = onIt ? 30 : trail ? 35 : 20;
+      const lim = onIt ? 30 : trail ? 35 : 25;
       const g = nearWay(w, p, lim);
       if (g == null) continue;
       const score = g - (trail && !onIt ? 15 : 0);
@@ -1471,8 +1471,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     } else {
       what = map.getZoom() < 13 ? 'Zoom in to see the trails'
         : n ? `<b>+${fmtDist(added)}</b> · ${n} trail${n > 1 ? 's' : ''}${skipped > 20 ? ` · cuts ${fmtDist(skipped)}` : ''}`
-        : ex.sugg?.length ? `Tap an <b class="ex-orange">orange</b> suggestion or any <b class="ex-blue">blue trail</b> to add it`
-        : 'Tap a <b class="ex-blue">blue trail</b> to add it, or your route to cut a stretch';
+        : ex.sugg?.length ? `Tap an <b class="ex-orange">orange</b> suggestion, or any <b class="ex-blue">trail</b> or road to ride it`
+        : 'Tap any <b class="ex-blue">trail</b> or road to ride it; the bit of route it bypasses is cut';
       btns = (n ? '<button data-x="undo">↶ Undo</button>' : '') + '<button data-x="done" class="primary">Done</button>';
     }
     const working = ex.busy || ex.checking > 0;
