@@ -49,6 +49,11 @@
         <button id="btnAB" title="Compare terrain between two points">A→B</button>
       </div>
       <div id="exploreBar" class="explore-bar hidden"></div>
+      <div id="reviewBar" class="review-bar hidden">
+        <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground">Details</button></div>
+        <div class="trip-bar"></div>
+        <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewSave" class="primary">Save GPX</button><button id="reviewDone" class="primary hidden">Done</button></div>
+      </div>
       <div id="mapMsg" class="map-msg hidden"></div>
       <button id="recenter" class="fab hidden" title="Follow my position">◎</button>
     </main>
@@ -240,8 +245,7 @@
       <div id="tripStats" class="trip-stats"></div>
       <div id="tripBar" class="trip-bar"></div>
       <ul id="tripRows" class="trip-rows"></ul>
-      <p class="trip-note">Not saved anywhere. Your track stays on the map until you start GPS again.</p>
-      <div class="trip-btns"><button type="button" id="tripSave">Save GPX</button><button value="close" class="primary">Done</button></div>
+      <div class="trip-btns"><button value="close">Back to the ride</button></div>
     </form>
   </dialog>
 

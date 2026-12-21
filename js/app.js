@@ -15,7 +15,8 @@ import { addReport, noteModel, trailsLearned, loadReports, clearReports, exportR
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip, eleAlong } from './strip.js';
 import { drawDistWave } from './wave.js';
-import { haversine, fmtDist, fmtEle, slice, bearing, pointAt } from './geo.js';
+import { reviewTrack, summaryAt, indexAt } from './review.js';
+import { haversine, fmtDist, fmtEle, slice, bearing, pointAt, nearestOnPolyline } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 import { vectorBaseLayer } from './basemap.js';
 import { isWide, isUpright } from './layout.js';
@@ -44,7 +45,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v49 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v52 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -59,6 +60,7 @@ const state = {
   simCfg: { offset: 0, patchUntil: -1 },
   wakeLock: null,
   trip: null, // live GPS recording: { t0, t1, pts, dist, byLevel, ice }. Kept in memory only.
+  review: null, // looking back over the trip just recorded: { trip, track, saved }. Until it's saved or discarded.
 };
 const now = () => state.asOf?.getTime() ?? Date.now();
 
@@ -120,6 +122,7 @@ $('recenter').onclick = () => {
 map.on('click', (e) => {
   const p = { lat: e.latlng.lat, lon: e.latlng.lng };
   if (routeUI?.handleMapClick(p)) return;
+  if (state.review && reviewTap(e)) return;
   if (state.picking) { state.picking = false; mapMsg(null); startAutoRide(p); }
   else inspect(p);
 });
@@ -168,6 +171,7 @@ onSoilArrived(dataArrived);
 onSoilClimateArrived(dataArrived); // this spot's soil moisture range (a year of history) arrived
 
 function onFix(fix) {
+  if (state.review) { reviewFix(fix); return; }
   if (fix.along != null) {
     // Test ride: distance comes straight from the replay, so scrubbing back and forth works.
     if (fix.along < state.traveled - 1) trimHistory(fix.along);
@@ -183,13 +187,7 @@ function onFix(fix) {
   state.prevFix = state.fix;
   state.fix = fix;
 
-  if (fix.smooth && youMarker) glideRider(); // a playing test ride: the rider is drawn every frame (see glideRider)
-  else {
-    stopGlide();
-    if (!youMarker) makeYouMarker(fix);
-    else { youMarker.setLatLng([fix.lat, fix.lon]); youMarker.setIcon(youIcon(fix.speed > 0.8 || fix.scrub ? fix.heading : null)); }
-    if (state.follow) map.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 16), { animate: false });
-  }
+  moveRider(fix);
   renderSimBar();
 
   ensureArea(fix, 2500).then(() => mapMsg(null)).catch(() => mapMsg("Couldn't load trail map (offline?)"));
@@ -214,6 +212,17 @@ function onFix(fix) {
   updateHere();
 }
 
+/** Put the rider's marker (and the map, when following) at a fix */
+function moveRider(fix) {
+  if (fix.smooth && youMarker) glideRider(); // a playing test ride: the rider is drawn every frame (see glideRider)
+  else {
+    stopGlide();
+    if (!youMarker) makeYouMarker(fix);
+    else { youMarker.setLatLng([fix.lat, fix.lon]); youMarker.setIcon(youIcon(fix.speed > 0.8 || fix.scrub ? fix.heading : null)); }
+    if (state.follow) map.setView([fix.lat, fix.lon], Math.max(map.getZoom(), 16), { animate: false });
+  }
+}
+
 /** Which way you're heading: the GPS heading when moving, else from where you were ~15 m ago (walking pace often has no heading). */
 function travelHeading(fix) {
   if (fix.speed > 0.8 && fix.heading != null && !Number.isNaN(fix.heading)) return fix.heading;
@@ -234,6 +243,7 @@ function guessAllowed() {
 
 /** Recompute the path ahead and its predictions. */
 async function refreshAhead() {
+  if (state.review) return; // a recorded ride isn't predicted again
   if (state.refreshing) { state.refreshPending = true; return; }
   state.refreshing = true;
   const fix = state.fix;
@@ -259,6 +269,7 @@ async function refreshAhead() {
       const a = await assessPoint(fix, { tags: tags ?? { highway: 'path' }, time: now(), asOf: state.asOf, wayId: way?.id ?? null });
       chunks = [{ ...a, d0: 0, d1: 50, here: true, ele: null, tags: tags ?? { highway: 'path' }, mapLoading: !tags && mapLoadingAt(fix), points: [fix] }];
     }
+    if (state.review) return; // the ride was stopped while this was on its way
     state.chunks = chunks;
     state.chunksAt = traveledAt;
     state.lastRefreshPt = fix;
@@ -299,6 +310,7 @@ function onWayNow(base) {
 }
 
 function updateHere() {
+  if (state.review) return;
   const chunks = shiftedChunks();
   let base = chunks[0];
   if (!base) return;
@@ -503,17 +515,17 @@ function renderSimBar() {
   const on = state.sim && src instanceof ReplaySource;
   $('rideBar').classList.toggle('hidden', !on);
   $('strip').classList.toggle('scrollable', on);
-  $('stripTitle').textContent = on ? 'Trail ahead · drag to move' : 'Trail ahead';
+  $('stripTitle').textContent = state.review ? 'Your ride · drag to move' : on ? 'Trail ahead · drag to move' : 'Trail ahead';
   if (!on) return;
   // One button: ▶ Start rides from wherever the rider is (including after dragging the graph); ■ Stop pauses there.
   $('simPause').textContent = !src.paused ? '■ Stop' : src.ended ? '↺ Start again' : '▶ Start';
   $('simPause').title = !src.paused ? 'Stop the ride here' : src.ended ? 'Ride again from the beginning' : 'Ride from here';
   $('simPause').classList.toggle('primary', src.paused);
   // ✕ only for rides that aren't a loaded route (a map-tap ride); a loaded route keeps its Start button until you clear it
-  $('simEnd').classList.toggle('hidden', !!state.route && !state.simRoute);
+  $('simEnd').classList.toggle('hidden', !!state.review || (!!state.route && !state.simRoute));
   // Riding an A→B or GPX result with its panel closed: a way back to the route options (or the route's details)
   const n = routeUI.routeCount();
-  $('simRoutes').classList.toggle('hidden', !n || routeUI.isOpen());
+  $('simRoutes').classList.toggle('hidden', !n || !!state.review || routeUI.isOpen());
   $('simRoutes').title = n > 1 ? 'Back to the route options, to compare them' : 'Back to the terrain along this route';
   $('simRoutes').setAttribute('aria-label', n > 1 ? 'Back to the routes' : 'Back to the route details');
   if (!scrub.active) setRideLabel(src.along, src.length); // don't fight the finger
@@ -534,10 +546,8 @@ $('simEnd').onclick = () => { // end a segment or map-tap ride; with a route loa
 };
 
 // ---------- Rendering ----------
-function renderNow(chunks) {
-  const h = state.here;
-  if (!h) return;
-  const { summary, priorSummary, base, vibEv, surfEv } = h;
+/** Top card: the ground type, its ice flag, and how sure it is */
+function renderGround(summary) {
   const lvl = summary.level;
   $('badge').style.background = lvl.color;
   $('badge').textContent = SHORT[summary.best];
@@ -550,15 +560,29 @@ function renderNow(chunks) {
       (summary.hazard.why?.length ? ` <span>${esc(summary.hazard.why.filter((w) => !/^Surface/.test(w)).slice(0, 2).join(', '))}</span>` : '');
     hz.classList.remove('hidden');
   } else hz.classList.add('hidden');
-  renderOutlook(base, summary);
   $('nowLabel').textContent = lvl.label;
+  $('confPct').textContent = Math.round(summary.confidence * 100) + '%';
+}
+
+/** Which trail or street, and what it's made of */
+function whereText({ base, summary, surfEv }) {
   // When vibration overrules the map on pavement or not, say so instead of the map's surface
   const felt = surfEv && (summary.best === ROAD_INDEX) !== base.surface.paved ? (summary.best === ROAD_INDEX ? 'Feels paved' : 'Feels like dirt') + ' (map: ' + base.surface.label.toLowerCase() + ')' : null;
   const bits = [base.surface.name, felt || base.surface.label, summary.best !== ROAD_INDEX && base.soil?.texture].filter(Boolean);
-  $('nowSub').textContent = base.mapLoading
+  return base.mapLoading
     ? ['Trail map loading… general ground for now', base.soil?.texture].filter(Boolean).join(' · ')
-    : bits.join(' · ') || lvl.desc;
-  $('confPct').textContent = Math.round(summary.confidence * 100) + '%';
+    : bits.join(' · ') || summary.level.desc;
+}
+
+function renderNow(chunks) {
+  if (state.review) { renderReview(); return; }
+  const h = state.here;
+  if (!h) return;
+  const { summary, priorSummary, base, vibEv, surfEv } = h;
+  const lvl = summary.level;
+  renderGround(summary);
+  renderOutlook(base, summary);
+  $('nowSub').textContent = whereText(h);
 
   const showGhost = vibEv || surfEv || base.reports.length;
   if (!wave.to || summary.dist.some((v, i) => Math.abs(v - wave.to[i]) > 0.005)) setWave(summary.dist.slice(), showGhost ? priorSummary.dist : null);
@@ -624,7 +648,7 @@ function renderNow(chunks) {
   } else note.classList.add('hidden');
 
   // Elevation where you are: along the route (from the unshifted chunks, so midpoints stay put), else at this spot
-  const eleNow = chunks[0].here ? chunks[0].ctx?.elevation ?? null : eleAlong(state.chunks, state.traveled - state.chunksAt);
+  const eleNow = elevationHere(chunks);
   drawStrip($('strip'), { chunks, history: state.history, traveled: state.traveled, here: { d: 0, ele: eleNow } });
   const guessing = chunks.length > 1 && chunks[1].guess;
   if (!state.sim) $('stripTitle').textContent = guessing ? 'Likely path ahead' : 'Trail ahead';
@@ -633,6 +657,11 @@ function renderNow(chunks) {
     : state.route || state.simRoute ? 'off the route'
     : state.live ? (state.trip?.dist > 20 ? `recording · ${fmtDist(state.trip.dist)}` : 'start moving to see the likely path') + ' · or load a route'
     : 'load a route (GPX or A→B) to see what\'s ahead');
+}
+
+function elevationHere(chunks) {
+  if (!chunks[0]) return null;
+  return chunks[0].here ? chunks[0].ctx?.elevation ?? null : eleAlong(state.chunks, state.traveled - state.chunksAt);
 }
 
 /**
@@ -794,7 +823,8 @@ setBtn('btnVibe', 'vibe', 'Vibe off');
 
 // ---------- Live GPS ----------
 $('btnGo').onclick = async () => {
-  if (state.live) { stopAll(); if (state.route) rideRoute({ autoplay: false }); return; }
+  if (state.review) { reviewFirst(); return; }
+  if (state.live) { stopAll(); if (state.route && !state.review) rideRoute({ autoplay: false }); return; }
   stopAll();
   resetRide();
   state.live = true;
@@ -824,11 +854,11 @@ function stopAll() {
     drawStrip($('strip'), { chunks: [], history: state.history, traveled: state.traveled });
     $('stripTitle').textContent = 'Trail ahead'; $('stripMeta').textContent = 'GPS stopped'; $('aheadNote').classList.add('hidden');
   }
-  if (wasLive && state.trip && !state.trip.t1) { state.trip.t1 = Date.now(); showTrip(state.trip); }
+  if (wasLive && state.trip && !state.trip.t1) { state.trip.t1 = Date.now(); startReview(state.trip); }
 }
 
 // ---------- Trip recording (live GPS, from ▶ GPS to ■ GPS) ----------
-// Held in memory only: nothing is saved unless you tap Save GPX. Starting GPS again starts a new trip.
+// Held in memory only: nothing is saved unless you tap Save. Stopping GPS opens the review below.
 function recordTrip(last, summary) {
   const t = state.trip, f = state.fix;
   const step = last ? state.traveled - last.traveled : 0;
@@ -837,7 +867,14 @@ function recordTrip(last, summary) {
     t.byLevel[summary.best] += step;
     if (hasHazard(summary.hazard)) t.ice += step;
   }
-  t.pts.push({ lat: f.lat, lon: f.lon, ele: f.alt ?? null, t: f.t || Date.now(), best: summary.best, ice: hasHazard(summary.hazard) });
+  const ice = hasHazard(summary.hazard), ground = elevationHere(shiftedChunks());
+  t.pts.push({
+    lat: f.lat, lon: f.lon, ele: f.alt ?? null, t: f.t || Date.now(), best: summary.best, ice,
+    // For looking back over the ride (js/review.js)
+    d: t.dist, ground, where: state.here.base.mapLoading ? 'The trail map hadn\'t loaded here yet' : whereText(state.here), rough: state.here.base.surface.roughness,
+    conf: +summary.confidence.toFixed(2), dist: summary.dist.map((v) => +v.toFixed(2)),
+    ...(ice ? { risk: +summary.hazard.risk.toFixed(2), kind: summary.hazard.kind } : {}),
+  });
 }
 
 function fmtDuration(ms) {
@@ -845,22 +882,123 @@ function fmtDuration(ms) {
   return m < 1 ? "under 1 min" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 }
 
-function showTrip(t) {
-  if (t.dist < 20) { toast('GPS stopped'); return; }
+const tripStats = (t) => {
   const dur = t.t1 - t.t0;
-  const rows = ALL.map((lv, i) => ({ lv, d: t.byLevel[i] })).filter((r) => r.d > 0).sort((a, b) => b.d - a.d);
-  $('tripStats').textContent = `${fmtDist(t.dist)} · ${fmtDuration(dur)}` +
-    (dur > 60000 ? ` · ${(t.dist / 1000 / (dur / 3600000)).toFixed(1)} km/h` : '');
-  $('tripBar').innerHTML = rows.map((r) => `<span style="flex:${r.d};background:${r.lv.color}" title="${esc(r.lv.label)}"></span>`).join('');
+  return `${fmtDist(t.dist)} · ${fmtDuration(dur)}` + (dur > 60000 ? ` · ${(t.dist / 1000 / (dur / 3600000)).toFixed(1)} km/h` : '');
+};
+
+/** The ride's terrain by type, as a sheet */
+function showTrip(t) {
+  const rows = tripLevels(t);
+  $('tripStats').textContent = tripStats(t);
+  $('tripBar').innerHTML = tripBar(rows);
   $('tripRows').innerHTML = rows.map((r) =>
     `<li><b style="color:${r.lv.color}">⬤</b> ${esc(r.lv.label)}<span>${fmtDist(r.d)} · ${Math.round((r.d / t.dist) * 100)}%</span></li>`).join('') +
     (t.ice > 0 ? `<li><b style="color:${ICE.color}">❄︎</b> Ice flagged<span>${fmtDist(t.ice)}</span></li>` : '');
   $('tripSheet').showModal();
 }
+const tripLevels = (t) => ALL.map((lv, i) => ({ lv, d: t.byLevel[i] })).filter((r) => r.d > 0).sort((a, b) => b.d - a.d);
+const tripBar = (rows) => rows.map((r) => `<span style="flex:${r.d};background:${r.lv.color}" title="${esc(r.lv.label)}"></span>`).join('');
 
-$('tripSave').onclick = () => {
-  const t = state.trip;
-  if (!t) return;
+// ---------- Looking back over the ride before saving or discarding it ----------
+// The same strip, ride bar and rider as a route preview, but over the recorded ride: what it shows is what was
+// judged at the time. A route loaded meanwhile waits, as it does on a live ride, and is ready once you're done.
+function startReview(t) {
+  if (t.dist < 20 || t.pts.length < 2) { toast('GPS stopped'); return; }
+  resetRide();
+  routeUI.close();
+  const track = reviewTrack(t.pts);
+  state.review = { trip: t, track, saved: false };
+  state.sim = true; // the ride bar, the strip's drag and the gliding rider all work as on a test ride
+  state.source = new ReplaySource(track.points, onFix, {
+    speedup: +$('speedup').value, pace: state.mode === 'bike' ? 5 : 1.3,
+    onEnd: () => { toast('End of your ride. Drag the graph to look again'); renderSimBar(); },
+  });
+  state.source.cum = track.cum; // a gap in the recording takes no distance
+  for (const run of track.runs) {
+    const ll = run.points.map((p) => [p.lat, p.lon]);
+    L.polyline(ll, { color: '#000', weight: 9, opacity: 0.35, interactive: false }).addTo(historyLayer);
+    L.polyline(ll, { color: ALL[run.best].color, weight: 5, opacity: 0.95, interactive: false }).addTo(historyLayer);
+    if (run.ice) L.polyline(ll, { ...iceLineStyle(3), interactive: false }).addTo(historyLayer);
+  }
+  for (const id of ['outlook', 'vibeLine', 'aheadNote', 'why']) $(id).classList.add('hidden');
+  outlookKey = null;
+  state.follow = false; $('recenter').classList.add('hidden');
+  $('reviewStats').textContent = tripStats(t);
+  $('reviewBar').querySelector('.trip-bar').innerHTML = tripBar(tripLevels(t));
+  renderReviewButtons();
+  $('reviewBar').classList.remove('hidden');
+  mapMsg(null);
+  keepAwake();
+  // The whole ride in view, clear of the search bar above and the review bar below
+  map.fitBounds(L.latLngBounds(track.points.map((p) => [p.lat, p.lon])), { paddingTopLeft: [30, 70], paddingBottomRight: [30, $('reviewBar').offsetHeight + 40], maxZoom: 17, animate: false });
+  state.source.seek(0);
+}
+
+function reviewFix(fix) {
+  state.traveled = fix.along; state.prevFix = state.fix; state.fix = fix;
+  moveRider(fix);
+  renderSimBar();
+  renderReview();
+}
+
+function renderReview() {
+  const { track } = state.review, d = state.traveled;
+  const p = track.points[indexAt(track.cum, d)];
+  const summary = summaryAt(p);
+  renderGround(summary);
+  $('nowSub').textContent = p.where || summary.level.desc;
+  if (!wave.to || summary.dist.some((v, i) => Math.abs(v - wave.to[i]) > 0.005)) setWave(summary.dist);
+  state.chunks = track.chunks.filter((c) => c.d1 > d && c.d0 < d + AHEAD);
+  state.chunksAt = 0;
+  const past = track.history.filter((h) => h.traveled <= d && h.traveled > d - 400);
+  past.push({ ...track.history[indexAt(track.cum, d)], traveled: d });
+  const ele = eleAlong(track.chunks, d);
+  drawStrip($('strip'), { chunks: shiftedChunks(), history: past, traveled: d, here: { d: 0, ele } });
+  $('stripMeta').textContent = (ele != null ? `${fmtEle(ele)} · ` : '') + new Date(p.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+/** A tap on (or near) the ride's line goes to that spot. Elsewhere the map's own tap applies. */
+function reviewTap(e) {
+  const { track } = state.review;
+  const at = nearestOnPolyline(track.points, track.cum, { lat: e.latlng.lat, lon: e.latlng.lng });
+  if (!at || map.latLngToContainerPoint([at.point.lat, at.point.lon]).distanceTo(e.containerPoint) > 24) return false;
+  if (!state.source.paused) state.source.pause();
+  state.source.seek(at.along);
+  return true;
+}
+
+function renderReviewButtons() {
+  const { saved } = state.review;
+  $('reviewDiscard').classList.toggle('hidden', saved);
+  $('reviewSave').textContent = saved ? 'Save again' : 'Save GPX';
+  $('reviewSave').classList.toggle('primary', !saved);
+  $('reviewDone').classList.toggle('hidden', !saved);
+}
+$('reviewMore').onclick = () => showTrip(state.review.trip);
+$('reviewSave').onclick = () => {
+  saveTrip(state.review.trip);
+  // Stay on the ride: the phone may still be asking where to put the file, or you may have cancelled that
+  state.review.saved = true;
+  renderReviewButtons();
+};
+$('reviewDiscard').onclick = () => {
+  if (confirm('Discard this ride? It isn\'t saved anywhere, so this cannot be undone.')) finishReview('Ride discarded');
+};
+$('reviewDone').onclick = () => finishReview();
+
+/** Saved or discarded: forget the ride, and back to the loaded route (if any) or an empty start */
+function finishReview(msg = null) {
+  state.review = null; state.trip = null;
+  $('reviewBar').classList.add('hidden');
+  $('why').classList.remove('hidden');
+  if (state.route) { stopAll(); resetNowCard(); rideRoute({ autoplay: false }); } else resetMap({ home: false });
+  if (msg) toast(msg);
+}
+/** Something else was asked for while the ride is still waiting for an answer */
+function reviewFirst() { toast('Save or discard your ride first'); }
+
+function saveTrip(t) {
   const x = (v) => String(v).replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
   const pts = t.pts.map((p) => `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}">` +
     (p.ele != null ? `<ele>${p.ele.toFixed(1)}</ele>` : '') + `<time>${new Date(p.t).toISOString()}</time>` +
@@ -872,7 +1010,7 @@ $('tripSave').onclick = () => {
   a.download = `dirttype-trip-${new Date(t.t0).toLocaleDateString('en-CA')}.gpx`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-};
+}
 
 function resetRide() {
   state.simRoute = null; state.ridePart = null;
@@ -974,7 +1112,7 @@ $('reportSheet').addEventListener('close', () => {
   const way = (state.fix && p === state.fix && state.match && graph.ways.get(state.match.wayId)) ||
     bestWayFor(p, null, 25, state.mode)?.way || null;
   const t = now();
-  addReport({ lat: p.lat, lon: p.lon, level, t, source: state.fix?.simulated ? 'test' : 'live', way: way?.id ?? null, name: way?.tags.name ?? null });
+  addReport({ lat: p.lat, lon: p.lon, level, t, source: state.fix?.simulated && !state.review ? 'test' : 'live', way: way?.id ?? null, name: way?.tags.name ?? null });
   if (way && typeof level === 'number' && level <= 4) noteReportModel(p, way, t);
   toast(`Saved: ${reportLabel(level)}`);
   drawReports();
@@ -1095,7 +1233,8 @@ async function startAutoRide(p, label = 'that spot') {
 
 /** Set up a test ride along points. autoplay=false puts the rider at the start, waiting for ▶ Start. */
 function startReplay(points, label, { route = null, part = null, autoplay = true } = {}) {
-  stopAll();
+  if (!state.review) stopAll(); // ends a live ride, which opens its review
+  if (state.review) { reviewFirst(); return; }
   resetRide();
   state.simRoute = route; // the ride's own path, when it isn't the whole loaded route
   state.ridePart = part;  // { d0, total }: where a segment sits in the whole route
@@ -1226,7 +1365,7 @@ function resetMap({ home = true } = {}) {
     state.chunks = []; state.lastRefreshT = 0; aheadLayer.clearLayers();
     state.follow = true; $('recenter').classList.add('hidden');
     if (state.fix) onFix(state.fix);
-  } else {
+  } else if (!state.review) { // a ride waiting to be saved or discarded stays
     stopAll();
     resetRide();
     if (youMarker) { map.removeLayer(youMarker); youMarker = null; }
@@ -1234,7 +1373,7 @@ function resetMap({ home = true } = {}) {
     resetNowCard();
   }
   abLabel();
-  if (home) goHome();
+  if (home && !state.review) goHome();
 }
 
 function resetNowCard() {
