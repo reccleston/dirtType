@@ -142,7 +142,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
   - Per-trail offsets learned from reports were against the old, drier model, so they'll be a little off at first.
 - **Tested:** a cache-only run of `tools/soil-check.mjs --ideas` on the Mac (0 requests, 21 USCRN stations,
   53,923 station-hours of 2025). `--ideas` now runs the app's own `prior()` with the range attached. RPS (lower is
-  better): v42 model 0.183; **v43 0.105**, better at 21 of 21 stations, bias −0.85 → −0.19 level, mud the probes saw
+  better): the old model 0.183; **v43 0.105**, better at 21 of 21 stations, bias −0.85 → −0.19 level, mud the probes saw
   but the model called Firm/Tacky 66% → 21%. With the range taken from the other half of the year (out of sample),
   0.109, still 21 of 21. The fitted spread came out 0.9–1. Caveat: the "measured" level scales each probe between its
   own driest and wettest, so the remaining bias can't be fully trusted; timing (rank correlation 0.46 → 0.56–0.65) can.
