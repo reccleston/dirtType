@@ -1085,7 +1085,8 @@ function renderReview() {
   renderGround(summary);
   $('nowSub').textContent = p.where || summary.level.desc;
   if (!wave.to || summary.dist.some((v, i) => Math.abs(v - wave.to[i]) > 0.005)) setWave(summary.dist);
-  state.chunks = track.chunks.filter((c) => c.d1 > d && c.d0 < d + AHEAD);
+  state.chunks = track.chunks.filter((c) => c.d1 >= d && c.d0 < d + AHEAD)
+    .map((c) => (c.d1 < d + 1 ? { ...c, d1: d + 1 } : c)); // at the very end: a sliver ahead, so the strip keeps its scale
   state.chunksAt = 0;
   const past = track.history.filter((h) => h.traveled <= d && h.traveled > d - 400);
   past.push({ ...track.history[indexAt(track.cum, d)], traveled: d });
