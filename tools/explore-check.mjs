@@ -1,0 +1,105 @@
+// Offline check of exploring off a route (js/explore.js): the smallest loop through a tapped trail and back.
+// node tools/explore-check.mjs
+// Made-up map on open ground: a 2 km road running east, with trails off it.
+
+const { findLoop, findLoopVia, spliceLoop, routeIndex, onRoute } = await import('../js/explore.js');
+const { cumulative } = await import('../js/geo.js');
+
+let fails = 0;
+const ok = (cond, msg) => { console.log((cond ? 'ok   ' : 'FAIL ') + msg); if (!cond) fails++; };
+const near = (a, b, e) => Math.abs(a - b) <= e;
+
+const LAT0 = 40, LON0 = -100;
+const M_LAT = 1 / 110540, M_LON = 1 / (111320 * Math.cos((LAT0 * Math.PI) / 180));
+const at = (x, y) => ({ lat: LAT0 + y * M_LAT, lon: LON0 + x * M_LON }); // meters east, north
+
+const graph = { nodes: new Map(), ways: new Map() };
+let nid = 1;
+const nodeAt = new Map();
+function node(x, y) {
+  const k = `${x},${y}`;
+  if (!nodeAt.has(k)) { const id = nid++; graph.nodes.set(id, { id, ...at(x, y), ways: new Set() }); nodeAt.set(k, id); }
+  return nodeAt.get(k);
+}
+function way(id, xy, tags) {
+  const nodes = xy.map(([x, y]) => node(x, y));
+  graph.ways.set(id, { id, nodes, tags });
+  for (const n of nodes) graph.nodes.get(n).ways.add(id);
+}
+const line = (x0, y0, x1, y1, step = 50) => {
+  const n = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0) / step));
+  return Array.from({ length: n + 1 }, (_, i) => [Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n)]);
+};
+
+// The road the route follows
+way(1, line(0, 0, 2000, 0), { highway: 'residential' });
+// A loop trail: north from 500, east along y=300, back south at 900
+way(2, line(500, 0, 500, 300), { highway: 'path', surface: 'dirt' });
+way(3, line(500, 300, 900, 300), { highway: 'path', surface: 'dirt' });
+way(4, line(900, 300, 900, 0), { highway: 'path', surface: 'dirt' });
+// A dead-end spur north from 1500
+way(5, line(1500, 0, 1500, 300), { highway: 'track' });
+// A trail nowhere near anything (not joined to the map)
+way(6, line(3000, 2000, 3400, 2000), { highway: 'path' });
+// A long way round from the loop's top corner: much longer than going straight back down
+way(7, [...line(900, 300, 900, 1200), ...line(900, 1200, 1800, 1200).slice(1), ...line(1800, 1200, 1800, 0).slice(1)], { highway: 'path' });
+
+const routePts = line(0, 0, 2000, 0, 20).map(([x, y]) => ({ ...at(x, y), ele: 10 }));
+const route = { points: routePts, cum: cumulative(routePts) };
+route.idx = routeIndex(routePts);
+
+// 1. Tap the top of the loop trail
+const l1 = findLoop(graph, route, at(700, 305), graph.ways.get(3));
+ok(!l1.error, 'a loop is found for a trail near the route');
+ok(near(l1.a0, 500, 20) && near(l1.a1, 900, 20), `it leaves the route at ~500 m and rejoins at ~900 m (got ${l1.a0?.toFixed(0)}, ${l1.a1?.toFixed(0)})`);
+ok(near(l1.length, 1000, 30), `the detour is ~1 km (got ${l1.length?.toFixed(0)})`);
+ok(near(l1.skipped, 400, 30) && !l1.spur, `it skips ~400 m of the route and isn't an out-and-back (got ${l1.skipped?.toFixed(0)})`);
+ok(!l1.wayIds.has(7), 'it comes straight back, not the long way round');
+const first = l1.detour[0], last = l1.detour[l1.detour.length - 1];
+ok(near(first.lat, at(500, 0).lat, 1e-5) && near(last.lon, at(900, 0).lon, 2e-5), 'the detour starts and ends on the route');
+
+// 2. The route with the loop in it
+const pts = spliceLoop(route.points, route.cum, l1);
+const len = cumulative(pts).at(-1);
+ok(near(len, 2000 - 400 + 1000, 40), `the new route is ~2.6 km (got ${len.toFixed(0)})`);
+ok(pts[0] === route.points[0] || near(pts[0].lat, route.points[0].lat, 1e-9), 'it still starts at the route start');
+ok(near(pts.at(-1).lon, route.points.at(-1).lon, 1e-9), 'and finishes at the route finish');
+let jump = 0;
+for (let i = 1; i < pts.length; i++) jump = Math.max(jump, cumulative([pts[i - 1], pts[i]])[1]);
+ok(jump < 60, `no jumps in the new route (longest step ${jump.toFixed(0)} m)`);
+
+// 3. A dead-end spur: out and back the same way
+const l2 = findLoop(graph, route, at(1505, 250), graph.ways.get(5));
+ok(!l2.error && l2.spur, 'a dead end is ridden out and back');
+ok(near(l2.a0, 1500, 20) && near(l2.a1, 1500, 20) && near(l2.length, 500, 30), `out ~250 m and back from ~1500 m (got ${l2.length?.toFixed(0)} m)`);
+
+// 4. Tapping the route itself, or a trail that doesn't connect
+ok(findLoop(graph, route, at(1000, 3), graph.ways.get(1)).error === 'onRoute', 'tapping the route itself says so');
+ok(findLoop(graph, route, at(3200, 2000), graph.ways.get(6)).error === 'noWay', 'a trail with no mapped way back says so');
+
+// 5. Too far: legs are capped
+ok(findLoop(graph, route, at(1300, 1205), graph.ways.get(7), { maxLeg: 300 }).error === 'noWay', 'legs longer than the cap are not used');
+
+// 6. A second addition on top of the first (the route now includes the loop)
+const route2 = { points: pts, cum: cumulative(pts) };
+const l3 = findLoop(graph, route2, at(1500, 280), graph.ways.get(5));
+ok(!l3.error && near(l3.length, 560, 40), `a second trail can be added to the explored route (got ${l3.length?.toFixed(0)} m)`);
+
+// 7. Several points, in order: up the loop trail, round the long way, back to the route at 1800 m
+const via = findLoopVia(graph, route, [{ p: at(700, 305), way: graph.ways.get(3) }, { p: at(1300, 1195), way: graph.ways.get(7) }]);
+ok(!via.error, 'a loop through two tapped points is found');
+ok(near(via.a0, 500, 20) && near(via.a1, 1800, 20), `it leaves at ~500 m and rejoins at ~1800 m (got ${via.a0?.toFixed(0)}, ${via.a1?.toFixed(0)})`);
+ok(near(via.length, 3700, 60), `through both points it's ~3.7 km (got ${via.length?.toFixed(0)})`);
+const viaPts = spliceLoop(route.points, route.cum, via);
+let viaJump = 0;
+for (let i = 1; i < viaPts.length; i++) viaJump = Math.max(viaJump, cumulative([viaPts[i - 1], viaPts[i]])[1]);
+ok(viaJump < 60, `no jumps in the route through both points (longest step ${viaJump.toFixed(0)} m)`);
+// Tapped in the other order: the same loop, ridden the same way along the route
+const viaR = findLoopVia(graph, route, [{ p: at(1300, 1195), way: graph.ways.get(7) }, { p: at(700, 305), way: graph.ways.get(3) }]);
+ok(!viaR.error && near(viaR.a0, 500, 20) && near(viaR.a1, 1800, 20), 'tapping the points in the other order gives the same loop');
+// A point on an unconnected trail can't be linked
+ok(findLoopVia(graph, route, [{ p: at(700, 305), way: graph.ways.get(3) }, { p: at(3200, 2000), way: graph.ways.get(6) }]).error === 'noLink', "a point that can't be reached from the one before says so");
+ok(onRoute(route, at(1000, 10)) && !onRoute(route, at(1000, 80)), 'a tap 10 m from the route is on it, 80 m is not');
+
+console.log(fails ? `\n${fails} check(s) failed` : '\nAll explore checks passed');
+process.exit(fails ? 1 : 0);
