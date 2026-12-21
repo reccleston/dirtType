@@ -19,6 +19,7 @@ import { drawDistWave } from './wave.js';
 import { reviewTrack, summaryAt, indexAt } from './review.js';
 import { haversine, fmtDist, fmtEle, slice, bearing, pointAt, nearestOnPolyline } from './geo.js';
 import { areaBoxes, download } from './offline.js';
+import { initLibrary } from './library.js';
 import { vectorBaseLayer } from './basemap.js';
 import { isWide, isUpright } from './layout.js';
 
@@ -1443,12 +1444,16 @@ $('gpxFile').onchange = async (e) => {
   if (!file) return;
   const { name, points } = parseGpx(await file.text());
   if (points.length < 2) { toast('No track points in that file'); return; }
+  loadRoute({ name, points });
+  e.target.value = '';
+};
+/** Load a route to look at and ride: a GPX file, a saved route, or one from a past ride. Its ground is predicted fresh. */
+function loadRoute({ name, points }) {
   newRoute();
   setRoute(name, points);
   if (!isWide()) $('tools').classList.add('hidden');
   routeUI.showRoute(name, points); // the whole route, start to finish
-  e.target.value = '';
-};
+}
 /** Before loading a new route: drop the old one, its rider and trail, and the route panel's old result. The new route's view replaces it. */
 function newRoute({ keepPanel = false } = {}) {
   if (!keepPanel) { routeUI.clear(); routeUI.close(); }
@@ -1697,6 +1702,9 @@ function abLabel() {
   $('btnAB').textContent = gpx ? 'Route' : 'A→B';
   $('btnAB').title = gpx ? 'Show or hide the terrain along your route' : 'Compare terrain between two points';
 }
+
+// ---------- The Saved sheet (bookmark button): each kind of saved thing adds its tab here ----------
+const library = initLibrary();
 
 // For debugging in the console
 window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console
