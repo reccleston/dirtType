@@ -3,7 +3,7 @@
 
 import { planRoute, gpxRoute, PROFILES } from './route.js';
 import { assessPath, evaluate } from './assess.js';
-import { ensureArea, graph, isTrail, onGraphChange } from './osm.js';
+import { ensureArea, graph, isTrail, onGraphChange, surfaceInfo } from './osm.js';
 import { findLoopVia, spliceLoop, snapToWay, onRoute as nearRouteNow, MAX_POINTS } from './explore.js';
 import { attachSearch } from './search.js';
 import { drawStrip, stripDistanceAt } from './strip.js';
@@ -275,6 +275,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const arrive = departT + route.duration * 1000;
     const w = ALL[worstIdx(chunks)];
     const icyTrip = chunks.some((c) => hasHazard(c.trip.summary.hazard));
+    abUi();
     const multi = !st.gpx && st.alts?.length > 1;
     $('rpMini').textContent = (multi ? `${altName(st.altSel, rankAlts()).replace('★ ', '')} of ${st.alts.length} · ` : '') + `${fmtDist(route.length)} · ` + ALL.map((l, i) => [l, chunks.reduce((s, c) => s + (c.trip.summary.best === i ? c.d1 - c.d0 : 0), 0)])
       .filter(([, m]) => m > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([l, m]) => `${l.label} ${Math.round((m / route.length) * 100)}%`).join(' · ');
@@ -938,15 +939,17 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       const data = make(route, chunks, (st.gpx?.name || 'dirtType route').slice(0, 15), st.res.start + st.departRow * 3600e3);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([data], { type }));
-      a.download = `dirttype-course${st.seg ? '-segment' : ''}.${ext}`;
+      const named = ext === 'gpx' && st.gpx?.name ? st.gpx.name.replace(/\s*\+\s*/g, '-plus-').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') : null; // a .gpx keeps the route's name
+      a.download = `${named || 'dirttype-course'}${st.seg ? '-segment' : ''}.${ext}`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      toast('Course saved. Import it in the Wahoo or Garmin Connect app');
+      toast(ext === 'gpx' ? 'Saved the route as a .gpx file' : 'Course saved. Import it in the Wahoo or Garmin Connect app');
     } catch (e) { toast("Couldn't make the course file: " + e.message); }
   };
   $('rpFit').onclick = saveCourse(fitCourse, 'fit', 'application/vnd.ant.fit');
   $('rpTcx').onclick = saveCourse(tcxCourse, 'tcx', 'application/vnd.garmin.tcx+xml');
   $('rpGpxOut').onclick = saveCourse(gpxCourse, 'gpx', 'application/gpx+xml');
+  $('rpGpxBtn').onclick = saveCourse(gpxCourse, 'gpx', 'application/gpx+xml');
   $('rpGarmin').onclick = () => {
     if (!st.res) return;
     const box = $('rpGarminBox');
@@ -998,6 +1001,27 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   const exploreLayer = L.layerGroup().addTo(map); // added loops
   const trailsLayer = L.layerGroup().addTo(map); // trails you can tap
   const pendingLayer = L.layerGroup().addTo(map); // points tapped but not connected yet
+
+  // A→B result: Explore turns the route shown into your own route (like an uploaded one), then explores it.
+  // The A/B pins and other route options go; Clear starts a new A→B.
+  $('rpExploreAB').onclick = () => {
+    if (!st.res || st.gpx) return;
+    const r = st.res.route;
+    const name = `A→B ${fmtDist(r.length)}`;
+    removePins(); dropVias();
+    st.alts = null; st.altSel = 0; st.modeNote = null; renderModeNote();
+    $('rpAlts').classList.add('hidden'); $('rpEdit').classList.add('hidden');
+    st.gpx = { name, points: r.points.map((q) => ({ lat: q.lat, lon: q.lon, ...(q.ele != null ? { ele: q.ele } : {}) })) };
+    st.full = st.res; st.seg = null; st.segPicking = null; st.explored = null;
+    $('routePanel').classList.add('gpx');
+    $('rpSeg').classList.remove('hidden');
+    $('rpTitle').textContent = name;
+    modeUi(); segUi(); abUi();
+    onRoute?.(r, name);
+    $('rpExplore').click();
+  };
+  /** The A→B-only Explore button: shown for an A→B result, hidden once it's your own route */
+  function abUi() { $('rpExploreAB').classList.toggle('hidden', !!st.gpx || !st.res); }
 
   $('rpExplore').onclick = () => {
     if (st.explore) { endExplore(); return; }
@@ -1250,8 +1274,10 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       let inView = false;
       for (const id of w.nodes) { const q = graph.nodes.get(id); if (!q) continue; ll.push([q.lat, q.lon]); if (!inView && view.contains(ll[ll.length - 1])) inView = true; }
       if (!inView) continue;
-      L.polyline(ll, { pane: 'explorePane', color: '#0b2a36', weight: 6, opacity: 0.7, interactive: false }).addTo(trailsLayer);
-      L.polyline(ll, { pane: 'explorePane', color: '#38c8ff', weight: 3, opacity: 0.9, interactive: false }).addTo(trailsLayer);
+      // Dirt and gravel stand out; paved paths are there too, but quieter
+      const paved = (surfaceInfo(w.tags).pavedProb ?? 0) >= 0.5;
+      L.polyline(ll, { pane: 'explorePane', color: '#0b2a36', weight: paved ? 4 : 7, opacity: paved ? 0.4 : 0.75, interactive: false }).addTo(trailsLayer);
+      L.polyline(ll, { pane: 'explorePane', color: '#38c8ff', weight: paved ? 1.8 : 3.5, opacity: paved ? 0.55 : 0.95, dashArray: paved ? '5 5' : null, interactive: false }).addTo(trailsLayer);
       if (++n > 2500) break;
     }
   }
