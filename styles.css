@@ -527,3 +527,12 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .ex-orange { color: #ffb020; font-size: inherit !important; }
 /* Exploring: the map gets the room the trail-ahead strip had (it's back on Done) */
 body.exploring #stripWrap { display: none; }
+
+/* ---- The Saved sheet (js/library.js) ---- */
+#btnLibrary { display: grid; place-items: center; flex: none; padding: 0 11px !important; }
+#library[open] { display: flex; flex-direction: column; max-height: min(640px, 86vh); max-height: min(640px, 86dvh); padding: 14px 14px calc(12px + var(--safe-b)); width: min(460px, 94vw); }
+.lib-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.lib-head h3 { margin: 0; }
+.lib-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.lib-tabs button { flex: 1; padding: 8px; }
+.lib-body { overflow-y: auto; min-height: 90px; overscroll-behavior: contain; }
