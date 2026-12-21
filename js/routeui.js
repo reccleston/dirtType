@@ -1,7 +1,7 @@
 // A→B panel: pick two points anywhere, get a route, and see how the terrain changes along it
 // and over the next 24 hours.
 
-import { planRoute, gpxRoute, PROFILES, TERRAIN_ROUTER } from './route.js';
+import { planRoute, gpxRoute, PROFILES } from './route.js';
 import { assessPath, evaluate } from './assess.js';
 import { ensureArea } from './osm.js';
 import { attachSearch } from './search.js';
@@ -399,15 +399,17 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const dirt = (set) => Math.max(...set.map((x) => altStats(x, t0).dirt));
     const shared = b.some((x) => a.some((y) => sameRoute(y.route, x.route) || sameRoute(x.route, y.route)));
     const gap = Math.abs(dirt(a) - dirt(b));
-    if (shared || gap < 10) return { gap, short: Math.min(...a.map((x) => x.route.length)) < 8000 };
+    // noDirt: even the dirt-seeking router found next to none, so the map has no dirt to offer between these points
+    if (shared || gap < 10) return { gap, short: Math.min(...a.map((x) => x.route.length)) < 8000, noDirt: Math.max(dirt(a), dirt(b)) < 5 };
     return null;
   }
   function renderModeNote() {
     const n = st.modeNote, el = $('rpModeNote');
     if (!n || !terrainOn()) { el.classList.add('hidden'); return; }
     el.innerHTML = `<b>Road and dirt routes are nearly the same here.</b> ` +
-      (n.short ? 'On a short trip in town there isn\'t much dirt to choose from, so both switch settings find much the same way.'
-               : 'There isn\'t a real dirt (or road) choice between these two points, so both switch settings find much the same way.');
+      (n.noDirt ? 'The map shows no dirt paths along any way between these points (the paths here are paved), so both switch settings find much the same way.'
+       : n.short ? 'On a short trip in town there isn\'t much dirt to choose from, so both switch settings find much the same way.'
+       : 'There isn\'t a real dirt (or road) choice between these two points, so both switch settings find much the same way.');
     el.classList.remove('hidden');
   }
 
