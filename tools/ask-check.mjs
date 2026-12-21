@@ -1,4 +1,4 @@
-// Offline check of the ride's locked prediction, the questions afterwards (js/check.js) and reading a ride file (js/trip.js).
+// Offline check of the ride's locked prediction, the questions afterwards (js/check.js), the journal (js/journal.js) and reading a ride file (js/trip.js).
 // Made-up points, no network. Run: node tools/ask-check.mjs
 
 const store = new Map();
@@ -88,6 +88,14 @@ bad = cleanTrip(bad);
 ok(bad.pts.length === trip.pts.length - 1 && !bad.pts[3].dist && bad.marks.length === 1 && bad.check.asks.every((a) => a.answer !== 12), 'broken values are dropped');
 ok(cleanTrip(copy(), trip.pts.length * 2) === null, 'a file another app thinned out is just a route');
 ok(cleanTrip({ ...copy(), byLevel: 'x' }) === null, 'a broken ride is just a route');
+
+// The journal
+const { dayFrom, dayText, groundText, wordsOf } = await import('../js/journal.js');
+ok(dayText(dayFrom(wx, T)) === '10 °C, partly cloudy · dry for 3 days', "the day's weather in words", dayText(dayFrom(wx, T)));
+ok(dayText({ temp: -2, code: 73, cloud: 100, rain24: 6.2, rain72: 9, snow: 0.05, frozen: true }) === '-2 °C, snow · 6 mm of rain in the day before · 5 cm of snow · frozen ground' && dayText(null) === '', 'a winter day, and a ride with no weather');
+ok(groundText({ byLevel: [0, 700, 0, 100, 0, 200], dist: 1000 }) === 'Mostly Tacky, some Road and Muddy' && groundText({ byLevel: [0, 0, 0, 0, 0, 900], dist: 900, ice: 200 }) === 'All Road, icy in places', 'the ground in words');
+ok(wordsOf({ ...trip, text: 'Great day' }).join() === 'Great day,Fallen tree', 'what you wrote, the ride first');
+ok(cleanTrip({ ...copy(), day: { temp: '<b>' }, text: 'x' }).day === null, 'broken weather in a file is dropped');
 
 console.log(fails ? `${fails} failed` : 'All good');
 process.exit(fails ? 1 : 0);

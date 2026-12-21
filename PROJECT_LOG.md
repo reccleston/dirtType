@@ -142,13 +142,18 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
   notes you add yourself are kept apart from the blind answers (`marks`), because they were made after seeing the app's.
 - **Saved rides:** `rides:<id>` (list line, with a bounding box and saved-route id for comparing later) and `ride:<id>` in
   IndexedDB. Clear saved places deletes them and says so. The Saved sheet and `loadRoute` are shared with saved routes.
+- **Activities is a journal** (owner: like looking back through a diary; a saved ride shows the terrain of that day). The
+  day's weather is stored with the ride (`trip.day`), and what you write about it (`trip.text`), so an entry never needs a
+  service or a new prediction (`js/journal.js`). While a kept ride is open, every other line on the map is hidden and a tap
+  beside it does nothing, because both would show today's ground.
 - **GPX:** dirtType's data is JSON in `<extensions>`; the text label in `<desc>` is unchanged (`tools/ride-replay.mjs` reads
   it). Values read from a file are checked; a file another app thinned out loads as a plain route.
 - Fixed: closing the Report sheet with Esc could repeat the last report.
 - **Not done:** the scorecard, learning by kind of ground, comparing rides of the same route.
 - **Tested:** `tools/ask-check.mjs` and the other offline checks, and the app in Chromium (iPhone size upright and
   sideways, and a computer) with a made-up GPS ride, trail map and weather: planned and unplanned rides, a reload between
-  questions, notes with markup in them, save, reopen, ride again, GPX there and back, a failed save, Clear saved places,
+  questions, notes with markup in them, save, reopen, ride again, GPX there and back, a failed save, Clear saved places, old
+  rides opened over a route loaded for today after the weather changed (no requests made, same ground as saved),
   made-up vibration. **Not tried on an iPhone yet.**
 
 ## v52: look back over a ride before saving or discarding it (2026-12-21)

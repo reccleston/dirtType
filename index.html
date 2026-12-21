@@ -53,8 +53,10 @@
       <div id="reviewBar" class="review-bar hidden">
         <div id="reviewBox">
           <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground, and your answers">Details</button><button id="reviewDone" class="hidden" title="Close this ride" aria-label="Close">✕</button></div>
+          <div id="reviewDay" class="review-day hidden"></div>
+          <button id="reviewText" class="review-text"></button>
           <div class="trip-bar"></div>
-          <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX file</button><button id="reviewSave" class="primary">Save ride</button><button id="reviewAgain" class="primary hidden" title="Load this ride as a route, predicted for today">Ride again</button></div>
+          <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX file</button><button id="reviewSave" class="primary">Save ride</button><button id="reviewAgain" class="hidden" title="Load this ride as a route, predicted for today">Ride again</button></div>
         </div>
         <div id="checkBox" class="hidden">
           <div class="review-head"><b id="checkCount"></b><button id="checkSkip">Skip questions</button></div>
@@ -250,7 +252,7 @@
   <dialog id="reportSheet">
     <form method="dialog">
       <h3 id="reportTitle" tabindex="-1" autofocus>What's the ground like here?</h3>
-      <div id="reportNoteBox"><textarea id="reportNote" rows="2" maxlength="1000" placeholder="Add a note (optional)" aria-label="Note"></textarea></div>
+      <div id="reportNoteBox"><textarea id="reportNote" class="note-box" rows="2" maxlength="1000" placeholder="Add a note (optional)" aria-label="Note"></textarea></div>
       <button id="reportConfirm" value="confirm" class="report-ok"></button>
       <div id="reportButtons" class="report-grid"></div>
       <button value="note" id="reportNoteOnly" class="cancel hidden">Save just the note</button>
@@ -273,6 +275,14 @@
       <ul id="tripRows" class="trip-rows"></ul>
       <div id="tripCheck" class="hidden"><h4>What you said, and what was predicted</h4><ul id="tripChecks" class="trip-checks"></ul></div>
       <div class="trip-btns"><button value="close">Back to the ride</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="storySheet">
+    <form method="dialog">
+      <h3>About this ride</h3>
+      <textarea id="storyText" class="note-box" rows="5" maxlength="4000" placeholder="How was it? Who came along, what to remember next time…" aria-label="About this ride"></textarea>
+      <div class="trip-btns"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
     </form>
   </dialog>
 

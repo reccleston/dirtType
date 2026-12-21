@@ -3,6 +3,7 @@
 // 'ride:<start time>' is one whole ride; 'rides:<start time>' is its line in Activities.
 
 import { saidOn } from './check.js';
+import { wordsOf } from './journal.js';
 import { idbGet, idbList, idbPutAll, idbDelete } from './store.js';
 
 const keys = (id) => [`rides:${id}`, `ride:${id}`];
@@ -14,7 +15,8 @@ const boxOf = (pts) => pts.reduce((b, p) => [Math.min(b[0], p.lat), Math.min(b[1
 export const rideLine = (t) => ({
   id: t.t0, t0: t.t0, t1: t.t1, dist: t.dist, away: t.away || 0, byLevel: t.byLevel,
   name: t.name ?? null, savedId: t.savedId ?? null, box: boxOf(t.pts), // to find rides of the same route without opening them all
-  answers: saidOn(t).filter((s) => s.level != null).length, notes: saidOn(t).filter((s) => s.text).length,
+  answers: saidOn(t).filter((s) => s.level != null).length,
+  ice: t.ice || 0, day: t.day ?? null, words: wordsOf(t).slice(0, 3).map((w) => w.slice(0, 300)), notes: wordsOf(t).length,
 });
 
 /** Newest first */

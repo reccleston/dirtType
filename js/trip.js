@@ -5,6 +5,7 @@
 //   seen: when the last GPS fix came in (ms) · away: ms with nothing recorded (phone locked, another app open)
 //   gapDist: straight-line metres between where recording stopped and where it picked up again
 //   pts: { lat, lon, ele, t, best, ice, c, d, gap? }. d: metres along; gap: nothing was recorded just before this point
+//   day: the weather that day (js/journal.js) · text: what you wrote about the ride · name, savedId: the route you rode
 //   check, and pre / plan / vibe / f on points: the locked prediction and your answers (js/check.js)
 
 import { idbGet, idbPutAll, idbDeletePrefix } from './store.js';
@@ -111,6 +112,8 @@ export function cleanTrip(t, points = t.pts.length) {
   const marks = (Array.isArray(t.marks) ? t.marks : [])
     .filter((m) => [m?.d, m?.lat, m?.lon, m?.t].every(num) && (m.level === null || m.level === 'icy' || level(m.level)))
     .map((m) => ({ ...m, name: text(m.name), text: typeof m.text === 'string' ? m.text.slice(0, 1000) : null, pre: said(m.pre) ?? null, plan: said(m.plan) ?? null }));
-  return { ...t, name: text(t.name), marks, seen: num(t.seen) ? t.seen : t.t1, away: num(t.away) ? t.away : 0, gapDist: num(t.gapDist) ? t.gapDist : 0, ice: num(t.ice) ? t.ice : 0,
+  const { temp, code, cloud, rain24, rain72, snow } = t.day ?? {};
+  const day = [temp, code, cloud, rain24, rain72, snow].every(num) ? { temp, code, cloud, rain24, rain72, snow, frozen: !!t.day.frozen } : null;
+  return { ...t, name: text(t.name), text: typeof t.text === 'string' ? t.text.slice(0, 4000) : null, day, marks, seen: num(t.seen) ? t.seen : t.t1, away: num(t.away) ? t.away : 0, gapDist: num(t.gapDist) ? t.gapDist : 0, ice: num(t.ice) ? t.ice : 0,
     pts, check: { asks, done: true } }; // questions are only for the day of the ride
 }

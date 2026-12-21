@@ -14,6 +14,7 @@ import { MotionSensor, VibrationAnalyzer, SurfaceSense, liveEstimate, simulatedR
 import { addReport, noteModel, trailsLearned, loadReports, removeReports, clearReports, exportReports } from './reports.js';
 import { newTrip, saveTrip, loadTrip, clearTrip, tripGpx, rideFromGpx } from './trip.js';
 import { listRides, loadRide, saveRide, deleteRide } from './rides.js';
+import { dayFrom, dayText, groundText } from './journal.js';
 import { LockedPlan, mapPrediction, conditionsOf, lockedAt, pickAsks, saidOn, saidAt, learnable, conditionsAt } from './check.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip, eleAlong } from './strip.js';
@@ -528,7 +529,7 @@ function renderSimBar() {
   const on = state.sim && src instanceof ReplaySource;
   $('rideBar').classList.toggle('hidden', !on);
   $('strip').classList.toggle('scrollable', on);
-  $('stripTitle').textContent = state.review ? 'Your ride · drag to move' : on ? 'Trail ahead · drag to move' : 'Trail ahead';
+  $('stripTitle').textContent = state.review ? (state.review.kept ? 'That day · drag to move' : 'Your ride · drag to move') : on ? 'Trail ahead · drag to move' : 'Trail ahead';
   if (!on) return;
   // One button: ▶ Start rides from wherever the rider is (including after dragging the graph); ■ Stop pauses there.
   $('simPause').textContent = !src.paused ? '■ Stop' : src.ended ? '↺ Start again' : '▶ Start';
@@ -903,6 +904,7 @@ function recordTrip(last, summary, gap) {
   const ice = hasHazard(summary.hazard), { base, vibEv, surfEv, rms } = state.here;
   lockPlan();
   if (state.match && state.route) { t.name ??= state.route.name; t.savedId ??= state.route.savedId ?? null; } // which route you rode
+  if (!t.day && !state.asOf && base.wxSeries) t.day = dayFrom(base.wxSeries, now(), base.ctx);
   const pre = state.asOf ? null : mapPrediction(base), plan = state.plan?.under(f) ?? null;
   const withF = pre && !(state.traveled - t.fAt < 25);
   if (withF) t.fAt = state.traveled;
@@ -1031,8 +1033,8 @@ function restoreTrack(t) {
   if (t.pts.length > 1) map.fitBounds(L.latLngBounds(t.pts.map((p) => [p.lat, p.lon])), { padding: [30, 30], maxZoom: 16 });
 }
 /** Dotted grey: you went from a to b, but the way there wasn't recorded */
-function drawGap(a, b) {
-  L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: '#9aa1a9', weight: 3, opacity: 0.9, dashArray: '1 8' }).addTo(historyLayer);
+function drawGap(a, b, style = {}) {
+  L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { ...style, color: '#9aa1a9', weight: 3, opacity: 0.9, dashArray: '1 8' }).addTo(historyLayer);
 }
 
 function fmtDuration(ms) {
@@ -1104,24 +1106,28 @@ function fitReview(pts, maxZoom = 17) {
   map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon])), { paddingTopLeft: [30, 70], paddingBottomRight: [30, state.review.checking && !isUpright() ? 40 : $('reviewBar').offsetHeight + 40], maxZoom, animate: false });
 }
 const rideLinePart = (pts, style) => L.polyline(pts.map((p) => [p.lat, p.lon]), { interactive: false, ...style }).addTo(historyLayer);
+// A kept ride is a page from that day, so every line that isn't it (a loaded route, trails colored for today, later
+// reports) is hidden while it's open. Its own lines are in this pane.
+map.createPane('ridePane').style.zIndex = 440;
 
 function showRide() {
-  const { trip: t, track } = state.review;
+  const { trip: t, track } = state.review, pane = 'ridePane';
   historyLayer.clearLayers();
+  document.body.classList.toggle('looking-back', !!state.review.kept);
   state.sim = true; // the ride bar, the strip's drag and the gliding rider all work as on a test ride
   state.source = new ReplaySource(track.points, onFix, {
     speedup: +$('speedup').value, pace: state.mode === 'bike' ? 5 : 1.3,
     onEnd: () => { toast('End of your ride. Drag the graph to look again'); renderSimBar(); },
   });
   state.source.cum = track.cum; // a gap in the recording takes no distance
-  for (const [a, b] of track.gaps) drawGap(a, b);
-  for (const run of track.runs) rideLinePart(run.points, { color: '#000', weight: 9, opacity: 0.35 }); // under every color, so joints stay clean
+  for (const [a, b] of track.gaps) drawGap(a, b, { pane });
+  for (const run of track.runs) rideLinePart(run.points, { pane, color: '#000', weight: 9, opacity: 0.35 }); // under every color, so joints stay clean
   for (const run of track.runs) {
-    rideLinePart(run.points, { color: ALL[run.best].color, weight: 5, opacity: 0.95 });
-    if (run.ice) rideLinePart(run.points, iceLineStyle(3));
+    rideLinePart(run.points, { pane, color: ALL[run.best].color, weight: 5, opacity: 0.95 });
+    if (run.ice) rideLinePart(run.points, { pane, ...iceLineStyle(3) });
   }
   drawSaid();
-  $('reviewStats').textContent = (state.review.kept ? new Date(t.t0).toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' · ' : '') + tripStats(t);
+  renderEntry();
   $('reviewBar').querySelector('.trip-bar').innerHTML = tripBar(tripLevels(t));
   $('checkBox').classList.add('hidden'); $('reviewBox').classList.remove('hidden');
   renderReviewButtons();
@@ -1131,12 +1137,35 @@ function showRide() {
   state.source.seek(0);
 }
 
+const dayName = (t, opts) => new Date(t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', ...opts });
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** The ride's entry over the map: the day, the conditions and what you wrote. Before it's saved, just the numbers. */
+function renderEntry() {
+  const { trip: t, kept } = state.review;
+  $('reviewStats').textContent = kept ? dayName(t.t0, new Date(t.t0).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) : tripStats(t);
+  $('reviewDay').textContent = [kept && `${clock(t.t0)} · ${tripStats(t)}`, dayText(t.day)].filter(Boolean).join('\n');
+  $('reviewDay').classList.toggle('hidden', !$('reviewDay').textContent);
+  $('reviewText').textContent = t.text ? `“${t.text}”` : '✎ Write about this ride';
+  $('reviewText').classList.toggle('empty', !t.text);
+}
+$('reviewText').onclick = () => {
+  $('storyText').value = state.review.trip.text ?? '';
+  $('storySheet').returnValue = '';
+  $('storySheet').showModal();
+};
+$('storySheet').addEventListener('close', () => {
+  if ($('storySheet').returnValue !== 'save' || !state.review) return;
+  state.review.trip.text = $('storyText').value.trim() || null;
+  renderEntry();
+  saidChanged();
+});
+
 /** What you said along the ride, in its color (a note alone is white): tap to go there */
 const saidLayer = L.layerGroup().addTo(map);
 function drawSaid() {
   saidLayer.clearLayers();
   for (const s of saidOn(state.review.trip)) {
-    L.circleMarker([s.of.lat, s.of.lon], { radius: 8, color: '#fff', weight: 3, fillColor: s.level != null ? ALL[s.level].color : s.icy ? ICE.color : '#fff', fillOpacity: 1, bubblingMouseEvents: false })
+    L.circleMarker([s.of.lat, s.of.lon], { pane: 'ridePane', radius: 8, color: '#fff', weight: 3, fillColor: s.level != null ? ALL[s.level].color : s.icy ? ICE.color : '#fff', fillOpacity: 1, bubblingMouseEvents: false })
       .on('click', () => goAlong((s.d0 + s.d1) / 2)).addTo(saidLayer);
   }
 }
@@ -1248,10 +1277,10 @@ const groundHtml = (best, ice) => `<b style="color:${ALL[best].color}">⬤</b> <
 
 /** A tap on (or near) the ride's line goes to that spot. Elsewhere the map's own tap applies. */
 function reviewTap(e) {
-  const { track, checking } = state.review;
+  const { track, checking, kept } = state.review;
   if (checking) return true; // a tap would show the prediction
   const at = nearestOnPolyline(track.points, track.cum, { lat: e.latlng.lat, lon: e.latlng.lng });
-  if (!at || map.latLngToContainerPoint([at.point.lat, at.point.lon]).distanceTo(e.containerPoint) > 24) return false;
+  if (!at || map.latLngToContainerPoint([at.point.lat, at.point.lon]).distanceTo(e.containerPoint) > 24) return !!kept; // on a kept ride, no checking today's ground
   if (!state.source.paused) state.source.pause();
   state.source.seek(at.along);
   return true;
@@ -1275,7 +1304,7 @@ $('reviewSave').onclick = async () => {
   if (!ok) { toast("Couldn't save it on this phone (it may be full). Try the GPX file instead"); return; }
   if (!rv.kept) clearTrip(); // the copy from recording: the saved ride replaces it
   rv.kept = 'saved';
-  if (state.review === rv) renderReviewButtons();
+  if (state.review === rv) { renderReviewButtons(); renderEntry(); renderSimBar(); document.body.classList.add('looking-back'); fitReview(rv.track.points); }
   toast("Ride saved. It's in Activities, under the bookmark button");
 };
 $('reviewDiscard').onclick = async () => {
@@ -1287,17 +1316,19 @@ $('reviewDiscard').onclick = async () => {
 $('reviewDone').onclick = () => finishReview();
 /** The same way again: the ride's track as a route, predicted for today */
 $('reviewAgain').onclick = () => {
-  const t = state.review.trip;
+  const t = state.review.trip, day = new Date(t.t0).toLocaleDateString([], { month: 'short', day: 'numeric' });
   const level = t.pts.every((p) => p.ground != null); // the map's own heights, when the ride has them throughout
   const points = t.pts.filter((p, i) => !i || p.lat !== t.pts[i - 1].lat || p.lon !== t.pts[i - 1].lon)
     .map((p) => ({ lat: p.lat, lon: p.lon, ...(level && { ele: p.ground }) }));
-  loadRoute({ name: t.name || `Ride of ${new Date(t.t0).toLocaleDateString([], { month: 'short', day: 'numeric' })}`, points, savedId: t.savedId ?? null });
+  loadRoute({ name: t.name || `Ride of ${day}`, points, savedId: t.savedId ?? null });
+  toast(`This is the route predicted for today. Your ride of ${day} stays as it was in Activities`);
 };
 
 /** Close the ride being looked at. One just recorded and not saved is forgotten. */
 function closeReview() {
   if (!state.review.kept) clearTrip(); // the copy kept on the phone
   leaveCheck();
+  document.body.classList.remove('looking-back');
   saidLayer.clearLayers();
   state.review = null; state.trip = null;
   $('reviewBar').classList.add('hidden');
@@ -1324,10 +1355,18 @@ async function renderRides(el) {
     el.innerHTML = `<p class="hint">${rides ? 'No rides yet. Record one with GPS, then tap Save ride.' : "Couldn't read your rides just now. Close this and try again."}</p>`;
     return;
   }
-  el.innerHTML = '<div class="rides">' + rides.map((r) =>
-    `<button data-ride="${+r.id}"><b>${esc(new Date(r.t0).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</b>` +
-    `<span class="muted">${r.name ? esc(r.name) + ' · ' : ''}${tripStats(r)}${r.answers ? ` · ${r.answers} checked` : ''}${r.notes ? ` · ${r.notes} note${r.notes > 1 ? 's' : ''}` : ''}</span><span class="trip-bar">${tripBar(tripLevels(r))}</span></button>`).join('') +
-    '</div><p class="hint">Kept on this phone only.</p>';
+  let month = null;
+  el.innerHTML = '<div class="rides">' + rides.map((r) => { // like a journal: by month, the day first, then how it was
+    const m = new Date(r.t0).toLocaleDateString([], { month: 'long', year: 'numeric' });
+    const head = m === month ? '' : `<h4>${esc(m)}</h4>`;
+    month = m;
+    const more = r.notes - (r.words?.length ?? 0);
+    return head + `<button data-ride="${+r.id}"><b>${esc(dayName(r.t0))}</b>` +
+      `<span class="muted">${esc([r.name, clock(r.t0)].filter(Boolean).join(' · '))} · ${tripStats(r)}</span>` +
+      `<span>${esc([groundText(r), dayText(r.day)].filter(Boolean).join('. '))}</span>` +
+      (r.words ?? []).map((w) => `<q>${esc(w)}</q>`).join('') + (more > 0 ? `<span class="muted">and ${more} more note${more > 1 ? 's' : ''}</span>` : '') +
+      `<span class="trip-bar">${tripBar(tripLevels(r))}</span></button>`;
+  }).join('') + '</div><p class="hint">Each ride opens as it was that day. Kept on this phone only.</p>';
   el.onclick = async (e) => {
     const b = e.target.closest('[data-ride]');
     if (!b) return;
