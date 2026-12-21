@@ -46,6 +46,7 @@
           <input id="q" type="search" placeholder="Search a city, address or place" autocomplete="off" enterkeyhint="search">
           <div id="qResults" class="sr-list hidden"></div>
         </div>
+        <button id="btnLibrary" title="Saved" aria-label="Saved"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4.5L6 20V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg></button>
         <button id="btnAB" title="Compare terrain between two points">A→B</button>
       </div>
       <div id="exploreBar" class="explore-bar hidden"></div>
@@ -230,6 +231,12 @@
       </div>
     </div>
   </aside>
+
+  <dialog id="library" aria-labelledby="libTitle">
+    <div class="lib-head"><h3 id="libTitle">Saved</h3><button type="button" id="libClose" class="icon-btn" title="Close" aria-label="Close">✕</button></div>
+    <div id="libTabs" class="lib-tabs hidden" role="tablist"></div>
+    <div id="libBody" class="lib-body"></div>
+  </dialog>
 
   <dialog id="reportSheet">
     <form method="dialog">
