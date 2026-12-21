@@ -17,11 +17,12 @@ export function loadReports() {
   return all;
 }
 
-export function addReport({ lat, lon, level, t = Date.now(), source = 'live', way = null, name = null }) {
+export function addReport({ lat, lon, level, t = Date.now(), source = 'live', way = null, name = null, pm }) {
   const all = loadReports();
   const r = { lat, lon, level, t, source, v: 2 };
   if (way != null) r.way = way; // OSM way id of the trail you were on, for per-trail corrections
   if (name) r.name = name; // the trail's name, so other mapped pieces of the same trail count too
+  if (pm !== undefined) r.pm = pm; // known already (a recorded ride): see noteModel
   all.push(r);
   saveAll(all);
   return all;
@@ -37,6 +38,12 @@ export function noteModel(t, pm) {
   if (!r) return;
   r.pm = pm == null ? null : Math.round(pm * 100) / 100;
   saveAll(all);
+}
+
+/** Take back the reports made at these times (each report's t is its id) */
+export function removeReports(ts) {
+  const all = loadReports(), left = all.filter((r) => !ts.includes(r.t));
+  if (left.length < all.length) saveAll(left);
 }
 
 export function clearReports() {

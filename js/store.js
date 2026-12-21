@@ -1,5 +1,5 @@
 // Tiny IndexedDB key-value store: caches too big for localStorage (trail map tiles), the ride being recorded,
-// and what you save yourself (the list entries under 'routes:<id>', the points apart under 'route:<id>').
+// and what you save yourself (list entries under 'routes:<id>' and 'rides:<id>', the points apart under 'route:<id>' and 'ride:<id>').
 
 let dbp = null;
 function db() {

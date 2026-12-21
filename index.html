@@ -51,9 +51,18 @@
       </div>
       <div id="exploreBar" class="explore-bar hidden"></div>
       <div id="reviewBar" class="review-bar hidden">
-        <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground">Details</button></div>
-        <div class="trip-bar"></div>
-        <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewSave" class="primary">Save GPX</button><button id="reviewDone" class="primary hidden">Done</button></div>
+        <div id="reviewBox">
+          <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground, and your answers">Details</button><button id="reviewDone" class="hidden" title="Close this ride" aria-label="Close">✕</button></div>
+          <div class="trip-bar"></div>
+          <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX file</button><button id="reviewSave" class="primary">Save ride</button><button id="reviewAgain" class="primary hidden" title="Load this ride as a route, predicted for today">Ride again</button></div>
+        </div>
+        <div id="checkBox" class="hidden">
+          <div class="review-head"><b id="checkCount"></b><button id="checkSkip">Skip questions</button></div>
+          <div class="check-q">What was the ground like on the white stretch?</div>
+          <div id="checkWhere" class="muted small"></div>
+          <div id="checkButtons" class="check-grid"></div>
+          <div class="check-foot"><label><input id="checkIcy" type="checkbox"> ❄︎ Icy or frozen too</label><button id="checkUnsure">Not sure</button></div>
+        </div>
       </div>
       <div id="mapMsg" class="map-msg hidden"></div>
       <button id="recenter" class="fab hidden" title="Follow my position">◎</button>
@@ -119,7 +128,7 @@
       <div class="row"><label><input id="awakeChk" type="checkbox" checked> Keep the screen on while dirtType is open</label></div>
       <p class="hint" id="awakeHint">The screen still turns off when you lock the phone or switch apps, and comes back on its own when you return. Uses more battery. While GPS is tracking, the screen always stays on, because phones pause GPS when the screen locks. If you do lock it, the ride is kept and recording goes on when you come back; only the part in between is missing.</p>
       <h4>Privacy</h4>
-      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. A ride you're recording is kept on this phone, so it survives a locked screen, until you save or discard it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
+      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. Rides you record are kept on this phone only: one in progress until you save or discard it, a saved one until you delete it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
       <div class="row"><button id="btnForget">Clear saved places from this phone</button></div>
       <details id="testTools" class="test-tools">
         <summary>Test rides</summary>
@@ -240,8 +249,11 @@
 
   <dialog id="reportSheet">
     <form method="dialog">
-      <h3>What's the ground like here?</h3>
+      <h3 id="reportTitle" tabindex="-1" autofocus>What's the ground like here?</h3>
+      <div id="reportNoteBox"><textarea id="reportNote" rows="2" maxlength="1000" placeholder="Add a note (optional)" aria-label="Note"></textarea></div>
+      <button id="reportConfirm" value="confirm" class="report-ok"></button>
       <div id="reportButtons" class="report-grid"></div>
+      <button value="note" id="reportNoteOnly" class="cancel hidden">Save just the note</button>
       <button value="cancel" class="cancel">Cancel</button>
     </form>
   </dialog>
@@ -259,8 +271,16 @@
       <div id="tripStats" class="trip-stats"></div>
       <div id="tripBar" class="trip-bar"></div>
       <ul id="tripRows" class="trip-rows"></ul>
+      <div id="tripCheck" class="hidden"><h4>What you said, and what was predicted</h4><ul id="tripChecks" class="trip-checks"></ul></div>
       <div class="trip-btns"><button value="close">Back to the ride</button></div>
     </form>
+  </dialog>
+
+  <dialog id="rideFileSheet">
+    <h3>This is a ride you recorded</h3>
+    <p id="rideFileInfo"></p>
+    <div class="trip-btns"><button type="button" id="rideFileRoute">Plan it as a route</button><button type="button" id="rideFileOpen" class="primary" autofocus>Open the ride</button></div>
+    <p class="trip-note">Opening it shows the ground as it was that day. Planning it predicts the ground for today.</p>
   </dialog>
 
   <div id="toast" class="toast hidden"></div>

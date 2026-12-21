@@ -311,6 +311,7 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .trip-note { font-size: 12px; color: var(--muted); margin: 10px 0; }
 .trip-btns { display: flex; gap: 8px; }
 .trip-btns button { flex: 1; }
+.review-bar .trip-btns button { padding-left: 6px; padding-right: 6px; white-space: nowrap; }
 #tripSheet .trip-btns { margin-top: 14px; }
 /* Looking back over a ride: over the map, as the explore bar is */
 .review-bar {
@@ -318,9 +319,27 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
   background: rgba(22,24,27,.95); border: 1px solid var(--line); border-radius: 14px; padding: 9px 12px 10px;
   box-shadow: 0 4px 14px rgba(0,0,0,.45); backdrop-filter: blur(6px);
 }
-.review-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.review-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.review-head b { flex: 1; min-width: 0; }
 .review-head button { padding: 4px 9px; font-size: 12.5px; flex: none; }
 .review-bar .trip-bar { height: 8px; margin: 8px 0 9px; }
+/* A few questions first: nothing on screen may give away what the app predicted */
+body.checking #now, body.checking #stripWrap, body.checking .leaflet-overlay-pane, body.checking .leaflet-popup-pane { display: none; }
+.check-q { font-size: 15px; font-weight: 650; margin: 8px 0 2px; }
+.check-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin: 9px 0; }
+.check-grid button { padding: 12px 4px; font-weight: 700; border: none; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.check-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13.5px; }
+.check-foot label { display: flex; align-items: center; gap: 7px; padding: 6px 0; }
+/* Saved rides in Activities */
+.rides { display: grid; gap: 6px; margin-top: 6px; }
+.rides button { display: grid; gap: 3px; text-align: left; padding: 9px 11px; font-size: 14px; }
+.rides .muted { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.rides .trip-bar { height: 6px; margin: 3px 0 0; }
+#reportNote { width: 100%; font: inherit; font-size: 16px; /* smaller makes iPhones zoom in */ color: var(--text); background: #101215; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; resize: vertical; }
+.report-ok { width: 100%; margin-bottom: 8px; padding: 11px; }
+.trip-checks .icon-btn { float: right; }
+.trip-checks { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.trip-checks li { padding: 7px 0; border-bottom: 1px solid var(--line); line-height: 1.45; }
 .pop-guess { font-size: 12px; opacity: .8; margin-bottom: 4px; }
 
 /* Later today, on the now card: "❄︎ Black ice likely from 9 pm to 8 am · Muddy from 3 pm" */
@@ -536,3 +555,10 @@ body.exploring #stripWrap { display: none; }
 .lib-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
 .lib-tabs button { flex: 1; padding: 8px; }
 .lib-body { overflow-y: auto; min-height: 90px; overscroll-behavior: contain; }
+#reportTitle:focus { outline: none; }
+@media (orientation: landscape) and (max-height: 520px) { /* sideways: the questions go in the empty column */
+  body.checking .review-bar { position: fixed; left: auto; right: calc(6px + var(--safe-r)); top: 6px; bottom: auto; width: calc(var(--side) - 12px); }
+}
+@media (min-width: 900px) and (min-height: 521px) {
+  body.checking .review-bar { position: fixed; left: auto; right: 10px; top: 92px; bottom: auto; width: 380px; }
+}
