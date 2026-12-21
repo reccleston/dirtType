@@ -291,9 +291,22 @@
     </form>
   </dialog>
 
+  <dialog id="finishSheet">
+    <form method="dialog">
+      <h3>Ride finished</h3>
+      <canvas id="finishMap" aria-hidden="true"></canvas>
+      <div id="finishStats" class="trip-stats"></div>
+      <label class="save-name">Name this ride (optional)<input id="finishName" type="text" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
+      <p id="finishErr" class="finish-err hidden" role="alert">Couldn't save it on this phone, which may be full. Keep it as a file instead: <button type="button" id="finishGpx">GPX file</button></p>
+      <button id="finishSave" value="save" class="primary finish-save">Save to Activities</button>
+      <div class="trip-btns"><button type="button" id="finishDiscard">Discard</button><button type="button" id="finishLook">Look back first</button></div>
+    </form>
+  </dialog>
+
   <dialog id="storySheet">
     <form method="dialog">
       <h3>About this ride</h3>
+      <label class="save-name">Name<input id="storyName" type="text" maxlength="80" autocomplete="off"></label>
       <textarea id="storyText" class="note-box" rows="5" maxlength="4000" placeholder="How was it? Who came along, what to remember next time…" aria-label="About this ride"></textarea>
       <div class="trip-btns"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
     </form>
