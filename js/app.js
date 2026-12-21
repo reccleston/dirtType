@@ -12,6 +12,7 @@ import { riskWindows, fmtWindow, fmtHour, ICE_KINDS } from './roadwx.js';
 import { ALL, ROAD_INDEX, ICE, priorDist, fuse, summarize, fuseHazard, hasHazard } from './model.js';
 import { MotionSensor, VibrationAnalyzer, SurfaceSense, liveEstimate, simulatedRms } from './vibration.js';
 import { addReport, noteModel, trailsLearned, loadReports, clearReports, exportReports } from './reports.js';
+import { newTrip, saveTrip, loadTrip, clearTrip, tripGpx } from './trip.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip, eleAlong } from './strip.js';
 import { drawDistWave } from './wave.js';
@@ -44,7 +45,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v50 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v51 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -58,7 +59,10 @@ const state = {
   vibe: { enabled: false, real: null, lastRms: null, lastT: 0, analyzer: new VibrationAnalyzer(), sense: new SurfaceSense() },
   simCfg: { offset: 0, patchUntil: -1 },
   wakeLock: null,
-  trip: null, // live GPS recording: { t0, t1, pts, dist, byLevel, ice }. Kept in memory only.
+  trip: null, // live GPS recording (see js/trip.js), also kept on the phone until its summary is closed
+  hiddenAt: 0, // when the page was last hidden during a live ride
+  away: null, // back from a lock, another app or a reload, waiting for good GPS: { from: last fix before, back }
+  gap: false, // the next recorded point comes after a stretch that wasn't recorded
 };
 const now = () => state.asOf?.getTime() ?? Date.now();
 
@@ -168,6 +172,7 @@ onSoilArrived(dataArrived);
 onSoilClimateArrived(dataArrived); // this spot's soil moisture range (a year of history) arrived
 
 function onFix(fix) {
+  if (state.live && !fix.simulated && !liveFix(fix)) return;
   if (fix.along != null) {
     // Test ride: distance comes straight from the replay, so scrubbing back and forth works.
     if (fix.along < state.traveled - 1) trimHistory(fix.along);
@@ -176,8 +181,8 @@ function onFix(fix) {
     if (r && state.source?.points === r.points) {
       r.lastIndex = Math.max(0, state.source.cum.findIndex((c) => c > fix.along) - 1);
     }
-  } else if (state.prevFix) {
-    const d = haversine(state.prevFix, fix);
+  } else if (state.fix) {
+    const d = haversine(state.fix, fix);
     if (d < 300) state.traveled += d;
   }
   state.prevFix = state.fix;
@@ -221,6 +226,7 @@ function travelHeading(fix) {
     const h = state.history[i];
     const d = haversine(h, fix);
     if (d >= 15) return d < 120 ? bearing(h, fix) : null;
+    if (h.gap) return null; // what came before wasn't recorded
   }
   return null;
 }
@@ -329,10 +335,13 @@ function updateHere() {
   // History (for the strip and the map trail)
   if (state.fix) {
     const last = state.history[state.history.length - 1];
-    if (!last || state.traveled - last.traveled > 5) {
-      state.history.push({ traveled: state.traveled, lat: state.fix.lat, lon: state.fix.lon, color: summary.level.color, confidence: summary.confidence, hazard: summary.hazard.risk });
-      if (state.live && state.trip && !state.fix.simulated) recordTrip(last, summary);
-      if (last && state.traveled - last.traveled < 300) { // a big scrub jump leaves a gap, not a straight line
+    const gap = state.gap && !!last;
+    if (!last || gap || state.traveled - last.traveled > 5) {
+      state.gap = false;
+      state.history.push({ gap, traveled: state.traveled, lat: state.fix.lat, lon: state.fix.lon, color: summary.level.color, confidence: summary.confidence, hazard: summary.hazard.risk });
+      if (state.live && state.trip && !state.fix.simulated) recordTrip(last, summary, gap);
+      if (gap) drawGap(last, state.fix);
+      else if (last && state.traveled - last.traveled < 300) { // a big scrub jump leaves a gap, not a straight line
         const seg = [[last.lat, last.lon], [state.fix.lat, state.fix.lon]];
         const entry = state.history[state.history.length - 1];
         entry.lines = [L.polyline(seg, { color: summary.level.color, weight: 5, opacity: 0.9 }).addTo(historyLayer)];
@@ -797,8 +806,15 @@ $('btnGo').onclick = async () => {
   if (state.live) { stopAll(); if (state.route) rideRoute({ autoplay: false }); return; }
   stopAll();
   resetRide();
+  clearTrip();
+  startLive(newTrip(ALL.length));
+};
+
+/** Start GPS and record into trip: a new one, or one picked up again after a reload */
+function startLive(trip) {
   state.live = true;
-  state.trip = { t0: Date.now(), t1: null, pts: [], dist: 0, byLevel: ALL.map(() => 0), ice: 0 };
+  state.trip = trip;
+  keepTrip(true);
   setBtn('btnGo', 'stop', 'Stop');
   $('btnGo').classList.add('on');
   state.follow = true;
@@ -808,7 +824,7 @@ $('btnGo').onclick = async () => {
   state.source.start();
   mapMsg('Waiting for GPS…');
   keepAwake();
-};
+}
 
 function stopAll() {
   const wasLive = state.live;
@@ -824,12 +840,18 @@ function stopAll() {
     drawStrip($('strip'), { chunks: [], history: state.history, traveled: state.traveled });
     $('stripTitle').textContent = 'Trail ahead'; $('stripMeta').textContent = 'GPS stopped'; $('aheadNote').classList.add('hidden');
   }
-  if (wasLive && state.trip && !state.trip.t1) { state.trip.t1 = Date.now(); showTrip(state.trip); }
+  const away = state.away;
+  state.away = null; state.gap = false; state.hiddenAt = 0;
+  if (wasLive && state.trip && !state.trip.t1) {
+    state.trip.t1 = Date.now();
+    if (away && state.trip.t1 - away.from > GAP_MS) state.trip.away += state.trip.t1 - away.from; // stopped before GPS came back
+    endTrip();
+  }
 }
 
 // ---------- Trip recording (live GPS, from ▶ GPS to ■ GPS) ----------
-// Held in memory only: nothing is saved unless you tap Save GPX. Starting GPS again starts a new trip.
-function recordTrip(last, summary) {
+// A copy stays on this phone while it records (js/trip.js), until the summary is closed. Starting GPS again starts a new trip.
+function recordTrip(last, summary, gap) {
   const t = state.trip, f = state.fix;
   const step = last ? state.traveled - last.traveled : 0;
   if (step > 0 && step < 300) { // a GPS jump isn't distance you covered
@@ -837,7 +859,121 @@ function recordTrip(last, summary) {
     t.byLevel[summary.best] += step;
     if (hasHazard(summary.hazard)) t.ice += step;
   }
-  t.pts.push({ lat: f.lat, lon: f.lon, ele: f.alt ?? null, t: f.t || Date.now(), best: summary.best, ice: hasHazard(summary.hazard) });
+  t.pts.push({ lat: f.lat, lon: f.lon, ele: f.alt ?? null, t: f.t || Date.now(), best: summary.best, ice: hasHazard(summary.hazard), c: summary.confidence, d: state.traveled, ...(gap && { gap }) });
+}
+
+// ---------- Interrupted rides ----------
+// A web app gets no GPS while the phone is locked or another app is open; that can't be changed from here. So: keep the
+// ride, start GPS again on return, and mark the stretch in between as not recorded instead of inventing a straight line.
+const GAP_MS = 20000;      // no fixes for longer than this while away: a gap, not a pause between fixes
+const ASK_MS = 3600e3;     // away longer than this: ask before recording again
+const KEEP_MS = 5000;      // how often the ride is saved while recording
+let keptAt = 0;
+function keepTrip(force = false) {
+  if (!state.trip || (!force && Date.now() - keptAt < KEEP_MS)) return;
+  keptAt = Date.now();
+  state.trip.vibe = state.vibe.enabled;
+  saveTrip(state.trip).then((ok) => { if (!ok) console.warn("Couldn't save the ride in progress on this phone"); });
+}
+
+/** Every live fix comes through here first. False: leave this one out. */
+function liveFix(fix) {
+  const t = state.trip, a = state.away;
+  if (a) {
+    // The first fixes after waking up are often old or rough: give GPS up to 10 s to settle
+    if (Date.now() - a.back < 10000 && (fix.accuracy > 100 || fix.t < a.back - 5000)) return false;
+    state.away = null;
+    const ms = Date.now() - a.from, lastPt = t?.pts.at(-1);
+    if (ms > GAP_MS && lastPt) {
+      t.away += ms;
+      t.gapDist += haversine(lastPt, fix);
+      state.gap = true;
+      state.fix = null; state.match = null; // don't join this fix to the one before the gap
+      toast(`Recording again. The ${fmtDuration(ms)} you were away isn't in the track`);
+    }
+  }
+  if (t) { t.seen = Date.now(); keepTrip(); }
+  return true;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!state.live) return;
+  if (document.visibilityState === 'hidden') { state.hiddenAt = Date.now(); keepTrip(true); } else backToRide();
+});
+window.addEventListener('pagehide', () => { if (state.live) keepTrip(true); });
+
+/** The page is visible again and still has the ride: carry on by itself, or ask if it's been long */
+function backToRide() {
+  const ms = Date.now() - state.hiddenAt;
+  if (!state.hiddenAt || $('resumeSheet').open) return;
+  state.hiddenAt = 0;
+  if (ms < 3000) return;
+  state.away = { from: state.trip.seen, back: Date.now() };
+  if (Date.now() - state.trip.seen > ASK_MS) { state.source.stop(); askResume(); return; }
+  state.source.restart();
+}
+
+/** Opened again after iOS closed or reloaded the app: offer the unfinished ride, or show the finished one's summary again */
+async function findTrip() {
+  const t = await loadTrip();
+  if (!t || state.live) return;
+  if (!t.pts.length && (t.t1 || Date.now() - t.seen > ASK_MS)) { clearTrip(); return; } // nothing in it
+  stopAll(); resetRide();
+  state.trip = t;
+  restoreTrack(t);
+  if (t.t1) showTrip(t); else askResume();
+}
+
+function askResume() {
+  const t = state.trip, at = new Date(t.seen);
+  const day = at.toDateString() === new Date().toDateString() ? {} : { weekday: 'short' };
+  $('resumeInfo').textContent = `Recording stopped at ${at.toLocaleTimeString([], { ...day, hour: 'numeric', minute: '2-digit' })}, ` +
+    `${fmtDuration(Date.now() - t.seen)} ago. ` + (t.dist > 0 ? `${fmtDist(t.dist)} so far is safe.` : 'Nothing was recorded yet.');
+  $('resumeSheet').showModal();
+}
+$('resumeSheet').addEventListener('cancel', (e) => e.preventDefault()); // a choice is needed: Resume or Finish
+$('resumeGo').onclick = () => {
+  const t = state.trip;
+  $('resumeSheet').close();
+  if (state.live) { state.source.restart(); mapMsg('Waiting for GPS…'); } else startLive(t);
+  state.away = { from: t.seen, back: Date.now() };
+  if (t.vibe && !state.vibe.enabled) $('btnVibe').click(); // iOS only allows the motion sensor from a tap: this one
+};
+$('resumeEnd').onclick = () => {
+  $('resumeSheet').close();
+  state.trip.t1 = state.trip.seen; // it ended when recording did
+  if (state.live) stopAll();
+  endTrip();
+};
+
+/** The ride is over: show it. Its copy on the phone goes when the summary is closed. */
+function endTrip() {
+  const t = state.trip;
+  if (t.dist + t.gapDist < 20) { clearTrip(); toast('GPS stopped'); return; }
+  keepTrip(true);
+  showTrip(t);
+}
+$('tripSheet').addEventListener('close', () => clearTrip());
+
+/** Put a saved ride's track back on the map and in the strip */
+function restoreTrack(t) {
+  state.traveled = t.pts.at(-1)?.d ?? 0;
+  state.history = t.pts.slice(-5000).map((p) => ({ gap: !!p.gap, traveled: p.d, lat: p.lat, lon: p.lon, color: ALL[p.best].color, confidence: p.c, hazard: p.ice ? 1 : 0 }));
+  for (let i = 1, run = []; i < t.pts.length; i++) { // one line per stretch of the same ground
+    const p = t.pts[i], prev = t.pts[i - 1], next = t.pts[i + 1];
+    if (p.gap) { drawGap(prev, p); continue; }
+    if (!run.length) run.push([prev.lat, prev.lon]);
+    run.push([p.lat, p.lon]);
+    if (next && !next.gap && next.best === p.best && next.ice === p.ice) continue;
+    L.polyline(run, { color: ALL[p.best].color, weight: 5, opacity: 0.9 }).addTo(historyLayer);
+    if (p.ice) L.polyline(run, iceLineStyle(3)).addTo(historyLayer);
+    run = [];
+  }
+  if (t.pts.length > 1) map.fitBounds(L.latLngBounds(t.pts.map((p) => [p.lat, p.lon])), { padding: [30, 30], maxZoom: 16 });
+}
+/** Dotted grey: you went from a to b, but the way there wasn't recorded */
+function drawGap(a, b) {
+  L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: '#9aa1a9', weight: 3, opacity: 0.9, dashArray: '1 8' }).addTo(historyLayer);
 }
 
 function fmtDuration(ms) {
@@ -846,27 +982,22 @@ function fmtDuration(ms) {
 }
 
 function showTrip(t) {
-  if (t.dist < 20) { toast('GPS stopped'); return; }
-  const dur = t.t1 - t.t0;
+  const dur = t.t1 - t.t0, rec = dur - t.away; // speed only counts the time that was recorded
   const rows = ALL.map((lv, i) => ({ lv, d: t.byLevel[i] })).filter((r) => r.d > 0).sort((a, b) => b.d - a.d);
   $('tripStats').textContent = `${fmtDist(t.dist)} · ${fmtDuration(dur)}` +
-    (dur > 60000 ? ` · ${(t.dist / 1000 / (dur / 3600000)).toFixed(1)} km/h` : '');
+    (rec > 60000 ? ` · ${(t.dist / 1000 / (rec / 3600000)).toFixed(1)} km/h` : '');
   $('tripBar').innerHTML = rows.map((r) => `<span style="flex:${r.d};background:${r.lv.color}" title="${esc(r.lv.label)}"></span>`).join('');
   $('tripRows').innerHTML = rows.map((r) =>
     `<li><b style="color:${r.lv.color}">⬤</b> ${esc(r.lv.label)}<span>${fmtDist(r.d)} · ${Math.round((r.d / t.dist) * 100)}%</span></li>`).join('') +
-    (t.ice > 0 ? `<li><b style="color:${ICE.color}">❄︎</b> Ice flagged<span>${fmtDist(t.ice)}</span></li>` : '');
+    (t.ice > 0 ? `<li><b style="color:${ICE.color}">❄︎</b> Ice flagged<span>${fmtDist(t.ice)}</span></li>` : '') +
+    (t.away > 0 ? `<li class="muted"><b>┈</b> Not recorded<span>${fmtDuration(t.away)}${t.gapDist >= 20 ? `, ${fmtDist(t.gapDist)} in a straight line` : ''}</span></li>` : '');
   $('tripSheet').showModal();
 }
 
 $('tripSave').onclick = () => {
   const t = state.trip;
   if (!t) return;
-  const x = (v) => String(v).replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'));
-  const pts = t.pts.map((p) => `<trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}">` +
-    (p.ele != null ? `<ele>${p.ele.toFixed(1)}</ele>` : '') + `<time>${new Date(p.t).toISOString()}</time>` +
-    `<desc>${x(ALL[p.best].label + (p.ice ? ', ice flagged' : ''))}</desc></trkpt>`).join('\n');
-  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="dirtType" xmlns="http://www.topografix.com/GPX/1/1">\n` +
-    `<trk><name>dirtType trip</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+  const gpx = tripGpx(t, (p) => ALL[p.best].label + (p.ice ? ', ice flagged' : ''));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
   a.download = `dirttype-trip-${new Date(t.t0).toLocaleDateString('en-CA')}.gpx`;
@@ -1018,8 +1149,10 @@ $('btnClearReports').onclick = () => {
 
 // ---------- Privacy: forget everything about places you've looked at ----------
 $('btnForget').onclick = async () => {
-  if (!confirm('Clear the saved map, trail data, weather and last map position from this phone? Your reports and settings stay. This cannot be undone.')) return;
+  if (!confirm('Clear the saved map, trail data, weather and last map position from this phone?' + (state.live ? ' The ride you are recording is deleted too.' : '') + ' Your reports and settings stay. This cannot be undone.')) return;
   try {
+    state.trip = null; // a ride being recorded is place data too: stop saving it
+    await clearTrip();
     await new Promise((res) => { const r = indexedDB.deleteDatabase('dirttype'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
     if ('caches' in window) for (const k of await caches.keys()) if (k !== 'dirttype-v' + APP_VERSION.match(/v(\d+)/)[1]) await caches.delete(k);
     // Keep only your reports and settings; everything else is place data (including leftovers from older versions)
@@ -1426,3 +1559,5 @@ function abLabel() {
 
 // For debugging in the console
 window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console
+
+findTrip(); // a ride that was cut off: pick it up again
