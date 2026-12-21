@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 export function initLibrary() {
   const sheet = $('library');
   const tabs = []; // { id, label, render(el) }
-  let current = null;
+  let current = null, drawing = null;
 
   /** Draw the open tab again (after a change in its list). */
   function refresh() {
@@ -21,7 +21,10 @@ export function initLibrary() {
     }));
     if (tabs.length === 1) $('libTitle').textContent = `Saved ${tabs[0].label.toLowerCase()}`;
     else $('libTitle').textContent = 'Saved';
-    current?.render($('libBody'));
+    // Each drawing gets its own element, shown once it's ready: a slow list never lands on the other tab
+    const el = document.createElement('div'), tab = current;
+    drawing = el;
+    Promise.resolve(tab?.render(el)).then(() => { if (drawing === el) $('libBody').replaceChildren(el); });
   }
   function show(id) {
     current = tabs.find((t) => t.id === id) || current || tabs[0];

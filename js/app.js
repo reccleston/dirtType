@@ -11,8 +11,11 @@ import { cellColor } from './heatmap.js';
 import { riskWindows, fmtWindow, fmtHour, ICE_KINDS } from './roadwx.js';
 import { ALL, ROAD_INDEX, ICE, priorDist, fuse, summarize, fuseHazard, hasHazard } from './model.js';
 import { MotionSensor, VibrationAnalyzer, SurfaceSense, liveEstimate, simulatedRms } from './vibration.js';
-import { addReport, noteModel, trailsLearned, loadReports, clearReports, exportReports } from './reports.js';
-import { newTrip, saveTrip, loadTrip, clearTrip, tripGpx } from './trip.js';
+import { addReport, noteModel, trailsLearned, loadReports, removeReports, clearReports, exportReports } from './reports.js';
+import { newTrip, saveTrip, loadTrip, clearTrip, tripGpx, rideFromGpx } from './trip.js';
+import { listRides, loadRide, saveRide, deleteRide } from './rides.js';
+import { dayFrom, dayText, groundText } from './journal.js';
+import { LockedPlan, mapPrediction, conditionsOf, lockedAt, pickAsks, saidOn, saidAt, learnable, conditionsAt } from './check.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip, eleAlong } from './strip.js';
 import { drawDistWave } from './wave.js';
@@ -67,7 +70,8 @@ const state = {
   hiddenAt: 0, // when the page was last hidden during a live ride
   away: null, // back from a lock, another app or a reload, waiting for good GPS: { from: last fix before, back }
   gap: false, // the next recorded point comes after a stretch that wasn't recorded
-  review: null, // looking back over the trip just recorded: { trip, track, saved }. Until it's saved or discarded.
+  plan: null, // the analyzed route's predictions, locked in for the ride being recorded (js/check.js)
+  review: null, // looking back over a ride: { trip, track, kept, checking }. kept: it's saved, or came from a file
 };
 const now = () => state.asOf?.getTime() ?? Date.now();
 
@@ -345,7 +349,7 @@ function updateHere() {
   const { pd, post, surfEv, vibEv } = liveEstimate(base, { rms, speed: state.fix?.speed ?? 0, mode: state.mode, sense: state.vibe.sense, analyzer: state.vibe.analyzer, fuse, priorDist });
   const summary = summarize(post);
   summary.hazard = fuseHazard(base.prior.hazard, base.reports);
-  state.here = { base, summary, priorSummary: summarize(pd), vibEv, surfEv };
+  state.here = { base, summary, priorSummary: summarize(pd), vibEv, surfEv, rms };
 
   // History (for the strip and the map trail)
   if (state.fix) {
@@ -527,7 +531,7 @@ function renderSimBar() {
   const on = state.sim && src instanceof ReplaySource;
   $('rideBar').classList.toggle('hidden', !on);
   $('strip').classList.toggle('scrollable', on);
-  $('stripTitle').textContent = state.review ? 'Your ride · drag to move' : on ? 'Trail ahead · drag to move' : 'Trail ahead';
+  $('stripTitle').textContent = state.review ? (state.review.kept ? 'That day · drag to move' : 'Your ride · drag to move') : on ? 'Trail ahead · drag to move' : 'Trail ahead';
   if (!on) return;
   // One button: ▶ Start rides from wherever the rider is (including after dragging the graph); ■ Stop pauses there.
   $('simPause').textContent = !src.paused ? '■ Stop' : src.ended ? '↺ Start again' : '▶ Start';
@@ -835,7 +839,7 @@ setBtn('btnVibe', 'vibe', 'Vibe off');
 
 // ---------- Live GPS ----------
 $('btnGo').onclick = async () => {
-  if (state.review) { reviewFirst(); return; }
+  if (reviewFirst()) return;
   if (state.live) { stopAll(); if (state.route && !state.review) rideRoute({ autoplay: false }); return; }
   stopAll();
   resetRide();
@@ -847,6 +851,7 @@ $('btnGo').onclick = async () => {
 function startLive(trip) {
   state.live = true;
   state.trip = trip;
+  state.plan = null; lockPlan();
   keepTrip(true);
   setBtn('btnGo', 'stop', 'Stop');
   $('btnGo').classList.add('on');
@@ -882,6 +887,12 @@ function stopAll() {
   }
 }
 
+/** Fix the analyzed route's predictions now, before you ride them (or as soon as a route loaded on the way is analyzed) */
+function lockPlan() {
+  const planned = !state.asOf && routeUI.planned();
+  if (planned && planned.chunks !== state.plan?.source) state.plan = new LockedPlan(planned, state.fix);
+}
+
 // ---------- Trip recording (live GPS, from ▶ GPS to ■ GPS) ----------
 // A copy stays on this phone while it records (js/trip.js), until it's saved or discarded. Starting GPS again starts a new trip.
 function recordTrip(last, summary, gap) {
@@ -892,11 +903,24 @@ function recordTrip(last, summary, gap) {
     t.byLevel[summary.best] += step;
     if (hasHazard(summary.hazard)) t.ice += step;
   }
-  const ice = hasHazard(summary.hazard), { base } = state.here;
+  const ice = hasHazard(summary.hazard), { base, vibEv, surfEv, rms } = state.here;
+  lockPlan();
+  if (state.match && state.route) { t.name ??= state.route.name; t.savedId ??= state.route.savedId ?? null; } // which route you rode
+  if (!t.day && !state.asOf && base.wxSeries) t.day = dayFrom(base.wxSeries, now(), base.ctx);
+  const pre = state.asOf ? null : mapPrediction(base), plan = state.plan?.under(f) ?? null;
+  const withF = pre && !(state.traveled - t.fAt < 25);
+  if (withF) t.fAt = state.traveled;
   t.pts.push({
-    lat: f.lat, lon: f.lon, ele: f.alt ?? null, t: f.t || Date.now(), best: summary.best, ice, c: summary.confidence, d: state.traveled, ...(gap && { gap }),
+    lat: f.lat, lon: f.lon, ele: f.alt ?? null, t: f.t || Date.now(), best: summary.best, ice, c: +summary.confidence.toFixed(3), d: +state.traveled.toFixed(2), ...(gap && { gap }),
     // For looking back over the ride (js/review.js)
     ground: elevationHere(shiftedChunks()), rough: base.surface.roughness, dist: summary.dist.map((v) => +v.toFixed(2)),
+    name: base.surface.name || null,
+    // The prediction as it stood, to check against what you say afterwards (js/check.js)
+    ...(pre && { pre }), ...(plan && { plan }), ...(withF && { f: conditionsOf(base) }),
+    ...(rms != null && { vibe: {
+      rms: +rms.toFixed(2), v: +f.speed.toFixed(1), ...(surfEv && { llr: +surfEv.llr.toFixed(2) }), ...(vibEv && { r: +vibEv.ratio.toFixed(2) }),
+      ...((vibEv || surfEv) && summarize(fuse(priorDist(base.prior), base.reports)).best !== summary.best && { off: true }),
+    } }),
     where: base.mapLoading ? "The trail map hadn't loaded here yet" : whereText(state.here),
     ...(ice && { risk: +summary.hazard.risk.toFixed(2), kind: summary.hazard.kind }),
   });
@@ -1011,8 +1035,8 @@ function restoreTrack(t) {
   if (t.pts.length > 1) map.fitBounds(L.latLngBounds(t.pts.map((p) => [p.lat, p.lon])), { padding: [30, 30], maxZoom: 16 });
 }
 /** Dotted grey: you went from a to b, but the way there wasn't recorded */
-function drawGap(a, b) {
-  L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { color: '#9aa1a9', weight: 3, opacity: 0.9, dashArray: '1 8' }).addTo(historyLayer);
+function drawGap(a, b, style = {}) {
+  L.polyline([[a.lat, a.lon], [b.lat, b.lon]], { ...style, color: '#9aa1a9', weight: 3, opacity: 0.9, dashArray: '1 8' }).addTo(historyLayer);
 }
 
 function fmtDuration(ms) {
@@ -1034,45 +1058,191 @@ function showTrip(t) {
     `<li><b style="color:${r.lv.color}">⬤</b> ${esc(r.lv.label)}<span>${fmtDist(r.d)} · ${Math.round((r.d / t.dist) * 100)}%</span></li>`).join('') +
     (t.ice > 0 ? `<li><b style="color:${ICE.color}">❄︎</b> Ice flagged<span>${fmtDist(t.ice)}</span></li>` : '') +
     (t.away > 0 ? `<li class="muted"><b>┈</b> Not recorded<span>${fmtDuration(t.away)}${t.gapDist >= 20 ? `, ${fmtDist(t.gapDist)} in a straight line` : ''}</span></li>` : '');
+  const said = saidOn(t);
+  $('tripCheck').classList.toggle('hidden', !said.length);
+  $('tripChecks').innerHTML = said.map((x, i) => {
+    const was = lockedAt(x.of);
+    return `<li><button type="button" data-drop="${i}" class="icon-btn" title="Take this back" aria-label="Take this back">✕</button>` +
+      `<div class="muted">${esc([x.name, x.blind ? `${fmtDist(x.d0)}–${fmtDist(x.d1)}` : fmtDist(x.d0)].filter(Boolean).join(' · '))}</div>` +
+      `<div>${cap(saidHtml(x))}</div>` + (x.level != null || x.icy ? `<div class="muted">${was ? `${PREDICTED[was.from]}: ${groundHtml(was.summary.best, was.ice)}, ${Math.round(was.summary.confidence * 100)}% sure` : 'No prediction here'}</div>` : '') + '</li>';
+  }).join('');
   $('tripSheet').showModal();
 }
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+$('tripChecks').onclick = (e) => {
+  const b = e.target.closest('[data-drop]'), t = state.review?.trip;
+  if (!b || !t || !confirm('Take this back? It no longer counts as a report either.')) return;
+  const { of, blind } = saidOn(t)[+b.dataset.drop];
+  removeReports(of.reports ?? []);
+  if (blind) of.answer = 'unsure'; else t.marks = t.marks.filter((m) => m !== of);
+  $('tripSheet').close(); showTrip(t);
+  saidChanged();
+};
 const tripLevels = (t) => ALL.map((lv, i) => ({ lv, d: t.byLevel[i] })).filter((r) => r.d > 0).sort((a, b) => b.d - a.d);
 const tripBar = (rows) => rows.map((r) => `<span style="flex:${r.d};background:${r.lv.color}" title="${esc(r.lv.label)}"></span>`).join('');
 
-// ---------- Looking back over the ride before saving or discarding it ----------
+// ---------- Looking back over a ride: just recorded, saved earlier, or from a file ----------
 // The same strip, ride bar and rider as a route preview, but over the recorded ride: what it shows is what was
 // judged at the time. A route loaded meanwhile waits, as it does on a live ride, and is ready once you're done.
-function startReview(t) {
+// A ride just recorded starts with a few questions about the ground, before any of it is shown (js/check.js).
+// kept: null (just recorded), 'saved', or 'file' (opened from a GPX and not saved here)
+function startReview(t, kept = null) {
   resetRide();
   routeUI.close();
   const track = reviewTrack(t.pts);
-  state.review = { trip: t, track, saved: false };
+  state.review = { trip: t, track, kept, checking: false };
+  if (!kept && !t.check) {
+    const asks = pickAsks(track, { reports: loadReports() });
+    t.check = { asks, done: !asks.length };
+    keepTrip(true); // so a reload asks the same questions
+  }
+  for (const id of ['outlook', 'vibeLine', 'aheadNote', 'why']) $(id).classList.add('hidden');
+  outlookKey = null;
+  state.follow = false; $('recenter').classList.add('hidden');
+  mapMsg(null);
+  if (t.check && !t.check.done) startCheck(); else showRide();
+}
+
+/** Fit points in the map, clear of the search bar above and the review bar below (questions sit beside the map when it's wide) */
+function fitReview(pts, maxZoom = 17) {
+  map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon])), { paddingTopLeft: [30, 70], paddingBottomRight: [30, state.review.checking && !isUpright() ? 40 : $('reviewBar').offsetHeight + 40], maxZoom, animate: false });
+}
+const rideLinePart = (pts, style) => L.polyline(pts.map((p) => [p.lat, p.lon]), { interactive: false, ...style }).addTo(historyLayer);
+// A kept ride is a page from that day, so every line that isn't it (a loaded route, trails colored for today, later
+// reports) is hidden while it's open. Its own lines are in this pane.
+map.createPane('ridePane').style.zIndex = 440;
+
+function showRide() {
+  const { trip: t, track } = state.review, pane = 'ridePane';
+  historyLayer.clearLayers();
+  document.body.classList.toggle('looking-back', !!state.review.kept);
   state.sim = true; // the ride bar, the strip's drag and the gliding rider all work as on a test ride
   state.source = new ReplaySource(track.points, onFix, {
     speedup: +$('speedup').value, pace: state.mode === 'bike' ? 5 : 1.3,
     onEnd: () => { toast('End of your ride. Drag the graph to look again'); renderSimBar(); },
   });
   state.source.cum = track.cum; // a gap in the recording takes no distance
-  const line = (pts, style) => L.polyline(pts.map((p) => [p.lat, p.lon]), { interactive: false, ...style }).addTo(historyLayer);
-  for (const [a, b] of track.gaps) drawGap(a, b);
-  for (const run of track.runs) line(run.points, { color: '#000', weight: 9, opacity: 0.35 }); // under every color, so joints stay clean
+  for (const [a, b] of track.gaps) drawGap(a, b, { pane });
+  for (const run of track.runs) rideLinePart(run.points, { pane, color: '#000', weight: 9, opacity: 0.35 }); // under every color, so joints stay clean
   for (const run of track.runs) {
-    line(run.points, { color: ALL[run.best].color, weight: 5, opacity: 0.95 });
-    if (run.ice) line(run.points, iceLineStyle(3));
+    rideLinePart(run.points, { pane, color: ALL[run.best].color, weight: 5, opacity: 0.95 });
+    if (run.ice) rideLinePart(run.points, { pane, ...iceLineStyle(3) });
   }
-  for (const id of ['outlook', 'vibeLine', 'aheadNote', 'why']) $(id).classList.add('hidden');
-  outlookKey = null;
-  state.follow = false; $('recenter').classList.add('hidden');
-  $('reviewStats').textContent = tripStats(t);
+  drawSaid();
+  renderEntry();
   $('reviewBar').querySelector('.trip-bar').innerHTML = tripBar(tripLevels(t));
+  $('checkBox').classList.add('hidden'); $('reviewBox').classList.remove('hidden');
   renderReviewButtons();
   $('reviewBar').classList.remove('hidden');
-  mapMsg(null);
   keepAwake();
-  // The whole ride in view, clear of the search bar above and the review bar below
-  map.fitBounds(L.latLngBounds(track.points.map((p) => [p.lat, p.lon])), { paddingTopLeft: [30, 70], paddingBottomRight: [30, $('reviewBar').offsetHeight + 40], maxZoom: 17, animate: false });
+  fitReview(track.points);
   state.source.seek(0);
 }
+
+const dayName = (t, opts) => new Date(t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', ...opts });
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+/** The ride's entry over the map: the day, the conditions and what you wrote. Before it's saved, just the numbers. */
+function renderEntry() {
+  const { trip: t, kept } = state.review;
+  $('reviewStats').textContent = kept ? dayName(t.t0, new Date(t.t0).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) : tripStats(t);
+  $('reviewDay').textContent = [kept && `${clock(t.t0)} · ${tripStats(t)}`, dayText(t.day)].filter(Boolean).join('\n');
+  $('reviewDay').classList.toggle('hidden', !$('reviewDay').textContent);
+  $('reviewText').textContent = t.text ? `“${t.text}”` : '✎ Write about this ride';
+  $('reviewText').classList.toggle('empty', !t.text);
+}
+$('reviewText').onclick = () => {
+  $('storyText').value = state.review.trip.text ?? '';
+  $('storySheet').returnValue = '';
+  $('storySheet').showModal();
+};
+$('storySheet').addEventListener('close', () => {
+  if ($('storySheet').returnValue !== 'save' || !state.review) return;
+  state.review.trip.text = $('storyText').value.trim() || null;
+  renderEntry();
+  saidChanged();
+});
+
+/** What you said along the ride, in its color (a note alone is white): tap to go there */
+const saidLayer = L.layerGroup().addTo(map);
+function drawSaid() {
+  saidLayer.clearLayers();
+  for (const s of saidOn(state.review.trip)) {
+    L.circleMarker([s.of.lat, s.of.lon], { pane: 'ridePane', radius: 8, color: '#fff', weight: 3, fillColor: s.level != null ? ALL[s.level].color : s.icy ? ICE.color : '#fff', fillOpacity: 1, bubblingMouseEvents: false })
+      .on('click', () => goAlong((s.d0 + s.d1) / 2)).addTo(saidLayer);
+  }
+}
+function goAlong(d) {
+  if (!state.source.paused) state.source.pause();
+  state.source.seek(d);
+}
+/** Something said was added or taken back: show it, and keep it with the ride */
+async function saidChanged() {
+  const { trip, kept } = state.review;
+  drawSaid(); renderReview(); drawReports();
+  if (!kept) keepTrip(true);
+  else if (kept === 'saved' && !(await saveRide(trip))) toast("Couldn't save that on this phone");
+  library.refresh();
+}
+
+// ---------- A few questions after the ride ----------
+// The top card, the strip and the line's colors stay hidden until they're answered or skipped, so what the app
+// thought can't sway you.
+$('checkButtons').innerHTML = ALL.map((l, i) => `<button data-level="${i}" style="background:${l.color}">${l.label}</button>`).join('');
+map.createPane('checkPane').style.zIndex = 450; // its own pane, so every other line (the plan's colors too) can be hidden
+function startCheck() {
+  state.review.checking = true;
+  document.body.classList.add('checking');
+  if (youMarker) { map.removeLayer(youMarker); youMarker = null; }
+  $('reviewBox').classList.add('hidden'); $('checkBox').classList.remove('hidden');
+  $('reviewBar').classList.remove('hidden');
+  renderCheck();
+}
+const nextAsk = () => state.review.trip.check.asks.find((a) => a.answer === null);
+function renderCheck() {
+  const { trip, track } = state.review, { asks } = trip.check, a = nextAsk();
+  const at = new Date(a.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  $('checkCount').textContent = `Question ${asks.indexOf(a) + 1} of ${asks.length}`;
+  $('checkWhere').textContent = [a.name, `${fmtDist(a.d0)} into your ride, at ${at}`].filter(Boolean).join(' · ');
+  $('checkIcy').checked = false;
+  historyLayer.clearLayers();
+  const pane = 'checkPane';
+  for (const run of track.runs) rideLinePart(run.points, { pane, color: '#c8cdd3', weight: 4, opacity: 0.8 });
+  const part = slice(track.points, track.cum, a.d0, a.d1);
+  rideLinePart(part, { pane, color: '#000', weight: 15, opacity: 0.6 });
+  rideLinePart(part, { pane, color: '#fff', weight: 9 });
+  map.invalidateSize({ pan: false });
+  fitReview(part, 16);
+}
+function answerAsk(answer) {
+  const a = nextAsk();
+  if (!a) return;
+  Object.assign(a, { answer, icy: answer === 'unsure' ? null : $('checkIcy').checked, answered: Date.now() });
+  if (typeof answer === 'number') { // it counts as a report from when you were there
+    const note = { lat: a.lat, lon: a.lon, source: 'check', way: a.f?.way ?? null, name: a.name };
+    addReport({ ...note, level: answer, t: a.t, pm: answer <= 4 ? learnable(a.f) : null });
+    a.reports = [a.t];
+    if (a.icy) { addReport({ ...note, level: 'icy', t: a.t + 1 }); a.reports.push(a.t + 1); }
+    drawReports();
+  }
+  if (nextAsk()) { keepTrip(true); renderCheck(); } else endCheck();
+}
+function endCheck() {
+  const { check } = state.review.trip;
+  check.done = true;
+  keepTrip(true);
+  leaveCheck();
+  showRide();
+  const n = check.asks.filter((a) => typeof a.answer === 'number').length;
+  if (n) toast('Thanks. Details shows your answers next to the prediction');
+}
+function leaveCheck() {
+  if (state.review) state.review.checking = false;
+  document.body.classList.remove('checking');
+  map.invalidateSize({ pan: false });
+}
+$('checkButtons').onclick = (e) => { const b = e.target.closest('[data-level]'); if (b) answerAsk(+b.dataset.level); };
+$('checkUnsure').onclick = () => answerAsk('unsure');
+$('checkSkip').onclick = () => endCheck();
 
 function reviewFix(fix) {
   state.traveled = fix.along; state.prevFix = state.fix; state.fix = fix;
@@ -1087,7 +1257,12 @@ function renderReview() {
   const summary = summaryAt(p);
   renderGround(summary);
   $('nowSub').textContent = p.where || summary.level.desc;
-  if (!wave.to || summary.dist.some((v, i) => Math.abs(v - wave.to[i]) > 0.005)) setWave(summary.dist);
+  // What was predicted, and what you said if you were asked here
+  const was = lockedAt(p), said = saidAt(state.review.trip, d), ghost = was?.d ?? null;
+  $('aheadNote').innerHTML = [was && `${PREDICTED[was.from]}: ${groundHtml(was.summary.best, was.ice)}, ${Math.round(was.summary.confidence * 100)}% sure`,
+    said && saidHtml(said)].filter(Boolean).join(' · ');
+  $('aheadNote').classList.toggle('hidden', !was && !said);
+  if (!wave.to || String(ghost) !== String(wave.ghost) || summary.dist.some((v, i) => Math.abs(v - wave.to[i]) > 0.005)) setWave(summary.dist, ghost);
   state.chunks = track.chunks.filter((c) => c.d1 >= d && c.d0 < d + AHEAD)
     .map((c) => (c.d1 < d + 1 ? { ...c, d1: d + 1 } : c)); // at the very end: a sliver ahead, so the strip keeps its scale
   state.chunksAt = 0;
@@ -1098,46 +1273,116 @@ function renderReview() {
   $('stripMeta').textContent = (ele != null ? `${fmtEle(ele)} · ` : '') + new Date(p.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
+const PREDICTED = { plan: 'Planned', map: 'Map and weather said' };
+const saidHtml = (s) => [s.level != null ? `you said ${groundHtml(s.level, s.icy)}` : s.icy && 'you said ❄︎ <b>Icy</b>', s.text && `“${esc(s.text)}”`].filter(Boolean).join(' · ');
+const groundHtml = (best, ice) => `<b style="color:${ALL[best].color}">⬤</b> <b>${ALL[best].label}</b>${ice ? ' ❄︎' : ''}`;
+
 /** A tap on (or near) the ride's line goes to that spot. Elsewhere the map's own tap applies. */
 function reviewTap(e) {
-  const { track } = state.review;
+  const { track, checking, kept } = state.review;
+  if (checking) return true; // a tap would show the prediction
   const at = nearestOnPolyline(track.points, track.cum, { lat: e.latlng.lat, lon: e.latlng.lng });
-  if (!at || map.latLngToContainerPoint([at.point.lat, at.point.lon]).distanceTo(e.containerPoint) > 24) return false;
+  if (!at || map.latLngToContainerPoint([at.point.lat, at.point.lon]).distanceTo(e.containerPoint) > 24) return !!kept; // on a kept ride, no checking today's ground
   if (!state.source.paused) state.source.pause();
   state.source.seek(at.along);
   return true;
 }
 
 function renderReviewButtons() {
-  const { saved } = state.review;
-  $('reviewDiscard').classList.toggle('hidden', saved);
-  $('reviewSave').textContent = saved ? 'Save again' : 'Save GPX';
-  $('reviewSave').classList.toggle('primary', !saved);
-  $('reviewDone').classList.toggle('hidden', !saved);
+  const { kept } = state.review;
+  $('reviewDiscard').textContent = kept ? 'Delete' : 'Discard';
+  $('reviewDiscard').classList.toggle('hidden', kept === 'file');
+  $('reviewSave').classList.toggle('hidden', kept === 'saved');
+  $('reviewAgain').classList.toggle('hidden', !kept);
+  $('reviewDone').classList.toggle('hidden', !kept);
 }
 $('reviewMore').onclick = () => showTrip(state.review.trip);
-$('reviewSave').onclick = () => {
-  exportTrip(state.review.trip);
-  // Stay on the ride: the phone may still be asking where to put the file, or you may have cancelled that
-  state.review.saved = true;
-  renderReviewButtons();
+$('reviewGpx').onclick = () => exportTrip(state.review.trip);
+$('reviewSave').onclick = async () => {
+  const rv = state.review;
+  $('reviewSave').disabled = true;
+  const ok = await saveRide(rv.trip);
+  $('reviewSave').disabled = false;
+  if (!ok) { toast("Couldn't save it on this phone (it may be full). Try the GPX file instead"); return; }
+  if (!rv.kept) clearTrip(); // the copy from recording: the saved ride replaces it
+  rv.kept = 'saved';
+  if (state.review === rv) { renderReviewButtons(); renderEntry(); renderSimBar(); document.body.classList.add('looking-back'); fitReview(rv.track.points); }
+  toast("Ride saved. It's in Activities, under the bookmark button");
 };
-$('reviewDiscard').onclick = () => {
-  if (confirm('Discard this ride? This deletes it and cannot be undone.')) finishReview('Ride discarded');
+$('reviewDiscard').onclick = async () => {
+  const { kept, trip } = state.review;
+  if (!confirm(kept ? 'Delete this saved ride from this phone? This cannot be undone.' : 'Discard this ride? This deletes it and cannot be undone.')) return;
+  if (kept && !(await deleteRide(trip.t0))) { toast("Couldn't delete it. Try again"); return; }
+  finishReview(kept ? 'Ride deleted' : 'Ride discarded');
 };
 $('reviewDone').onclick = () => finishReview();
+/** The same way again: the ride's track as a route, predicted for today */
+$('reviewAgain').onclick = () => {
+  const t = state.review.trip, day = new Date(t.t0).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const level = t.pts.every((p) => p.ground != null); // the map's own heights, when the ride has them throughout
+  const points = t.pts.filter((p, i) => !i || p.lat !== t.pts[i - 1].lat || p.lon !== t.pts[i - 1].lon)
+    .map((p) => ({ lat: p.lat, lon: p.lon, ...(level && { ele: p.ground }) }));
+  loadRoute({ name: t.name || `Ride of ${day}`, points, savedId: t.savedId ?? null });
+  toast(`This is the route predicted for today. Your ride of ${day} stays as it was in Activities`);
+};
 
-/** Saved or discarded: forget the ride, and back to the loaded route (if any) or an empty start */
-function finishReview(msg = null) {
+/** Close the ride being looked at. One just recorded and not saved is forgotten. */
+function closeReview() {
+  if (!state.review.kept) clearTrip(); // the copy kept on the phone
+  leaveCheck();
+  document.body.classList.remove('looking-back');
+  saidLayer.clearLayers();
   state.review = null; state.trip = null;
-  clearTrip(); // the copy kept on the phone
   $('reviewBar').classList.add('hidden');
   $('why').classList.remove('hidden');
+}
+/** Done with it: back to the loaded route (if any) or an empty start */
+function finishReview(msg = null) {
+  closeReview();
   if (state.route) { stopAll(); resetNowCard(); rideRoute({ autoplay: false }); } else resetMap({ home: false });
   if (msg) toast(msg);
 }
-/** Something else was asked for while the ride is still waiting for an answer */
-function reviewFirst() { toast('Save or discard your ride first'); }
+/** Something else was asked for. True: a new ride is still waiting for an answer; one that's kept just closes. */
+function reviewFirst() {
+  if (!state.review) return false;
+  if (state.review.kept) { closeReview(); stopAll(); resetNowCard(); return false; }
+  toast('Save or discard your ride first');
+  return true;
+}
+
+// ---------- Activities: the rides you've saved ----------
+async function renderRides(el) {
+  const rides = await listRides();
+  if (!rides?.length) {
+    el.innerHTML = `<p class="hint">${rides ? 'No rides yet. Record one with GPS, then tap Save ride.' : "Couldn't read your rides just now. Close this and try again."}</p>`;
+    return;
+  }
+  let month = null;
+  el.innerHTML = '<div class="rides">' + rides.map((r) => { // like a journal: by month, the day first, then how it was
+    const m = new Date(r.t0).toLocaleDateString([], { month: 'long', year: 'numeric' });
+    const head = m === month ? '' : `<h4>${esc(m)}</h4>`;
+    month = m;
+    const more = r.notes - (r.words?.length ?? 0);
+    return head + `<button data-ride="${+r.id}"><b>${esc(dayName(r.t0))}</b>` +
+      `<span class="muted">${esc([r.name, clock(r.t0)].filter(Boolean).join(' · '))} · ${tripStats(r)}</span>` +
+      `<span>${esc([groundText(r), dayText(r.day)].filter(Boolean).join('. '))}</span>` +
+      (r.words ?? []).map((w) => `<q>${esc(w)}</q>`).join('') + (more > 0 ? `<span class="muted">and ${more} more note${more > 1 ? 's' : ''}</span>` : '') +
+      `<span class="trip-bar">${tripBar(tripLevels(r))}</span></button>`;
+  }).join('') + '</div><p class="hint">Each ride opens as it was that day. Kept on this phone only.</p>';
+  el.onclick = async (e) => {
+    const b = e.target.closest('[data-ride]');
+    if (!b) return;
+    const t = await loadRide(+b.dataset.ride);
+    if (t) openRide(t, 'saved'); else toast("Couldn't open that ride");
+  };
+}
+function openRide(t, kept) {
+  if (state.live) { toast('Stop GPS first'); return; }
+  if (reviewFirst()) return;
+  stopAll();
+  if (library.isOpen()) library.close();
+  startReview(t, kept);
+}
 
 function exportTrip(t) {
   const gpx = tripGpx(t, (p) => ALL[p.best].label + (p.ice ? ', ice flagged' : ''));
@@ -1234,23 +1479,56 @@ $('btnVibe').onclick = async () => {
 };
 
 // ---------- Reports ----------
+// On any ride, and while looking back over one: what the ground is really like, that the app has it right, or a note.
+// The spot is the one you were at when you tapped Report, even if you keep moving. Looking back, it's the spot
+// you've scrubbed to, at the time you passed it.
+let reporting = null; // { p, t, way, name, d, shown, at: the recorded point, or null when nothing is being recorded }
 $('btnReport').onclick = () => {
+  const rv = state.review;
+  if (rv?.checking) { toast('Answer or skip the questions first'); return; }
   const p = state.fix || state.inspectPt;
   if (!p) { toast('Start GPS or tap the map first'); return; }
+  if (rv) {
+    const i = indexAt(rv.track.cum, state.traveled), at = rv.track.points[i];
+    reporting = { p: at, t: at.t, d: state.traveled, shown: at.best, at, f: conditionsAt(rv.track.points, i), name: at.name ?? null };
+    reporting.way = reporting.f?.way ?? null;
+  } else {
+    // Which trail you're on, so reports over many rides can learn whether it runs wetter or drier than predicted
+    const way = (state.fix && state.match && graph.ways.get(state.match.wayId)) || bestWayFor(p, null, 25, state.mode)?.way || null;
+    const pts = state.live && state.fix && state.trip?.pts;
+    reporting = { p, t: now(), way, name: way?.tags.name ?? null, d: state.traveled, shown: state.fix ? state.here?.summary.best ?? null : null, at: pts?.at(-1) ?? null };
+  }
+  const { shown, at } = reporting;
+  $('reportTitle').textContent = rv ? 'What was the ground like here?' : "What's the ground like here?";
+  $('reportConfirm').classList.toggle('hidden', shown == null);
+  if (shown != null) $('reportConfirm').innerHTML = `✓ ${groundHtml(shown)} is right`;
+  $('reportNoteBox').classList.toggle('hidden', !at); // a note is kept with a ride
+  $('reportNote').value = ''; $('reportNoteOnly').classList.add('hidden');
+  $('reportSheet').returnValue = ''; // closing it with Esc must not repeat the last answer
   $('reportSheet').showModal();
 };
+$('reportNote').oninput = () => $('reportNoteOnly').classList.toggle('hidden', !$('reportNote').value.trim());
 $('reportSheet').addEventListener('close', () => {
-  const v = $('reportSheet').returnValue;
-  if (v === 'cancel' || v === '') return;
-  const p = state.fix || state.inspectPt;
-  const level = v === 'icy' ? 'icy' : +v;
-  // Which trail you're on, so reports over many rides can learn whether it runs wetter or drier than predicted
-  const way = (state.fix && p === state.fix && state.match && graph.ways.get(state.match.wayId)) ||
-    bestWayFor(p, null, 25, state.mode)?.way || null;
-  const t = now();
-  addReport({ lat: p.lat, lon: p.lon, level, t, source: state.fix?.simulated && !state.review ? 'test' : 'live', way: way?.id ?? null, name: way?.tags.name ?? null });
+  const v = $('reportSheet').returnValue, r = reporting;
+  reporting = null;
+  if (!r || v === 'cancel' || v === '') return;
+  const rv = state.review, { p, t, way, at } = r, text = (at && $('reportNote').value.trim()) || null;
+  const level = v === 'note' ? null : v === 'confirm' ? r.shown : v === 'icy' ? 'icy' : +v;
+  if (level == null && !text) { toast('The note was empty, so nothing was saved'); return; }
+  if (at) {
+    (state.trip.marks ??= []).push({ d: +r.d.toFixed(1), lat: p.lat, lon: p.lon, t, name: r.name, level, text, ...(v === 'confirm' && { conf: true }), ...(rv && { after: true }),
+      pre: at.pre ?? null, plan: at.plan ?? null, f: rv ? r.f : conditionsAt(state.trip.pts, state.trip.pts.length - 1), reports: level == null ? [] : [t] });
+  }
+  toast(level == null ? 'Note saved with this ride' : `Saved: ${reportLabel(level)}${text ? ', with your note' : ''}`);
+  if (rv) {
+    if (level != null) addReport({ lat: p.lat, lon: p.lon, level, t, source: 'review', way, name: r.name, pm: typeof level === 'number' && level <= 4 ? learnable(r.f) : null });
+    saidChanged();
+    return;
+  }
+  if (at) keepTrip(true);
+  if (level == null) return;
+  addReport({ lat: p.lat, lon: p.lon, level, t, source: p.simulated ? 'test' : 'live', way: way?.id ?? null, name: r.name });
   if (way && typeof level === 'number' && level <= 4) noteReportModel(p, way, t);
-  toast(`Saved: ${reportLabel(level)}`);
   drawReports();
   state.lastRefreshT = 0;
   if (state.fix) refreshAhead();
@@ -1292,7 +1570,8 @@ $('btnClearReports').onclick = () => {
 
 // ---------- Privacy: forget everything about places you've looked at ----------
 $('btnForget').onclick = async () => {
-  if (!confirm('Clear the saved map, trail data, weather, last map position and your saved routes from this phone?' + (state.live ? ' The ride you are recording is deleted too.' : '') + ' Your reports and settings stay. This cannot be undone.')) return;
+  const rides = (await listRides())?.length, routes = (await listRoutes())?.length;
+  if (!confirm('Clear the saved map, trail data, weather and last map position from this phone?' + (routes ? ` Your ${routes} saved route${routes > 1 ? 's are' : ' is'} deleted too.` : '') + (rides ? ` Your ${rides} saved ride${rides > 1 ? 's are' : ' is'} deleted too; to keep one, open it and save its GPX first.` : '') + (state.live ? ' The ride you are recording is deleted too.' : '') + ' Your reports and settings stay. This cannot be undone.')) return;
   try {
     state.trip = null; // a ride being recorded is place data too: stop saving it
     await clearTrip();
@@ -1372,7 +1651,7 @@ async function startAutoRide(p, label = 'that spot') {
 /** Set up a test ride along points. autoplay=false puts the rider at the start, waiting for ▶ Start. */
 function startReplay(points, label, { route = null, part = null, autoplay = true } = {}) {
   if (!state.review) stopAll(); // ends a live ride, which opens its review
-  if (state.review) { reviewFirst(); return; }
+  if (reviewFirst()) return;
   resetRide();
   state.simRoute = route; // the ride's own path, when it isn't the whole loaded route
   state.ridePart = part;  // { d0, total }: where a segment sits in the whole route
@@ -1444,21 +1723,39 @@ $('btnMudPatch').onclick = () => {
 $('gpxFile').onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  const { name, points } = parseGpx(await file.text());
+  const text = await file.text();
+  e.target.value = '';
+  const ride = !state.live && rideFromGpx(text);
+  if (ride) { askRideFile(ride, text); return; }
+  loadGpx(text);
+};
+function loadGpx(text) {
+  const { name, points } = parseGpx(text);
   if (points.length < 2) { toast('No track points in that file'); return; }
   loadRoute({ name, points });
-  e.target.value = '';
-};
+}
 /**
  * Load a route to look at and ride: a GPX file, a saved route, or one from a past ride. Its ground is predicted fresh.
- * For a saved route also: ways (what the router said it follows), profile (Travel) and savedId.
+ * For a saved route also: ways (what the router said it follows), profile (Travel) and saved: true, as the line is
+ * exactly the saved one. savedId alone says which saved route a past ride followed; its line is the ride's own.
  */
-function loadRoute({ name, points, ways = null, profile = null, savedId = null }) {
+function loadRoute({ name, points, ways = null, profile = null, savedId = null, saved = false }) {
   newRoute();
   setRoute(name, points, { tagsAt: knownWays(points, ways) });
   state.route.savedId = savedId;
   if (!isWide()) $('tools').classList.add('hidden');
-  routeUI.showRoute(name, points, { ways, profile, savedId }); // the whole route, start to finish
+  routeUI.showRoute(name, points, { ways, profile, savedId: saved ? savedId : null }); // the whole route, start to finish
+}
+/** A ride recorded here can be opened as it was, or be the route for a new ride, predicted for today */
+function askRideFile(ride, text) {
+  $('rideFileInfo').textContent = `${new Date(ride.t0).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} · ${tripStats(ride)}`;
+  $('rideFileOpen').onclick = async () => {
+    $('rideFileSheet').close();
+    const saved = await loadRide(ride.t0);
+    openRide(saved || ride, saved ? 'saved' : 'file');
+  };
+  $('rideFileRoute').onclick = () => { $('rideFileSheet').close(); loadGpx(text); };
+  $('rideFileSheet').showModal();
 }
 /** Before loading a new route: drop the old one, its rider and trail, and the route panel's old result. The new route's view replaces it. */
 function newRoute({ keepPanel = false } = {}) {
@@ -1607,7 +1904,7 @@ function toast(msg) {
   const t = $('toast');
   t.textContent = msg; t.classList.remove('hidden');
   // Sit just above the Trail ahead graph so it never covers the ride controls or the graph you're dragging.
-  const sw = $('stripWrap').getBoundingClientRect();
+  const sw = (state.review && !state.review.checking ? $('reviewBar') : $('stripWrap')).getBoundingClientRect(); // looking back: above that bar's buttons
   t.style.bottom = sw.height && isUpright() ? `${Math.round(innerHeight - sw.top + 10)}px` : ''; // sideways and wide: the strip is in the side column
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
@@ -1747,10 +2044,11 @@ async function routeAction(btn, r) {
   if (x === 'gpx') { library.close(); $('gpxFile').click(); return; }
   if (x === 'more') { li.querySelector('.lib-acts').classList.toggle('hidden'); return; }
   if (x === 'open') {
+    if (reviewFirst()) { library.close(); return; } // a ride waiting to be saved comes first; an open saved one closes
     const saved = await loadSavedRoute(r.id);
     if (!saved?.points?.length) { toast("Couldn't read that route"); return; }
     library.close();
-    loadRoute({ name: r.name, points: saved.points, ways: saved, profile: r.profile, savedId: r.id });
+    loadRoute({ name: r.name, points: saved.points, ways: saved, profile: r.profile, savedId: r.id, saved: true });
     return;
   }
   if (x === 'rename') {
@@ -1783,6 +2081,7 @@ async function routeAction(btn, r) {
     library.refresh();
   }
 }
+library.addTab({ id: 'activities', label: 'Activities', render: renderRides });
 
 // For debugging in the console
 window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console

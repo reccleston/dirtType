@@ -227,7 +227,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         } else st.modeNote = null;
       } else st.modeNote = null;
       st.departRow = Math.round((depart - start) / 3600e3);
-      st.res = { route, chunks, start, depart, profile };
+      st.res = { route, chunks, start, depart, profile, asOf, at: Date.now() };
       st.altSel = st.alts.length > 1 && !st.vias.length ? rankAlts()[0].i : 0; // your own changes are always shown
       st.res.route = st.alts[st.altSel].route; st.res.chunks = st.alts[st.altSel].chunks;
       route = st.res.route;
@@ -1553,7 +1553,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     setTimeout(() => box.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0);
     fitShown(true);
   }
-  return { open, close, clear, setPoint, showRoute, showRoutes, savedChanged,
+  /** The route shown and what was predicted along it (whole, even with a segment picked), for a ride to be checked against */
+  function planned() {
+    const r = st.full || st.res;
+    return r && !r.asOf ? { points: r.route.points, etaAt: r.route.etaAt, chunks: r.chunks, at: r.at } : null;
+  }
+  return { open, close, clear, setPoint, planned, showRoute, showRoutes, savedChanged,
     savedId: () => (st.saved && st.saved.points === (st.gpx ? st.gpx.points : st.res?.route.points) ? st.saved.id : null),
     handleMapClick, hasGpx: () => !!st.gpx, exploring: () => !!st.explore,
     routeCount: () => (st.res ? (!st.gpx && st.alts?.length) || 1 : 0), isOpen: () => !$('routePanel').classList.contains('hidden') };
