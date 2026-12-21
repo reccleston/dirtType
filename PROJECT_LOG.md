@@ -123,6 +123,27 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v42: the Dirt switch looks harder for dirt (2026-12-21)
+
+- **Why:** the owner's short in-town ride came back the same on Road and Dirt, and they asked for Dirt to bend
+  towards the nearest way the map confidently labels as dirt, rather than the most direct one.
+- **What changed:** Dirt still routes with BRouter's `mtb` profile, now with two settings passed in the request
+  (`&profile:path_preference=40&profile:MTB_factor=1`). path_preference (default 20) makes streets and paved
+  paths cost more against trails. MTB_factor (default 0) adds a bonus for ways tagged dirt, ground, gravel,
+  compacted and the like, and less for trails with no surface on the map. Same single request, no upload.
+  - When Road and Dirt still come out alike and neither finds any dirt (under 5%), the note now says the map
+    shows no dirt paths between the points, instead of the general "not much dirt in town".
+- **Tried and dropped:** our own BRouter profile (uploaded to `/brouter/profile`, mapped dirt at 1x cost up to
+  streets at 2x). brouter.de's nginx sent 403 for some of its routes every time, it needs an upload per user, and
+  on suburban conservation land it found *less* dirt than `mtb` (0.6 km vs 2.2 km), because mtb already charges
+  streets 2–3x what it charges trails.
+- **Tested** against brouter.de (requests 25 s apart; it sends watchdog errors and 403s when pushed):
+  - Suburban conservation land, 7 km: mapped dirt 2.4 → 3.7 km of the ride (+31% length, 7.0 → 9.2 km).
+  - The owner's in-town example and a city-park route: the same ways as before. The map has no labelled
+    dirt there (the riverside paths are tagged asphalt), so no router setting can find any.
+  - A forest-trail area: `mtb` was already mostly dirt.
+  - Offline: route.js builds the URL with the settings for Dirt only, Road and the other modes are unchanged.
+
 ## v41: explore off an uploaded route and add trails to it (2026-12-20)
 
 - **Why:** after uploading a route (e.g. one from a route site) there was no easy way to look around it and try a
