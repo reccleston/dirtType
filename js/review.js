@@ -11,17 +11,18 @@ export const JUMP = 300; // a longer step between two points is a gap in the rec
 export function summaryAt(p) {
   const dist = p.dist || ALL.map((_, i) => (i === p.best ? 1 : 0));
   return {
-    best: p.best, level: ALL[p.best], dist, confidence: p.conf ?? dist[p.best],
+    best: p.best, level: ALL[p.best], dist, confidence: p.c ?? dist[p.best],
     hazard: { risk: p.risk ?? (p.ice ? 0.5 : 0), kind: p.kind ?? 'reported', why: [] },
   };
 }
 
 /**
- * Recorded points → { points, cum, length, chunks, history, runs }.
+ * Recorded points → { points, cum, length, chunks, history, runs, gaps }.
  *   cum:     meters along at each point; a gap adds nothing, so the length matches the distance recorded
  *   chunks:  stretches for the strip (ground, confidence, ice, elevation)
  *   history: the same points as the strip's "behind you" part
  *   runs:    lines for the map, one per change of ground and none across a gap
+ *   gaps:    [before, after] pairs of points with nothing recorded in between
  */
 export function reviewTrack(points) {
   const cum = [0], gaps = [true];
@@ -55,7 +56,7 @@ export function reviewTrack(points) {
     const s = summaryAt(p);
     return { traveled: cum[i], color: s.level.color, confidence: s.confidence, hazard: s.hazard.risk };
   });
-  return { points, cum, length: cum[cum.length - 1], chunks, history, runs };
+  return { points, cum, length: cum[cum.length - 1], chunks, history, runs, gaps: points.flatMap((p, i) => (i && gaps[i] ? [[points[i - 1], p]] : [])) };
 }
 
 /** Index of the recorded point whose ground covers distance d (each step takes the ground of the point it ends at) */

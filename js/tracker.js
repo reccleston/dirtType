@@ -32,6 +32,8 @@ export class LiveSource {
     if (this.id != null) navigator.geolocation.clearWatch(this.id);
     this.id = null;
   }
+  /** Ask for GPS afresh: after the phone was locked, iOS can leave the old watch silent. */
+  restart() { this.stop(); this.prev = null; this.start(); }
 }
 
 /**

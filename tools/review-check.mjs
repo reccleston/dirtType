@@ -29,7 +29,7 @@ for (const [name, extra] of [['a long jump', {}], ['a point marked as a gap', { 
   const second = leg(far, 21, 1, 100); Object.assign(second[0], extra);
   t = reviewTrack([...leg(0, 21, 1, 0), ...second]);
   check(`${name} adds no distance`, near(t.length, 200, 0.01), t.length);
-  check(`${name} breaks the map line`, t.runs.length === 2 && t.runs.every((r) => r.points.length === 21), t.runs.map((r) => r.points.length));
+  check(`${name} breaks the map line`, t.gaps.length === 1 && t.runs.length === 2 && t.runs.every((r) => r.points.length === 21), t.runs.map((r) => r.points.length));
 }
 
 // Ice, elevation, and points from before the review existed

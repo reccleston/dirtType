@@ -123,6 +123,54 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v52: look back over a ride before saving or discarding it (2026-12-21)
+
+- **Why (owner):** after a ride to the store: be able to review and scroll through the ride just done before the choice
+  to save or discard it. Until now ■ GPS went straight to a summary with Save GPX and Done.
+- **What changed:** ■ GPS now opens the ride itself: the whole track on the map in its ground colors, with the same
+  strip, elevation readout, ride bar, speed chip and rider as a route preview (owner: previews should be the same
+  everywhere). Drag the strip, tap the line, or play it. A bar on the map has the stats, Details (the old summary),
+  Discard (asks first) and Save GPX.
+- **It shows what was recorded, not a new prediction.** Each trip point now also keeps the chance of each type, the
+  trail's name and surface, ice kind and risk, and the map's elevation. `js/review.js` turns them into the strip and
+  the lines. Predicting again would need signal, and would lose what vibration and reports said at the time.
+- **After Save GPX the ride stays** until Done, since the phone may still be asking where to put the file, or you may
+  have cancelled that. The copy on the phone (v51) goes only on Done or Discard, so a reload brings the review back.
+- **Nothing replaces an unsaved ride.** GPS and test rides say "Save or discard your ride first". A route loaded
+  meanwhile waits, as on a live ride, and is ready afterwards.
+- A gap in the recording takes no distance in the strip, and is the dotted grey line on the map.
+- **Not done:** saved rides aren't listed in the app; Save still means a GPX file.
+- **Tested:** `tools/review-check.mjs`, and the app in Chromium (iPhone size upright and sideways, and a computer)
+  with a made-up GPS ride and trail map, outside services blocked: drag, play, tap the line, Details, Save GPX, Done,
+  Discard (and cancelling it), GPS and a route load while looking back, a 10 min gap, reload before and after saving.
+  The map's own elevation was only checked offline. **Not tried on an iPhone yet.**
+
+## v51: a ride survives a locked screen, another app or a reload (2026-12-21)
+
+- **Why (owner):** after a ride to the store: be able to resume recording if the screen locks or you switch apps.
+- **What a web app can't do:** iOS gives it no GPS while it's locked or in the background, so that stretch can't be
+  recorded. Only a native app could. What we can do is keep the ride, start again at once, and be honest about the gap.
+- **What changed:**
+  - `js/trip.js` keeps the ride in IndexedDB on the phone: every 5 s, and when the page is hidden. Points are stored in
+    blocks of 200, so a save stays small on a long ride. The copy goes when the summary is closed (Done), when a new
+    ride starts, or with Clear saved places.
+  - Back from a lock or another app: GPS is asked for afresh (iOS can leave the old watch silent) and recording goes
+    on by itself. After more than an hour, or if iOS closed the app, "Resume your ride?" asks: Resume or Finish ride.
+    Finish ends the ride when recording stopped, not now. Resume also turns Vibe back on, since iOS needs a tap for it.
+  - More than 20 s without fixes while away is a **gap**: dotted grey on the map, a new `<trkseg>` in the GPX, "Not
+    recorded" in the summary with the time and straight-line distance. It counts in neither distance nor km/h.
+  - The first fixes after waking are left out while they're old or rougher than 100 m, for up to 10 s.
+  - A reload while the summary is open brings the summary back (Save GPX can open another app).
+  - `store.js` reopens the database when a write fails, since iOS can drop the connection in the background.
+- **Bug found on the way:** live distance was about **double**. Each fix was measured from two fixes back
+  (`state.prevFix`), so a straight 500 m read 990 m. Trip distance, km/h and the per-ground distances were all affected,
+  from v19 on. Now measured from the last fix. Test rides were right (they use the route's own distance).
+- **Privacy:** the ride in progress is now stored on the phone (before: memory only). README and Settings say so.
+- **Tested:** `tools/trip-check.mjs`, and the app in Chromium at iPhone size with made-up GPS, a faked lock and clock,
+  outside services blocked: 12 min lock, fixes that keep coming while hidden, reload then Resume, 2 h away then Finish,
+  reload on the summary, GPX segments, Done, a lock straight after Start, Clear saved places mid-ride. **Not tried on
+  an iPhone yet.**
+
 ## v49: Elevation where you are, on both route strips (2026-12-21)
 
 - **Why (owner):** while previewing a route, show the current elevation in the side panel, the same way

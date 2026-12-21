@@ -116,9 +116,9 @@
       </div>
       <h4>Screen</h4>
       <div class="row"><label><input id="awakeChk" type="checkbox" checked> Keep the screen on while dirtType is open</label></div>
-      <p class="hint" id="awakeHint">The screen still turns off when you lock the phone or switch apps, and comes back on its own when you return. Uses more battery. While GPS is tracking, the screen always stays on, because phones pause GPS when the screen locks.</p>
+      <p class="hint" id="awakeHint">The screen still turns off when you lock the phone or switch apps, and comes back on its own when you return. Uses more battery. While GPS is tracking, the screen always stays on, because phones pause GPS when the screen locks. If you do lock it, the ride is kept and recording goes on when you come back; only the part in between is missing.</p>
       <h4>Privacy</h4>
-      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
+      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. A ride you're recording is kept on this phone, so it survives a locked screen, until you save or discard it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
       <div class="row"><button id="btnForget">Clear saved places from this phone</button></div>
       <details id="testTools" class="test-tools">
         <summary>Test rides</summary>
@@ -237,6 +237,13 @@
       <div id="reportButtons" class="report-grid"></div>
       <button value="cancel" class="cancel">Cancel</button>
     </form>
+  </dialog>
+
+  <dialog id="resumeSheet">
+    <h3>Resume your ride?</h3>
+    <p id="resumeInfo"></p>
+    <p class="trip-note">Phones give a web app no GPS while locked or in another app, so the part in between isn't in the track.</p>
+    <div class="trip-btns"><button type="button" id="resumeEnd">Finish ride</button><button type="button" id="resumeGo" class="primary" autofocus>Resume</button></div>
   </dialog>
 
   <dialog id="tripSheet">
