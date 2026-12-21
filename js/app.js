@@ -23,6 +23,8 @@ import { reviewTrack, summaryAt, indexAt } from './review.js';
 import { haversine, fmtDist, fmtEle, slice, bearing, pointAt, nearestOnPolyline } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 import { initLibrary } from './library.js';
+import { listRoutes, loadSavedRoute, deleteRoute, renameRoute } from './savedroutes.js';
+import { knownWays } from './route.js';
 import { vectorBaseLayer } from './basemap.js';
 import { isWide, isUpright } from './layout.js';
 
@@ -50,7 +52,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v53 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v55 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1568,8 +1570,8 @@ $('btnClearReports').onclick = () => {
 
 // ---------- Privacy: forget everything about places you've looked at ----------
 $('btnForget').onclick = async () => {
-  const rides = (await listRides())?.length;
-  if (!confirm('Clear the saved map, trail data, weather and last map position from this phone?' + (rides ? ` Your ${rides} saved ride${rides > 1 ? 's are' : ' is'} deleted too; to keep one, open it and save its GPX first.` : '') + (state.live ? ' The ride you are recording is deleted too.' : '') + ' Your reports and settings stay. This cannot be undone.')) return;
+  const rides = (await listRides())?.length, routes = (await listRoutes())?.length;
+  if (!confirm('Clear the saved map, trail data, weather and last map position from this phone?' + (routes ? ` Your ${routes} saved route${routes > 1 ? 's are' : ' is'} deleted too.` : '') + (rides ? ` Your ${rides} saved ride${rides > 1 ? 's are' : ' is'} deleted too; to keep one, open it and save its GPX first.` : '') + (state.live ? ' The ride you are recording is deleted too.' : '') + ' Your reports and settings stay. This cannot be undone.')) return;
   try {
     state.trip = null; // a ride being recorded is place data too: stop saving it
     await clearTrip();
@@ -1584,11 +1586,11 @@ $('btnForget').onclick = async () => {
 };
 
 // ---------- Ride without signal: save an area or the route's corridor ----------
-async function saveOffline(what) {
+async function saveOffline(what, points = state.route?.points) {
   if (offJob) return;
-  if (navigator.onLine === false) { toast('No signal right now. Save areas while you have a connection'); return; }
+  if (navigator.onLine === false) { toast('No signal right now. Download areas while you have a connection'); return; }
   const boxes = what === 'route'
-    ? areaBoxes({ points: state.route.points })
+    ? areaBoxes({ points })
     : areaBoxes({ center: { lat: map.getCenter().lat, lon: map.getCenter().lng }, radiusKm: +$('offRadius').value });
   offJob = { aborted: false };
   const names = { trail: 'Trail map', soil: 'Soil', canopy: 'Tree cover', elev: 'Elevation', wx: 'Weather', base: 'Background map' };
@@ -1596,15 +1598,15 @@ async function saveOffline(what) {
   $('btnOffStop').classList.remove('hidden');
   for (const id of ['btnOffArea', 'btnOffRoute', 'rpOffline']) $(id).disabled = true;
   status('Getting ready…');
-  if (what === 'route') toast('Saving the route for offline… (progress in ⚙︎ tools)');
+  if (what === 'route') toast('Downloading the map and weather along the route… (progress in Settings)');
   try {
     const r = await download(boxes, ({ step, done, total }) => status(`${names[step]}: ${done} of ${total}…`), offJob);
     const bits = [`trail map ${r.trail}`, `soil ${r.soil}${r.soilCapped ? ' (first 300)' : ''}`, `tree cover ${r.canopy}`, `elevation ${r.elev}`, `weather ${r.wx}`, `background map ${r.base}`];
-    const msg = offJob.aborted ? 'Stopped. What finished is saved' : r.failed.length ? `Saved, but some parts failed (${r.failed.map((f) => names[f].toLowerCase()).join(', ')}). Try again later for the rest` : 'Saved for offline';
+    const msg = offJob.aborted ? 'Stopped. What finished is kept' : r.failed.length ? `Downloaded, but some parts failed (${r.failed.map((f) => names[f].toLowerCase()).join(', ')}). Try again later for the rest` : 'Ready to ride with no signal';
     status(`${msg} · ${new Date().toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })} · ${bits.join(', ')}`);
     toast(msg);
   } catch (e) {
-    status("Couldn't save: " + e.message);
+    status("Couldn't download: " + e.message);
   } finally {
     offJob = null;
     $('btnOffStop').classList.add('hidden');
@@ -1732,13 +1734,17 @@ function loadGpx(text) {
   if (points.length < 2) { toast('No track points in that file'); return; }
   loadRoute({ name, points });
 }
-/** Load a route to look at and ride: a GPX file, a saved route, or one from a past ride. Its ground is predicted fresh. */
-function loadRoute({ name, points, savedId = null }) {
+/**
+ * Load a route to look at and ride: a GPX file, a saved route, or one from a past ride. Its ground is predicted fresh.
+ * For a saved route also: ways (what the router said it follows), profile (Travel) and saved: true, as the line is
+ * exactly the saved one. savedId alone says which saved route a past ride followed; its line is the ride's own.
+ */
+function loadRoute({ name, points, ways = null, profile = null, savedId = null, saved = false }) {
   newRoute();
-  setRoute(name, points);
+  setRoute(name, points, { tagsAt: knownWays(points, ways) });
   state.route.savedId = savedId;
   if (!isWide()) $('tools').classList.add('hidden');
-  routeUI.showRoute(name, points); // the whole route, start to finish
+  routeUI.showRoute(name, points, { ways, profile, savedId: saved ? savedId : null }); // the whole route, start to finish
 }
 /** A ride recorded here can be opened as it was, or be the route for a new ride, predicted for today */
 function askRideFile(ride, text) {
@@ -1974,7 +1980,13 @@ const routeUI = initRoutePanel({
     if (gpxName && state.route?.points === route.points && state.route.name === gpxName) return;
     if (!gpxName) newRoute({ keepPanel: true }); // a new A→B result replaces whatever was there
     setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true, tagsAt: route.routed ? route.tagsAt : null });
+    state.route.savedId = routeUI.savedId();
   },
+  onSaved: ({ entry, points, whole, offline }) => {
+    if (whole && state.route) { state.route.savedId = entry.id; state.route.name = entry.name; }
+    if (offline) saveOffline('route', points);
+  },
+  onOpenSaved: () => library.open('routes'),
   // Ride the analyzed route, or only the picked segment of it (the slider then spans the segment)
   onRide: (seg) => {
     const r = state.route;
@@ -2002,6 +2014,73 @@ function abLabel() {
 
 // ---------- The Saved sheet (bookmark button): each kind of saved thing adds its tab here ----------
 const library = initLibrary();
+$('btnSaved').onclick = () => library.open('routes');
+
+const KINDS = { ab: 'planned A→B', gpx: 'from a .gpx', changed: 'changed in Explore' };
+const agoText = (t) => {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? `${days} days ago` : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) });
+};
+library.addTab({
+  id: 'routes', label: 'Routes',
+  async render(el) {
+    const list = await listRoutes();
+    if (!list) { el.innerHTML = `<p class="lib-empty">Couldn't read your saved routes. Close dirtType and open it again.</p>`; return; }
+    el.innerHTML = (list.length ? `<ul class="lib-list">${list.map((r) => `<li data-id="${esc(r.id)}">
+        <button type="button" class="lib-open" data-x="open">
+          <svg viewBox="-6 -6 112 112" width="46" height="46" aria-hidden="true"><polyline points="${r.shape.map((p) => p.map(Number).join(',')).join(' ')}"/></svg>
+          <span class="lib-text"><b>${esc(r.name)}</b><small>${fmtDist(r.length)}${r.ascent != null ? ` · ↑ ${Math.round(r.ascent)} m` : ''} · ${KINDS[r.kind] || 'route'}</small><small>Saved ${agoText(r.updated)}</small></span>
+        </button>
+        <button type="button" class="lib-more" data-x="more" aria-label="Rename or delete ${esc(r.name)}">⋯</button>
+        <div class="lib-acts hidden"><button type="button" data-x="rename">Rename</button><button type="button" data-x="delete">Delete</button></div>
+      </li>`).join('')}</ul>`
+      : '<p class="lib-empty">No saved routes yet. Plan one with A→B, load a .gpx or explore around a route, then tap <b>☆ Save</b> in its panel. It stays on this phone, ready to load and ride another day.</p>') +
+      '<button type="button" class="wide" data-x="gpx">Load a .gpx file</button>';
+    el.onclick = (e) => { const b = e.target.closest('[data-x]'); if (b) routeAction(b, list.find((r) => r.id === b.closest('li')?.dataset.id)); };
+  },
+});
+async function routeAction(btn, r) {
+  const li = btn.closest('li'), x = btn.dataset.x;
+  if (x === 'gpx') { library.close(); $('gpxFile').click(); return; }
+  if (x === 'more') { li.querySelector('.lib-acts').classList.toggle('hidden'); return; }
+  if (x === 'open') {
+    if (reviewFirst()) { library.close(); return; } // a ride waiting to be saved comes first; an open saved one closes
+    const saved = await loadSavedRoute(r.id);
+    if (!saved?.points?.length) { toast("Couldn't read that route"); return; }
+    library.close();
+    loadRoute({ name: r.name, points: saved.points, ways: saved, profile: r.profile, savedId: r.id, saved: true });
+    return;
+  }
+  if (x === 'rename') {
+    const box = li.querySelector('.lib-acts');
+    box.innerHTML = '<input maxlength="80" aria-label="Route name"><button type="button" class="primary" data-x="renamed">OK</button>';
+    const input = box.querySelector('input');
+    input.value = r.name; input.focus(); input.select();
+    input.onkeydown = (e) => { if (e.key === 'Enter') box.querySelector('button').click(); };
+    return;
+  }
+  if (x === 'renamed') {
+    const name = li.querySelector('input').value.trim();
+    if (name && name !== r.name) {
+      if (!(await renameRoute(r, name))) { toast("Couldn't rename it"); return; }
+      routeUI.savedChanged(r.id, name);
+      if (state.route?.savedId === r.id) state.route.name = name;
+    }
+    library.refresh();
+    return;
+  }
+  if (x === 'delete') { // asks in place
+    li.querySelector('.lib-acts').innerHTML = '<span>Delete this route?</span><button type="button" data-x="more-close">Keep</button><button type="button" class="danger" data-x="deleted">Delete</button>';
+    return;
+  }
+  if (x === 'more-close') { library.refresh(); return; }
+  if (x === 'deleted') {
+    if (!(await deleteRoute(r.id))) { toast("Couldn't delete it"); return; }
+    routeUI.savedChanged(r.id, null);
+    if (state.route?.savedId === r.id) state.route.savedId = null; // a loaded route stays loaded, just not saved
+    library.refresh();
+  }
+}
 library.addTab({ id: 'activities', label: 'Activities', render: renderRides });
 
 // For debugging in the console

@@ -564,6 +564,44 @@ body.exploring #stripWrap { display: none; }
 .lib-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
 .lib-tabs button { flex: 1; padding: 8px; }
 .lib-body { overflow-y: auto; min-height: 90px; overscroll-behavior: contain; }
+.lib-empty { color: var(--muted); margin: 8px 2px 14px; }
+.lib-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.lib-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.lib-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px; text-align: left; background: none; border-color: transparent; box-shadow: none; }
+.lib-open svg { flex: none; background: var(--card2); border-radius: 9px; }
+.lib-open polyline { fill: none; stroke: var(--accent-hi); stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; }
+.lib-text { min-width: 0; display: grid; gap: 1px; }
+.lib-text b, .lib-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-text small { color: var(--muted); font-size: 12.5px; }
+.lib-more { width: 44px; height: 44px; padding: 0; flex: none; }
+.lib-acts { flex: 1 1 100%; display: flex; align-items: center; gap: 6px; padding: 0 0 4px; }
+.lib-acts button { flex: 1; padding: 9px; }
+.lib-acts span { flex: 1.4; }
+.lib-acts input, .save-name input { flex: 3; min-width: 0; width: 100%; font-size: 16px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--card2); }
+button.danger { color: #ff8f86; }
+/* Saving a route */
+.rp-go { display: flex; gap: 6px; align-items: stretch; margin: 6px 0; }
+.rp-go .wide { flex: 1; margin: 0; }
+#rpSave { flex: none; padding: 0 14px; }
+.save-name { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.save-name input { color: var(--text); }
+.save-off { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; }
+.save-off input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; accent-color: var(--accent); }
+.save-off small { display: block; color: var(--muted); }
+#saveSheet .trip-btns button { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+/* A saved route, opened: has its terrain changed since it was saved? Stays in view when the sheet is down. */
+.rp-news { margin: 6px 0 8px; padding: 9px 11px; border-radius: 10px; background: #18201a; border: 1px solid #34503a; font-size: 13.5px; line-height: 1.35; }
+.rp-news.changed { background: #2a1f17; border-color: var(--accent); }
+.rp-news.warn { background: var(--card2); border-color: #7a5a2c; }
+.news-more { display: grid; gap: 5px; margin-top: 6px; }
+.news-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.news-row > span { width: 32px; }
+.news-row .bd-bar { flex: 1; margin: 0; }
+.bd-bar i.icy { background-image: repeating-linear-gradient(135deg, rgba(190,225,255,.95) 0 2px, transparent 2px 5px); }
+@media not all and (min-width: 900px) and (min-height: 521px) { @media (orientation: portrait), (min-height: 521px) {
+  #routePanel.peek.has-news { max-height: 142px; }
+  #routePanel.peek .news-more { display: none; }
+} }
 #reportTitle:focus { outline: none; }
 @media (orientation: landscape) and (max-height: 520px) { /* sideways: the questions go in the empty column */
   .review-text { max-height: 22px; margin-top: 3px; } /* and a ride's entry stays short, to leave the map room */

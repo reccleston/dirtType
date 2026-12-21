@@ -123,6 +123,35 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v55: save routes to ride later (2026-12-21)
+
+**Asked for:** a place to save a planned, uploaded or altered route, then load it later and ride it.
+
+- **☆ Save** sits beside ▶ Ride this route, for A→B, .gpx, explored routes and a picked segment. The bookmark button by
+  the search box opens the list (`js/library.js`, a sheet with a tab per kind; Activities joins it).
+- **What's stored** (`js/savedroutes.js`): the line at full precision, name, travel mode, climb, and for A→B the ways the
+  router said it takes (`segs`), so a loaded route isn't re-guessed from the map. The ground is worked out fresh each time, and a leave time that has gone by moves to the next hour when any route is loaded.
+- **Has the terrain changed?** (asked for before merging) The prediction at save time is kept with the route, one run per
+  change of ground, only to compare with. Opening a saved route says "Updated terrain: 1.2 km of 2.4 km has changed since
+  you saved it", with from → to, new or gone ice, and Then / Now bars; or that it's the same; or that there was no weather
+  then or now, so it can't say. Under 50 m counts as the same. It follows the leave time you pick, and stays in view with
+  the phone's sheet down. Saved in the middle of a ground check: the prediction is added when the check ends.
+- **With Activities (v53):** Routes is the first tab. **Ride again** keeps the saved route's id for comparing rides, but its
+  line is the ride's own GPS track, so it never counts as the saved route (Update would have overwritten that). Opening a
+  route closes a saved ride; a new unsaved one comes first. Each tab is drawn apart, so a slow list can't land on the other.
+- **Storage:** IndexedDB, list entries (`routes:<id>`) apart from the points (`route:<id>`). There's no index record, so a
+  failed read can't wipe the list. The first save asks the browser for persistent storage.
+- **Changed after saving:** "Save changes" offers Update or Save as new. `state.route.savedId` is set only while the loaded
+  line is exactly the saved one, so rides can be grouped by route.
+- **Save vs offline:** "Save for no signal" became "Download for no signal", because it keeps map data, not the route.
+  The Save sheet has a tick box for both.
+- **Privacy:** the old rule was that a loaded route is never stored. Now it's stored only on ☆ Save, on the phone only, and
+  "Clear saved places" deletes saved routes too (its question says so).
+- **Fixed on the way:** a route named "… + 2 trails" lost that ending when Explore was opened and closed without changes.
+- **Tested:** `tools/saved-check.mjs`, and Chromium with a made-up map, router and weather, at phone, sideways and desktop
+  sizes: save, change, update, segment, close and reopen the app, load with no signal, load during a live ride, rename,
+  delete, clear. Loaded lines matched point for point, with the same ground. Not tried on a real iPhone.
+
 ## v53: check predictions against the rider, and keep rides in Activities (2026-12-21)
 
 - **Why (owner):** the app should be able to check itself without only agreeing with itself, and a saved ride should keep
