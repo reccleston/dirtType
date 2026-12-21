@@ -508,4 +508,3 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .rp-kept button { flex: 1; padding: 8px; }
 .rp-take { display: flex; gap: 6px; }
 .rp-take button { flex: 1; padding: 10px 8px; }
-#rpExploreAB { margin-top: 6px; }

@@ -765,7 +765,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function segUi() {
     const full = st.full?.route;
     $('rpSegAll').classList.toggle('hidden', !st.seg);
-    $('rpSegPick').classList.toggle('hidden', !!st.explore);
+    $('rpSegPick').classList.toggle('hidden', !!st.explore || !st.gpx);
     $('rpExplore').textContent = st.explore ? '✕ Stop exploring' : '🧭 Explore nearby trails';
     const kept = !st.explore && st.explored?.adds.length;
     $('rpExploreKept').classList.toggle('hidden', !kept);
@@ -777,6 +777,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       : st.segPicking
       ? (st.segPicking.length ? 'Now tap where the segment ends.' : 'Tap the route where the segment starts.')
       : st.seg ? `Segment ${fmtDist(st.seg.d0)} → ${fmtDist(st.seg.d1)} of ${fmtDist(full?.length ?? 0)}. Drag the pins along the route to adjust.`
+      : !st.gpx ? 'Explore to check the ground around this route, add trails (more dirt) or cut stretches out.'
       : 'Showing the whole route. Pick two points on it to look at just that part.';
   }
 
@@ -1004,8 +1005,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   // A→B result: Explore turns the route shown into your own route (like an uploaded one), then explores it.
   // The A/B pins and other route options go; Clear starts a new A→B.
-  $('rpExploreAB').onclick = () => {
-    if (!st.res || st.gpx) return;
+  function adoptAB() {
     const r = st.res.route;
     const name = `A→B ${fmtDist(r.length)}`;
     removePins(); dropVias();
@@ -1016,15 +1016,19 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $('routePanel').classList.add('gpx');
     $('rpSeg').classList.remove('hidden');
     $('rpTitle').textContent = name;
-    modeUi(); segUi(); abUi();
+    modeUi(); segUi();
     onRoute?.(r, name);
-    $('rpExplore').click();
-  };
-  /** The A→B-only Explore button: shown for an A→B result, hidden once it's your own route */
-  function abUi() { $('rpExploreAB').classList.toggle('hidden', !!st.gpx || !st.res); }
+  }
+  /** An A→B result gets the same box at the top as an uploaded route, with the Explore button (no segment picking) */
+  function abUi() {
+    if (st.gpx) return;
+    $('rpSeg').classList.toggle('hidden', !st.res);
+    segUi();
+  }
 
   $('rpExplore').onclick = () => {
     if (st.explore) { endExplore(); return; }
+    if (!st.gpx && st.res) adoptAB(); // A→B: the route shown becomes your own route first
     if (!st.full) { toast('Wait for the route to finish loading'); return; }
     if (st.seg) { st.seg = null; removePins(); st.res = st.full; render(); }
     st.segPicking = null;
