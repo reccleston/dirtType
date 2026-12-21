@@ -12,6 +12,7 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 - `node serve.mjs`, then http://localhost:5173. HTTPS on port 5174 is for a phone on the same Wi-Fi.
 - `node tools/surface-check.mjs`: pavement or dirt (vibration on a ride, neighbouring ways when planning). Offline.
 - `node tools/trip-check.mjs`: the ride kept on the phone while recording (saving in blocks, GPX gaps). Offline.
+- `node tools/review-check.mjs`: looking back over a recorded ride (stretches, map lines, gaps). Offline.
 - `node tools/fit-check.mjs`: bike computer exports (Garmin code round-trip, FIT course decode). Offline.
 - `node tools/rwis-check.mjs [start] [end] [stations] [--fit]`: road surface model against Iowa DOT
   pavement sensors. Uses IEM and the Open-Meteo archive; run it rarely.

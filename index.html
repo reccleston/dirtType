@@ -49,6 +49,11 @@
         <button id="btnAB" title="Compare terrain between two points">A→B</button>
       </div>
       <div id="exploreBar" class="explore-bar hidden"></div>
+      <div id="reviewBar" class="review-bar hidden">
+        <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground">Details</button></div>
+        <div class="trip-bar"></div>
+        <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewSave" class="primary">Save GPX</button><button id="reviewDone" class="primary hidden">Done</button></div>
+      </div>
       <div id="mapMsg" class="map-msg hidden"></div>
       <button id="recenter" class="fab hidden" title="Follow my position">◎</button>
     </main>
@@ -113,7 +118,7 @@
       <div class="row"><label><input id="awakeChk" type="checkbox" checked> Keep the screen on while dirtType is open</label></div>
       <p class="hint" id="awakeHint">The screen still turns off when you lock the phone or switch apps, and comes back on its own when you return. Uses more battery. While GPS is tracking, the screen always stays on, because phones pause GPS when the screen locks. If you do lock it, the ride is kept and recording goes on when you come back; only the part in between is missing.</p>
       <h4>Privacy</h4>
-      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. A ride you're recording is kept on this phone, so it survives a locked screen, until you close its summary. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
+      <div class="hint">Routes you load are never saved or uploaded; they're gone when you close the app. A ride you're recording is kept on this phone, so it survives a locked screen, until you save or discard it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only.</div>
       <div class="row"><button id="btnForget">Clear saved places from this phone</button></div>
       <details id="testTools" class="test-tools">
         <summary>Test rides</summary>
@@ -247,8 +252,7 @@
       <div id="tripStats" class="trip-stats"></div>
       <div id="tripBar" class="trip-bar"></div>
       <ul id="tripRows" class="trip-rows"></ul>
-      <p class="trip-note">Tap Save GPX to keep it. Done deletes the copy on this phone; your track stays on the map until you start GPS again.</p>
-      <div class="trip-btns"><button type="button" id="tripSave">Save GPX</button><button value="close" class="primary">Done</button></div>
+      <div class="trip-btns"><button value="close">Back to the ride</button></div>
     </form>
   </dialog>
 
