@@ -149,6 +149,48 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
   reload on the summary, GPX segments, Done, a lock straight after Start, Clear saved places mid-ride. **Not tried on
   an iPhone yet.**
 
+## v50: explore in one tap per trail, suggested dirt loops, and trails join across short map gaps (2026-12-21)
+
+- **Why (owner, on the live v47):** too many taps to add a trail, adding them one by one, and going back and forth
+  between Keep, the route panel and Explore again. Then (owner, yes to the offer): have the app suggest the best few
+  dirt loops, so you don't hunt for them. (Built as v48; v49 shipped first, so this is v50.)
+- **Measured first, on real map data** (Overpass tiles and OpenFreeMap tiles around a 49 km uploaded mountain route,
+  tapping the middle of every trail 40 m–1.2 km from it): 34% of taps found no way back on the full map and 57% on
+  the simplified (OpenFreeMap) map, and 78% of the simplified map's loops were out-and-backs. Mapped trails often
+  stop a few meters short of the road or trail they meet, and the simplified map has no shared point at crossings
+  or tile edges. Overpass was also failing most requests that day (one mirror down, the other busy), so the
+  simplified map is what many explore taps really get.
+- **What changed:**
+  - `js/explore.js`: a dead-end trail end within 20 m of another way is joined to it (`gapLinks`, both
+    directions, a gap meter costs two). Same taps afterwards: 12% fail on the full map, 20% on the simplified
+    map, and out-and-backs there fall to 23%. A trail 40 m away still isn't joined.
+  - One tap adds: a tap on a trail adds it straight away by the smallest loop back to the route, with no popup and
+    no Connect. The next tap chains on. A tap on the route starts a cut: tap trails, then the route again to
+    rejoin, and it joins on that tap (**⤴ Loop back** finds the shortest way back instead). Cancel drops the cut.
+  - No Keep and no Discard: every change goes straight into the route and its name. The bar shows the total added,
+    **↶ Undo** and **Done**. Done just closes Explore; opening it again carries on. Undo last trail and Original
+    route stay in the panel.
+  - The ground check of the new route runs in the background (a newer change cancels an older check), so you can
+    tap the next trail at once; a tap while a trail is still being joined goes next. A failed check no longer
+    undoes the trail. The map only moves if the new bit is out of view.
+  - A tap off any mapped way still shows the ground popup; a tap where the trail map hasn't arrived yet says so.
+  - **Suggestions** (`suggestLoops` in `js/explore.js`): every dirt trail in view, 40 m–2 km from the route, gets
+    its smallest loop (3 km legs at most, nearest 160 trails), ranked by new dirt less 0.35 per extra meter ridden
+    (half the dirt for an out-and-back). Loops under 400 m of dirt or under 40% dirt are dropped, and so are loops
+    that leave and rejoin within 150 m of a better one or share half their trails with it. The top 3 are drawn as
+    orange dashed lines with a "+2.2 km dirt" chip; tapping the chip adds it. They refresh when the map moves (kept
+    on screen until the new ones are ready) and after each change. It runs in slices so the map stays smooth: about
+    0.3–1 s per view on a laptop for the 49 km route, ~7 ms per trail.
+  - While exploring, the trail-ahead strip hides so the map gets its room (back on Done).
+- **Tested:** `node tools/explore-check.mjs` adds a trail that stops 12 m short of the road (now a loop, not an
+  out-and-back) and one 40 m away (not joined). Browser at phone size with the uploaded route, Overpass mocked with
+  the real tiles saved that day (simplified-map tiles where Overpass had failed), everything else outside blocked:
+  one tap added a 1.1 km loop; a second tap right after added 2.3 km; Undo; a tap on open ground showed the ground
+  popup; Done renamed the route "+ 1 trail"; Explore again carried on; route → trail → route cut 1.2 km and added
+  2.0 km on the rejoin tap; Undo. Suggestions: three chips on opening Explore (+4.2, +1.9, +1.2 km dirt); tapping
+  the first added 4.3 km and three new ones showed. explore-check also checks a suggestion on the made-up map. No
+  console errors besides the blocked services.
+
 ## v49: Elevation where you are, on both route strips (2026-12-21)
 
 - **Why (owner):** while previewing a route, show the current elevation in the side panel, the same way
