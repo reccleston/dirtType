@@ -123,6 +123,33 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v43: dirt wetness from 3–9 cm soil moisture on each spot's own range (2026-12-21)
+
+- **Why:** the soil station check found the dirt model about 0.8 level too dry everywhere and late to show mud.
+  Open-Meteo's 3–9 cm soil moisture tracks the probes well, but its level varies from place to place, so a fixed
+  texture scale reads it badly. Read as "how wet for this spot" it scored far better (design in the research
+  thread; the owner chose a one-time download per area).
+- **What changed:**
+  - The weather request adds `soil_moisture_3_to_9cm` (same single call).
+  - New per-cell soil range (`js/weather.js`): one request to the historical forecast API for the past year of
+    3–9 cm moisture and 6 cm soil temperature, kept as the 2nd and 98th percentile over unfrozen hours (6 cm >
+    0.5 °C), saved in IndexedDB for good (`smclim:<cell>`). Fetched only when a spot in that 5 km cell is assessed,
+    one download at a time, never by "save an area"; a failed download waits 30 min. When it lands, the cell's
+    weather gets it and the live view refreshes (like soil). "Clear saved places" deletes it with the database.
+  - `prior()`: with the range, wetness = 0.9 × (3–9 cm placed between p2 and p98) + 0.1 × rain index (+0.15 while
+    raining), spread 0.9. Without it (not downloaded yet, no signal in a new cell, or weather saved before v43),
+    the old formula, and the "why" list says it's rough.
+  - Per-trail offsets learned from reports were against the old, drier model, so they'll be a little off at first.
+- **Tested:** a cache-only run of `tools/soil-check.mjs --ideas` on the Mac (0 requests, 21 USCRN stations,
+  53,923 station-hours of 2025). `--ideas` now runs the app's own `prior()` with the range attached. RPS (lower is
+  better): v42 model 0.183; **v43 0.105**, better at 21 of 21 stations, bias −0.85 → −0.19 level, mud the probes saw
+  but the model called Firm/Tacky 66% → 21%. With the range taken from the other half of the year (out of sample),
+  0.109, still 21 of 21. The fitted spread came out 0.9–1. Caveat: the "measured" level scales each probe between its
+  own driest and wettest, so the remaining bias can't be fully trusted; timing (rank correlation 0.46 → 0.56–0.65) can.
+  Offline Node test with a mocked Open-Meteo: two cells looked at three times make exactly one range request each,
+  in turn; the estimate switches from the old reading to the range once it arrives. surface-check, fit-check and
+  trail-check pass; the page loads with no errors with outside requests blocked.
+
 ## v40: frozen ground vs a frozen crust (2026-12-20)
 
 - **Why:** the soil station check (v39 tools) found "Ground frozen" was really "the top is frozen": it used
