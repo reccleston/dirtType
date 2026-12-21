@@ -123,6 +123,27 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v56: compare one route over several rides (2026-12-21)
+
+**Asked for:** see what a route you've ridden looked like over days or weeks.
+
+- **Compare with N other rides** shows on a saved ride when there are others. The sheet
+  (`js/compareui.js`) has a bar per day, newest first, with the weather stored that day and dots for the rider's own
+  answers. Dragging reads every day at one spot; a date opens that ride there. All of it is what was recorded: nothing
+  is predicted, and it works with no signal.
+- **Which rides count** (`js/compare.js`): by the tracks, not by name. The open ride is cut into 25 m spots and each is
+  matched to the other ride's nearest within 30 m. At least 80% of each ride has to lie along the other, or 50% when both
+  came from the same saved route (a ride cut short). Direction and laps don't matter, since the ground is the same.
+  The list's box rules out rides elsewhere without opening them. Latest 12 at most.
+- **Changed most** is the longest stretch of one trail with the widest difference in ground, 100 m or more. Pavement is
+  left out. Below that it says the ground was much the same.
+- **Limits:** a trail under 30 m from another counts as the same one, and on an out-and-back both ways share one spot.
+- **Small phones:** on short screens (iPhone SE) the review card slid under the search bar. There a ride
+  you look back on now hides the legend, the card's color bar and the odds wave, so the card and the route both fit.
+- **Tested:** `tools/compare-check.mjs`, and Chromium with made-up rides at phone, small phone, sideways and desktop
+  sizes: five days of one route (one ridden backwards, one icy), drag, arrow keys, open another day at the same spot,
+  delete one. Not tried on a real iPhone.
+
 ## v55: save routes to ride later (2026-12-21)
 
 **Asked for:** a place to save a planned, uploaded or altered route, then load it later and ride it.

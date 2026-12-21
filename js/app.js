@@ -20,6 +20,8 @@ import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
 import { drawStrip, eleAlong } from './strip.js';
 import { drawDistWave } from './wave.js';
 import { reviewTrack, summaryAt, indexAt } from './review.js';
+import { sameRoute } from './compare.js';
+import { initCompare } from './compareui.js';
 import { haversine, fmtDist, fmtEle, slice, bearing, pointAt, nearestOnPolyline } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 import { initLibrary } from './library.js';
@@ -52,7 +54,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v55 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v56 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1105,6 +1107,7 @@ function startReview(t, kept = null) {
 
 /** Fit points in the map, clear of the search bar above and the review bar below (questions sit beside the map when it's wide) */
 function fitReview(pts, maxZoom = 17) {
+  map.invalidateSize({ pan: false }); // the cards around the map may have just changed
   map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon])), { paddingTopLeft: [30, 70], paddingBottomRight: [30, state.review.checking && !isUpright() ? 40 : $('reviewBar').offsetHeight + 40], maxZoom, animate: false });
 }
 const rideLinePart = (pts, style) => L.polyline(pts.map((p) => [p.lat, p.lon]), { interactive: false, ...style }).addTo(historyLayer);
@@ -1133,6 +1136,7 @@ function showRide() {
   $('reviewBar').querySelector('.trip-bar').innerHTML = tripBar(tripLevels(t));
   $('checkBox').classList.add('hidden'); $('reviewBox').classList.remove('hidden');
   renderReviewButtons();
+  findSameRoute();
   $('reviewBar').classList.remove('hidden');
   keepAwake();
   fitReview(track.points);
@@ -1210,7 +1214,6 @@ function renderCheck() {
   const part = slice(track.points, track.cum, a.d0, a.d1);
   rideLinePart(part, { pane, color: '#000', weight: 15, opacity: 0.6 });
   rideLinePart(part, { pane, color: '#fff', weight: 9 });
-  map.invalidateSize({ pan: false });
   fitReview(part, 16);
 }
 function answerAsk(answer) {
@@ -1306,7 +1309,7 @@ $('reviewSave').onclick = async () => {
   if (!ok) { toast("Couldn't save it on this phone (it may be full). Try the GPX file instead"); return; }
   if (!rv.kept) clearTrip(); // the copy from recording: the saved ride replaces it
   rv.kept = 'saved';
-  if (state.review === rv) { renderReviewButtons(); renderEntry(); renderSimBar(); document.body.classList.add('looking-back'); fitReview(rv.track.points); }
+  if (state.review === rv) { renderReviewButtons(); renderEntry(); renderSimBar(); document.body.classList.add('looking-back'); fitReview(rv.track.points); findSameRoute(); }
   toast("Ride saved. It's in Activities, under the bookmark button");
 };
 $('reviewDiscard').onclick = async () => {
@@ -1326,11 +1329,41 @@ $('reviewAgain').onclick = () => {
   toast(`This is the route predicted for today. Your ride of ${day} stays as it was in Activities`);
 };
 
+// The same route on other days: once a kept ride is open, look for its other rides and offer to compare them
+async function findSameRoute() {
+  const rv = state.review;
+  rv.same = null;
+  $('reviewSame').classList.add('hidden');
+  if (!rv.kept) return;
+  const found = await sameRoute(rv.trip, (await listRides()) ?? [], loadRide).catch(() => null);
+  if (state.review !== rv || !found) return;
+  rv.same = found;
+  const n = found.rides.length - 1;
+  $('reviewSame').textContent = `Compare with ${found.more ? 'your latest' : `${n} other`} ride${n > 1 ? 's' : ''}`;
+  $('reviewSame').classList.remove('hidden');
+  fitReview(rv.track.points);
+}
+const compare = initCompare({
+  onOpen: async (id, d) => {
+    if (id !== state.review?.trip.t0) {
+      const t = await loadRide(id);
+      if (!t) { toast("Couldn't open that ride"); return; }
+      openRide(t, 'saved');
+    }
+    if (d != null) goAlong(d); // the same spot, on that day
+  },
+});
+$('reviewSame').onclick = async () => {
+  const rv = state.review;
+  const found = await sameRoute(rv.trip, (await listRides()) ?? [], loadRide).catch(() => null); // again: an answer may have been added
+  if (state.review === rv && found) compare.show(found, rv.trip.t0, state.traveled);
+};
+
 /** Close the ride being looked at. One just recorded and not saved is forgotten. */
 function closeReview() {
   if (!state.review.kept) clearTrip(); // the copy kept on the phone
-  leaveCheck();
   document.body.classList.remove('looking-back');
+  leaveCheck();
   saidLayer.clearLayers();
   state.review = null; state.trip = null;
   $('reviewBar').classList.add('hidden');
