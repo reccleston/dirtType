@@ -101,5 +101,40 @@ ok(!viaR.error && near(viaR.a0, 500, 20) && near(viaR.a1, 1800, 20), 'tapping th
 ok(findLoopVia(graph, route, [{ p: at(700, 305), way: graph.ways.get(3) }, { p: at(3200, 2000), way: graph.ways.get(6) }]).error === 'noLink', "a point that can't be reached from the one before says so");
 ok(onRoute(route, at(1000, 10)) && !onRoute(route, at(1000, 80)), 'a tap 10 m from the route is on it, 80 m is not');
 
+// 8. Cutting part of the route: the first and last points on the route are where the new way leaves and rejoins.
+//    A second made-up map: the route runs east, wiggling between L (1000 m) and R (1400 m); a trail loops north
+//    from L to R. Tap the route before L, the top of the loop, and the route after R: the wiggle is cut.
+const g2 = { nodes: new Map(), ways: new Map() };
+{
+  graph.nodes = g2.nodes; graph.ways = g2.ways; nodeAt.clear(); // way() and node() now build the second map
+  const wiggle = [];
+  for (let x = 1000; x <= 1400; x += 25) wiggle.push([x, ((x - 1000) / 25) % 2 ? 90 : -90]);
+  wiggle[0] = [1000, 0]; wiggle[wiggle.length - 1] = [1400, 0];
+  way(11, line(0, 0, 1000, 0), { highway: 'track' });
+  way(12, wiggle, { highway: 'path', name: 'Wiggle' });
+  way(13, line(1400, 0, 2400, 0), { highway: 'track' });
+  way(14, [...line(1000, 0, 1000, 600), ...line(1000, 600, 1400, 600).slice(1), ...line(1400, 600, 1400, 0).slice(1)], { highway: 'path', name: 'Ridge' });
+}
+const r2pts = [...line(0, 0, 1000, 0, 20), ...wiggle2(), ...line(1400, 0, 2400, 0, 20).slice(1)].map(([x, y]) => at(x, y));
+function wiggle2() { const w = []; for (let x = 1025; x <= 1400; x += 25) w.push([x, x === 1400 ? 0 : ((x - 1000) / 25) % 2 ? 90 : -90]); return w; }
+const r2 = { points: r2pts, cum: cumulative(r2pts) };
+const wigLen = r2.cum[r2pts.findIndex((q) => q.lon >= at(1400, 0).lon - 1e-9)] - 1000;
+const cutA = findLoopVia(g2, r2, [{ p: at(600, 5), way: g2.ways.get(11) }, { p: at(1200, 605), way: g2.ways.get(14) }, { p: at(1800, 5), way: g2.ways.get(13) }]);
+ok(!cutA.error && cutA.leaves && cutA.rejoins, 'route → trail → route: the new way leaves and rejoins where the route was tapped');
+ok(near(cutA.a0, 600, 20) && near(cutA.a1, 1000 + wigLen + 400, 25), `it leaves at 600 m and rejoins after the wiggle (got ${cutA.a0?.toFixed(0)}, ${cutA.a1?.toFixed(0)})`);
+ok(near(cutA.length, 2400, 40), `the new way is ~2.4 km over the ridge (got ${cutA.length?.toFixed(0)})`);
+const cutPts = spliceLoop(r2.points, r2.cum, cutA);
+const wiggleLeft = cutPts.some((q) => Math.abs(Math.abs(q.lat - LAT0) - 90 * M_LAT) < 3 * M_LAT);
+ok(!wiggleLeft, 'the wiggle is gone from the new route');
+ok(near(cumulative(cutPts).at(-1), r2.cum.at(-1) - cutA.skipped + cutA.length, 5), 'the new route is the old one minus the cut plus the new way');
+// Tapped the other way round: the same result along the route
+const cutB = findLoopVia(g2, r2, [{ p: at(1800, 5), way: g2.ways.get(13) }, { p: at(1200, 605), way: g2.ways.get(14) }, { p: at(600, 5), way: g2.ways.get(11) }]);
+ok(!cutB.error && near(cutB.a0, 600, 20) && near(cutB.a1, cutA.a1, 25), 'tapped in reverse, it cuts the same stretch');
+// Just two points on the route: the stretch between is cut and the shortest other way joins them
+const cutC = findLoopVia(g2, r2, [{ p: at(900, 5), way: g2.ways.get(11) }, { p: at(1500, 5), way: g2.ways.get(13) }]);
+ok(!cutC.error && cutC.wayIds && near(cutC.length, 1800, 40), `two points on the route: the wiggle is replaced by the ridge (got ${cutC.length?.toFixed(0)} m)`);
+// One point on the route alone can't make a new way
+ok(findLoopVia(g2, r2, [{ p: at(600, 5), way: g2.ways.get(11) }]).error === 'onRoute', 'a single point on the route says to add a trail');
+
 console.log(fails ? `\n${fails} check(s) failed` : '\nAll explore checks passed');
 process.exit(fails ? 1 : 0);

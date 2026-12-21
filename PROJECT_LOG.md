@@ -123,6 +123,30 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v44: explore can cut and reroute the route, and kept trails can be undone (2026-12-21)
+
+- **Why (owner's test of v41 on a real loop near a peak):** he tried to make the route take a trail loop instead of a
+  wiggly stretch, cutting that stretch out, and couldn't: every point had to be off the route, and the app picked
+  where to leave and rejoin by the smallest loop, which kept the wiggle. Also no way to undo trails after Keep.
+- **What changed:**
+  - A tap on the route while exploring is now a point too (white, the route's own popups are off while
+    exploring): the first point on the route is where the new way **leaves** it, the last is where it **rejoins**,
+    and the route between is cut (drawn as red dots, "cuts 670 m" in the bar). The popup says which it is.
+  - `findLoopVia`: with both ends on the route, it takes the pass of each that makes the smallest cut (routes that
+    pass a place twice), and the ways between points pay 4× along the stretch being cut, so the new way keeps off
+    it where there's another way. One end on the route: the other end gets the smallest-loop leg as before.
+    Two route points alone = cut that stretch and take the shortest other way. A single route point says to add a trail.
+  - Up to 6 points (leave, up to 4 trails, rejoin).
+  - Keep is remembered: the Route panel shows "N added trails kept" with **↶ Undo last trail** and **Original route**.
+    Explore again starts from the kept trails (they glow, and the bar's Undo can take them off); Discard goes back to
+    how the route was when Explore started. A new upload or Clear forgets them.
+- **Tested:** `node tools/explore-check.mjs` adds a second made-up map (a route wiggling between two junctions, a
+  ridge trail looping between them): route → ridge top → route cuts the wiggle and rides the ridge (2.4 km), in
+  either tap order; two route points alone take the ridge; one route point alone is refused. All checks pass, and
+  the trail, surface and fit checks. Browser (phone size, outside services blocked, Overpass mocked with the uploaded
+  route plus a made-up loop): route → trail → route → Connect cut 670 m (expected 671 m) and added 1.6 km; Keep;
+  panel Undo last trail back to 48.9 km; one trail point still loops; Original route; no console errors.
+
 ## v43: dirt wetness from 3–9 cm soil moisture on each spot's own range (2026-12-21)
 
 - **Why:** the soil station check found the dirt model about 0.8 level too dry everywhere and late to show mud.

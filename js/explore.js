@@ -8,7 +8,7 @@ const CELL = 0.001; // route index cells, ~100 m
 const SPUR_OK = 2.5;
 const JOIN = 25; // a mapped node this close to the route counts as on it (GPX tracks sit a few meters off the map)
 const ON_ROUTE = 30; // a tapped spot this close to the route is the route itself
-export const MAX_POINTS = 4; // out-and-back instead of a loop only when the loop is this many times longer
+export const MAX_POINTS = 6; // where to leave the route, up to 4 trails, where to rejoin it // out-and-back instead of a loop only when the loop is this many times longer
 
 /** A grid of the route's segments, so "how far is this node from the route" is quick. */
 export function routeIndex(points) {
@@ -83,7 +83,7 @@ const edgeKey = (u, v) => (u < v ? `${u}|${v}` : `${v}|${u}`);
  * One leg: from the tapped spot through one end of its stretch of trail, out along mapped ways until it meets the route.
  * Returns the places it can meet the route: [{ node, cost, len, at: {dist, along, point}, path: [nodeIds from start] }].
  */
-function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null } = {}) {
+function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, avoid = null } = {}) {
   const best = new Map(), len = new Map(), prev = new Map();
   const heap = new Heap();
   for (const s of starts) {
@@ -118,7 +118,7 @@ function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null } 
           const d = haversine(node, nb);
           const l = len.get(n) + d;
           if (l > maxLen) continue;
-          const cc = c + d * f * (used?.has(edgeKey(n, m)) ? 5 : 1); // keep off trail already ridden on this loop
+          const cc = c + d * f * (used?.has(edgeKey(n, m)) ? 5 : 1) * (avoid ? avoid(n, m) : 1); // keep off trail already ridden on this loop, and off the bit being cut
           if (cc < (best.get(m) ?? Infinity)) { best.set(m, cc); len.set(m, l); prev.set(m, n); heap.push({ c: cc, n: m }); }
         }
       }
@@ -196,48 +196,97 @@ export function onRoute(route, p) {
   return !!r && r.dist < ON_ROUTE;
 }
 
+/** Every pass of the route within tol of p (a loop or out-and-back passes some places twice): [{ dist, along, point }] */
+export function routePasses(route, p, tol = ON_ROUTE) {
+  const { points, cum } = route;
+  const idx = route.idx || (route.idx = routeIndex(points));
+  const cy = Math.floor(p.lat / CELL), cx = Math.floor(p.lon / CELL);
+  const hits = [];
+  const seen = new Set();
+  for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
+    for (const i of idx.get(`${y}:${x}`) || []) {
+      if (seen.has(i)) continue;
+      seen.add(i);
+      const r = projectOnSegment(p, points[i], points[i + 1]);
+      if (r.dist <= tol) hits.push({ dist: r.dist, along: cum[i] + r.t * (cum[i + 1] - cum[i]), point: r.point });
+    }
+  }
+  hits.sort((a, b) => a.along - b.along);
+  const out = [];
+  for (const h of hits) {
+    const l = out[out.length - 1];
+    if (l && h.along - l.lastAlong < 60) { l.lastAlong = h.along; if (h.dist < l.dist) Object.assign(l, { dist: h.dist, along: h.along, point: h.point }); }
+    else out.push({ ...h, lastAlong: h.along });
+  }
+  return out;
+}
+
 /**
- * A loop through several tapped points, in the order tapped: from the route to the first, along mapped ways
- * from each to the next, and from the last back to the route, where the leave and rejoin points give the
- * smallest loop. stops: [{ p, way }]. One stop is findLoop. Same result shape as findLoop.
+ * A new way through several tapped points, in the order tapped, joined along mapped ways.
+ * The first and last points can be on the route: that's where the new way leaves it and rejoins it, and the route
+ * in between is cut out. A first or last point off the route is joined to it by the smallest loop.
+ * stops: [{ p, way }]. A single point off the route is findLoop. Same result shape as findLoop.
  */
 export function findLoopVia(graph, route, stops, opts = {}) {
-  if (stops.length === 1) return findLoop(graph, route, stops[0].p, stops[0].way, opts);
   const { maxLeg = 5000, join = JOIN } = opts;
   const { points, cum } = route;
   const idx = route.idx || (route.idx = routeIndex(points));
   const segs = stops.map((s) => snapToWay(graph, s.way, s.p));
   if (segs.some((g) => !g)) return { error: 'noTrail' };
-  for (const g of segs) { const r = nearRoute(idx, points, cum, g.p); if (r && r.dist < ON_ROUTE) return { error: 'onRoute' }; }
+  const passes = segs.map((g) => routePasses(route, g.p));
+  const n = segs.length;
+  const onFirst = passes[0].length > 0, onLast = passes[n - 1].length > 0;
+  if (n === 1) return onFirst ? { error: 'onRoute' } : findLoop(graph, route, stops[0].p, stops[0].way, opts);
   const startsOf = (g) => [{ id: g.a.id, cost: haversine(g.p, g.a), len: haversine(g.p, g.a) }, { id: g.b.id, cost: haversine(g.p, g.b), len: haversine(g.p, g.b) }];
-  const nodePts = (ids) => ids.map((id) => { const n = graph.nodes.get(id); return { lat: n.lat, lon: n.lon }; });
+  const nodePts = (ids) => ids.map((id) => { const q = graph.nodes.get(id); return { lat: q.lat, lon: q.lon }; });
 
-  // Between stops: the shortest way on the map
+  // Both ends on the route: the stretch between them is being cut, so the new way keeps off it where it can
+  // (a pass of each end that makes the smallest cut; a point tapped twice by the route uses its nearest pass).
+  let cut = null;
+  if (onFirst && onLast) {
+    for (const x of passes[0]) for (const y of passes[n - 1]) {
+      const d = Math.abs(y.along - x.along);
+      if (d > 30 && (!cut || d < cut.d)) cut = { d, x, y, lo: Math.min(x.along, y.along), hi: Math.max(x.along, y.along) };
+    }
+    if (!cut) return { error: 'tooClose' };
+  }
+  const avoid = cut ? (u, v) => {
+    const inCut = (id) => {
+      const ps = routePasses(route, graph.nodes.get(id), 15);
+      return ps.length > 0 && ps.every((q) => q.along > cut.lo + 20 && q.along < cut.hi - 20);
+    };
+    return inCut(u) && inCut(v) ? 4 : 1;
+  } : null;
+
+  // Between points: the shortest way on the map
   const used = new Set();
   const middle = [];
-  for (let k = 0; k + 1 < segs.length; k++) {
+  for (let k = 0; k + 1 < n; k++) {
     const g = segs[k], h = segs[k + 1];
     if (g.a.id === h.a.id && g.b.id === h.b.id) { middle.push([h.p]); continue; } // same stretch of trail
     const ends = new Set([h.a.id, h.b.id]);
-    const r = leg(graph, startsOf(g), new Set(), (n) => (ends.has(n.id) ? {} : null), maxLeg, { max: 1, used })[0];
+    const r = leg(graph, startsOf(g), new Set(), (q) => (ends.has(q.id) ? {} : null), maxLeg * 2, { max: 1, used, avoid })[0];
     if (!r) return { error: 'noLink', stop: k + 1 };
     for (let i = 0; i + 1 < r.path.length; i++) used.add(edgeKey(r.path[i], r.path[i + 1]));
     middle.push([...nodePts(r.path), h.p]);
   }
-  const hitRoute = (n) => { const r = nearRoute(idx, points, cum, n); return r && r.dist <= join ? r : null; };
-  const first = leg(graph, startsOf(segs[0]), new Set(), hitRoute, maxLeg, { used });
-  const last = leg(graph, startsOf(segs[segs.length - 1]), new Set(), hitRoute, maxLeg, { used });
+  // The ends: on the route already, or the leg to the route that makes the smallest loop
+  const hitRoute = (q) => { const r = nearRoute(idx, points, cum, q); return r && r.dist <= join ? r : null; };
+  const fixed = (pass) => [{ cost: 0, path: [], at: pass }];
+  const first = cut ? fixed(cut.x) : onFirst ? passes[0].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[0]), new Set(), hitRoute, maxLeg, { used });
+  const last = cut ? fixed(cut.y) : onLast ? passes[n - 1].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[n - 1]), new Set(), hitRoute, maxLeg, { used });
   let pick = null;
   for (const x of first) for (const y of last) {
     const loop = x.cost + y.cost + Math.abs(x.at.along - y.at.along);
     if (!pick || loop < pick.loop) pick = { loop, x, y };
   }
   if (!pick) return { error: 'noWay' };
-  let detour = dedupe([pick.x.at.point, ...nodePts([...pick.x.path].reverse()), segs[0].p, ...middle.flat(), ...nodePts(pick.y.path), pick.y.at.point]);
+  const detour = dedupe([pick.x.at.point, ...nodePts([...pick.x.path].reverse()), segs[0].p, ...middle.flat(), ...nodePts(pick.y.path), pick.y.at.point]);
   let a0 = pick.x.at.along, a1 = pick.y.at.along;
   if (a1 < a0) { detour.reverse(); [a0, a1] = [a1, a0]; }
   const c = cumulative(detour);
-  return { detour, a0, a1, length: c[c.length - 1], skipped: a1 - a0, spur: false, tap: segs[0].p, taps: segs.map((g) => g.p), wayIds: new Set(stops.map((s) => s.way.id)) };
+  return { detour, a0, a1, length: c[c.length - 1], skipped: a1 - a0, spur: false, tap: segs[0].p, taps: segs.map((g) => g.p),
+    leaves: onFirst, rejoins: onLast, wayIds: new Set(stops.map((s) => s.way.id)) };
 }
 
 function dedupe(pts) {
