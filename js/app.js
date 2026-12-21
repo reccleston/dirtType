@@ -747,9 +747,10 @@ function hoursHtml(tl) {
     (note ? `<div class="hours-note">${note}</div>` : '') + '</div>';
 }
 
-async function inspect(p) {
+/** Tap the map: the ground there. action(nearestWay) can add a note and a button under it ({ note, label, run }; exploring off a route). */
+async function inspect(p, action = null) {
   state.inspectPt = p;
-  const pop = L.popup().setLatLng([p.lat, p.lon]).setContent('Checking the ground…').openOn(map);
+  const pop = L.popup(action ? { autoPanPaddingBottomRight: L.point(10, 110) } : {}).setLatLng([p.lat, p.lon]).setContent('Checking the ground…').openOn(map); // exploring: clear of the explore bar at the bottom
   try {
     // Don't keep the popup waiting on a slow trail-map server: give it 6 s, then use what we have.
     await Promise.race([ensureArea(p, 300).catch(() => {}), new Promise((r) => setTimeout(r, 6000))]);
@@ -758,7 +759,13 @@ async function inspect(p) {
     const a = await assessPoint(p, { tags, time: now(), asOf: state.asOf, wayId: nw?.way.id ?? null });
     a.tags = tags;
     a.timeline = timeline(a, now(), 24);
-    pop.setContent((nw ? '' : '<small>No mapped trail here, so this is the general ground.</small><br>') + popupHtml(a));
+    const html = (nw ? '' : '<small>No mapped trail here, so this is the general ground.</small><br>') + popupHtml(a);
+    const act = action?.(nw);
+    if (!act) { pop.setContent(html); return; }
+    const div = document.createElement('div');
+    div.innerHTML = html + (act.note ? `<div class="pop-note">${act.note}</div>` : '') + (act.label ? `<button class="pop-add">${act.label}</button>` : '');
+    if (act.label) div.querySelector('.pop-add').onclick = () => { map.closePopup(pop); act.run(); };
+    pop.setContent(div);
   } catch (e) {
     pop.setContent('Could not check here: ' + esc(e.message));
   }
@@ -1371,11 +1378,12 @@ const routeUI = initRoutePanel({
   map, toast, mapMsg, getBias: bias,
   getMyPosition: () => state.fix,
   popupHtml,
+  checkGround: inspect,
   // The analyzed route (A→B or GPX) is also the one live GPS looks ahead along
   onRoute: (route, gpxName) => {
     setTimeout(abLabel, 0);
     if (!route) { resetMap(); return; } // the panel's Clear
-    if (gpxName && state.route?.points === route.points) return;
+    if (gpxName && state.route?.points === route.points && state.route.name === gpxName) return;
     if (!gpxName) newRoute({ keepPanel: true }); // a new A→B result replaces whatever was there
     setRoute(gpxName || `A→B (${fmtDist(route.length)})`, route.points, { quiet: true, tagsAt: route.routed ? route.tagsAt : null });
   },
