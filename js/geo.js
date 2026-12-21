@@ -63,7 +63,9 @@ export function pointAt(points, cum, d) {
   const seg = cum[i] - cum[i - 1] || 1;
   const t = (d - cum[i - 1]) / seg;
   const a = points[i - 1], b = points[i];
-  return { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon) };
+  const q = { lat: a.lat + t * (b.lat - a.lat), lon: a.lon + t * (b.lon - a.lon) };
+  if (a.ele != null && b.ele != null) q.ele = a.ele + t * (b.ele - a.ele); // keeps a route's own elevation (GPX, BRouter)
+  return q;
 }
 
 /** Nearest location on polyline: {index (segment start), t, dist, along, point} */
@@ -89,4 +91,9 @@ export function slice(points, cum, d0, d1) {
 export function fmtDist(m) {
   if (m < 1000) return `${Math.round(m)} m`;
   return `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
+}
+
+/** Elevation, written the same way everywhere it's shown (strip headers on the ride panel and the route panel) */
+export function fmtEle(m) {
+  return `Elev ${Math.round(m)} m`;
 }

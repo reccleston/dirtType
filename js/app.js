@@ -13,9 +13,9 @@ import { ALL, ROAD_INDEX, ICE, priorDist, fuse, summarize, fuseHazard, hasHazard
 import { MotionSensor, VibrationAnalyzer, SurfaceSense, liveEstimate, simulatedRms } from './vibration.js';
 import { addReport, noteModel, trailsLearned, loadReports, clearReports, exportReports } from './reports.js';
 import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
-import { drawStrip } from './strip.js';
+import { drawStrip, eleAlong } from './strip.js';
 import { drawDistWave } from './wave.js';
-import { haversine, fmtDist, slice, bearing, pointAt } from './geo.js';
+import { haversine, fmtDist, fmtEle, slice, bearing, pointAt } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 import { vectorBaseLayer } from './basemap.js';
 import { isWide, isUpright } from './layout.js';
@@ -44,7 +44,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v47 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v49 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -623,14 +623,16 @@ function renderNow(chunks) {
     note.classList.remove('hidden');
   } else note.classList.add('hidden');
 
-  drawStrip($('strip'), { chunks, history: state.history, traveled: state.traveled });
+  // Elevation where you are: along the route (from the unshifted chunks, so midpoints stay put), else at this spot
+  const eleNow = chunks[0].here ? chunks[0].ctx?.elevation ?? null : eleAlong(state.chunks, state.traveled - state.chunksAt);
+  drawStrip($('strip'), { chunks, history: state.history, traveled: state.traveled, here: { d: 0, ele: eleNow } });
   const guessing = chunks.length > 1 && chunks[1].guess;
   if (!state.sim) $('stripTitle').textContent = guessing ? 'Likely path ahead' : 'Trail ahead';
-  $('stripMeta').textContent = guessing ? `${fmtDist(chunks[chunks.length - 1].d1)} this way · a guess`
+  $('stripMeta').textContent = (eleNow != null ? `${fmtEle(eleNow)} · ` : '') + (guessing ? `${fmtDist(chunks[chunks.length - 1].d1)} this way · a guess`
     : chunks.length > 1 ? `${fmtDist(chunks[chunks.length - 1].d1)} ahead`
     : state.route || state.simRoute ? 'off the route'
     : state.live ? (state.trip?.dist > 20 ? `recording · ${fmtDist(state.trip.dist)}` : 'start moving to see the likely path') + ' · or load a route'
-    : 'load a route (GPX or A→B) to see what\'s ahead';
+    : 'load a route (GPX or A→B) to see what\'s ahead');
 }
 
 /**
