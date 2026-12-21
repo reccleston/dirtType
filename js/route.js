@@ -12,8 +12,19 @@ export const PROFILES = {
   car: { label: 'Car', brouter: 'car-fast', speed: 18 },
   line: { label: 'Straight line', brouter: null, speed: 1.3 },
 };
-/** Road / Dirt switch (bike modes): which BRouter profile to route with */
-export const TERRAIN_ROUTER = { road: 'fastbike', dirt: 'mtb' };
+/**
+ * Road / Dirt switch (bike modes): which BRouter profile to route with, and settings for it.
+ * Dirt is BRouter's own mtb profile pushed harder towards dirt (BRouter takes `profile:<name>=<value>` overrides):
+ * path_preference 40 (default 20) makes streets and paved paths cost more against trails, and MTB_factor 1
+ * (default 0) adds a bonus for ways the map labels dirt, ground, gravel and the like, and a smaller one for
+ * trails with no surface on the map. So the route bends to the nearest mapped dirt instead of the straightest
+ * street. Tried on four areas: about 1.5 km more dirt on a 7 km ride where there was dirt to find; the same
+ * streets in town where the map has none.
+ */
+export const TERRAIN_ROUTER = {
+  road: { profile: 'fastbike' },
+  dirt: { profile: 'mtb', params: { path_preference: 40, MTB_factor: 1 } },
+};
 
 /** Returns { points, cum, length, ascent, duration (s), tagsAt(d), etaAt(d), profile } */
 /**
@@ -24,10 +35,11 @@ export async function planRoute(a, b, profileKey, signal, alt = 0, vias = [], te
   const prof = PROFILES[profileKey] || PROFILES.mtb;
   if (!prof.brouter) return straightLine(a, b, prof, profileKey);
   // The Road / Dirt switch picks the router's preference; the travel mode still sets the speed
-  const brouter = (PROFILES[profileKey]?.terrain && TERRAIN_ROUTER[terrain]) || prof.brouter;
+  const tr = (PROFILES[profileKey]?.terrain && TERRAIN_ROUTER[terrain]) || { profile: prof.brouter };
+  const extra = Object.entries(tr.params || {}).map(([k, v]) => `&profile:${k}=${v}`).join('');
 
   const ll = [a, ...vias, b].map((p) => `${p.lon.toFixed(6)},${p.lat.toFixed(6)}`).join('|');
-  const u = `https://brouter.de/brouter?lonlats=${ll}&profile=${brouter}&alternativeidx=${vias.length ? 0 : alt}&format=geojson`;
+  const u = `https://brouter.de/brouter?lonlats=${ll}&profile=${tr.profile}${extra}&alternativeidx=${vias.length ? 0 : alt}&format=geojson`;
   // brouter.de is free and shared: when it's busy it kills requests ("thread-priority-watchdog") or says 503/429.
   // Try again twice, gently (2 s, then 5 s), before giving up.
   let res, text;
