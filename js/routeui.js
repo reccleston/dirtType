@@ -12,6 +12,7 @@ import { ALL, ROAD_INDEX, ICE, hasHazard } from './model.js';
 import { ICE_KINDS, riskWindows, fmtWindow, fmtHour } from './roadwx.js';
 import { fmtDist, cumulative, slice, nearestOnPolyline } from './geo.js';
 import { garminCode, fitCourse, tcxCourse, gpxCourse } from './bikeexport.js';
+import { isUpright } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
@@ -90,7 +91,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $(`pick${w}`).onclick = () => {
       st.picking = w;
       mapMsg(`Tap the map to set ${w === 'A' ? 'the start (A)' : 'the end (B)'}`);
-      if (window.innerWidth < 900) $('routePanel').classList.add('peek');
+      if (isUpright()) $('routePanel').classList.add('peek');
     };
   }
   $('meA').onclick = () => {
@@ -241,7 +242,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         : ''));
       $('rpResults').classList.remove('hidden');
       render();
-      if (narrow()) $('routePanel').classList.add('peek'); // phone: show the whole route first; tap the title for details
+      if (isUpright()) $('routePanel').classList.add('peek'); // phone: show the whole route first; tap the title for details
       if (fit) fitShown(true);
       return true;
     } catch (e) {
@@ -562,7 +563,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     map.closePopup();
     st.viaPicking = { d };
     mapMsg('Tap where the route should go instead (tap a trail or road)');
-    if (narrow()) $('routePanel').classList.add('peek');
+    if (isUpright()) $('routePanel').classList.add('peek');
   }
   /** A tapped spot becomes a stop, placed in order by where along the route it replaces */
   function viaTap(p) {
@@ -784,7 +785,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (st.segPicking) { st.segPicking = null; mapMsg(null); $('routePanel').classList.remove('peek'); segUi(); return; }
     st.segPicking = [];
     mapMsg('Tap the route where the segment starts');
-    if (window.innerWidth < 900) $('routePanel').classList.add('peek');
+    if (isUpright()) $('routePanel').classList.add('peek');
     segUi();
   };
   // Ride the uploaded route as a test ride (from the segment's start, if one is picked). The panel closes; the Route button reopens it.
@@ -853,11 +854,10 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     pin('A', pointOnFull(d0)); pin('B', pointOnFull(d1));
     st.res = segmentResult(d0, d1);
     render(); segUi();
-    if (narrow()) $('routePanel').classList.add('peek');
+    if (isUpright()) $('routePanel').classList.add('peek');
     fitShown(true);
   }
 
-  const narrow = () => window.innerWidth < 900;
   /** Fit what's shown (route or segment) into the part of the map the panel doesn't cover */
   function fitShown(afterResize = false) {
     if (!st.res) return;
@@ -865,13 +865,13 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const shown = !st.gpx && st.alts?.length > 1 ? st.alts.flatMap((x) => x.route.points) : st.res.route.points; // all the routes being compared
     const b = L.latLngBounds(shown.map((p) => [p.lat, p.lon]));
     const panel = $('routePanel').getBoundingClientRect(), mapBox = map.getContainer().getBoundingClientRect();
-    const coverB = narrow() ? Math.max(0, mapBox.bottom - panel.top) : 0;
-    const coverR = narrow() ? 0 : Math.max(0, mapBox.right - panel.left);
+    const coverB = isUpright() ? Math.max(0, mapBox.bottom - panel.top) : 0;
+    const coverR = isUpright() ? 0 : Math.max(0, mapBox.right - panel.left);
     map.fitBounds(b, { paddingTopLeft: [20, 70], paddingBottomRight: [20 + coverR, 34 + coverB], maxZoom: 16 });
   }
   // Phone: hide the details to see the map (peek), or show them again. Tap the title or the arrow, or swipe the sheet.
   function setPeek(on) {
-    if (!narrow() || st.picking || st.segPicking) return;
+    if (!isUpright() || st.picking || st.segPicking) return;
     const panel = $('routePanel');
     if (panel.classList.contains('peek') === on) return;
     panel.classList.toggle('peek', on);
@@ -891,7 +891,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const panel = $('routePanel');
     let drag = null;
     panel.addEventListener('touchstart', (e) => {
-      if (!narrow() || e.touches.length !== 1 || st.picking || st.segPicking) return;
+      if (!isUpright() || e.touches.length !== 1 || st.picking || st.segPicking) return;
       if (e.target.closest('input, select, textarea, canvas, .leaflet-container')) return;
       const t = e.touches[0];
       const onHead = !!e.target.closest('.rp-head, .rp-grab');
