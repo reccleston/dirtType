@@ -198,10 +198,10 @@ function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, a
  * route: { points, cum, idx? }; tap: {lat, lon}; way: the mapped way under the tap (osm.js graph).
  * The loop leaves the route at `a0` (meters along it), rides the detour and rejoins at `a1` (a0 ≤ a1);
  * the route between a0 and a1 is what the loop skips.
- * Returns { detour: points from the route at a0 to the route at a1, a0, a1, length, skipped, spur, tap, wayIds }
+ * Returns { detour: points from the route at a0 to the route at a1, a0, a1, length, skipped, spur, tap, wayIds, dirt }
  * or { error: 'onRoute' | 'noWay' | 'noTrail' }.
  */
-export function findLoop(graph, route, tap, way, { maxLeg = 5000, join = JOIN, onRoute = ON_ROUTE } = {}) {
+export function findLoop(graph, route, tap, way, { maxLeg = 5000, join = JOIN, onRoute = ON_ROUTE, isDirt = null } = {}) {
   const { points, cum } = route;
   const idx = route.idx || routeIndex(points);
   const seg = snapToWay(graph, way, tap);
@@ -240,8 +240,86 @@ export function findLoop(graph, route, tap, way, { maxLeg = 5000, join = JOIN, o
   const collect = (ids) => { for (let i = 0; i + 1 < ids.length; i++) for (const w of graph.nodes.get(ids[i]).ways) if (graph.ways.get(w)?.nodes.includes(ids[i + 1])) wayIds.add(w); };
   collect(pick.x.path); collect(pick.y.path); wayIds.add(way.id);
   const c = cumulative(detour);
-  return { detour, a0, a1, length: c[c.length - 1], skipped: a1 - a0, spur: pick.spur, tap: P, wayIds };
+  // Meters of dirt on the new bit (an out-and-back rides it twice, but it's the same dirt)
+  let dirt = 0;
+  if (isDirt) {
+    const onTap = isDirt(way.tags) ? dA + dB : 0; // roughly the tapped stretch
+    dirt = pathDirt(graph, pick.x.path, isDirt) + (pick.spur ? 0 : pathDirt(graph, pick.y.path, isDirt)) + Math.min(onTap, haversine(seg.a, seg.b));
+  }
+  return { detour, a0, a1, length: c[c.length - 1], skipped: a1 - a0, spur: pick.spur, tap: P, wayIds, dirt };
 }
+
+/** Meters along a path of node ids that are on ways isDirt says yes to */
+function pathDirt(graph, ids, isDirt) {
+  let m = 0;
+  for (let i = 0; i + 1 < ids.length; i++) {
+    const a = graph.nodes.get(ids[i]), b = graph.nodes.get(ids[i + 1]);
+    for (const w of a.ways) {
+      const way = graph.ways.get(w);
+      if (way && isDirt(way.tags) && way.nodes.includes(b.id)) { m += haversine(a, b); break; }
+    }
+  }
+  return m;
+}
+
+/**
+ * The best few loops off the route, for more dirt: every dirt trail in the box (within 2 km of the route) gets its
+ * smallest loop, and the loops are ranked by new dirt, less a little for each extra meter of riding.
+ * Runs in slices so the map stays smooth; stop() returning true abandons it. Resolves to [{ loop, score, newDirt }].
+ */
+export async function suggestLoops(graph, route, { box, isDirt, isCandidate = isDirt, max = 3, stop = () => false, slice: n = 8 } = {}) {
+  const { points, cum } = route;
+  const idx = route.idx || (route.idx = routeIndex(points));
+  // Coarse distance to the route: its points every ~60 m, in ~1 km cells
+  const K = 0.01, near = new Map();
+  for (let i = 0, last = -Infinity; i < points.length; i++) {
+    if (cum[i] - last < 60 && i !== points.length - 1) continue;
+    last = cum[i];
+    const k = `${Math.floor(points[i].lat / K)}:${Math.floor(points[i].lon / K)}`;
+    let a = near.get(k); if (!a) near.set(k, (a = [])); a.push(points[i]);
+  }
+  const routeDist = (p) => {
+    const cy = Math.floor(p.lat / K), cx = Math.floor(p.lon / K);
+    let d = Infinity;
+    for (let y = cy - 2; y <= cy + 2; y++) for (let x = cx - 2; x <= cx + 2; x++) for (const q of near.get(`${y}:${x}`) || []) d = Math.min(d, haversine(p, q));
+    return d;
+  };
+  const cands = [];
+  for (const w of graph.ways.values()) {
+    if (!isCandidate(w.tags)) continue;
+    const mid = graph.nodes.get(w.nodes[w.nodes.length >> 1]);
+    if (!mid || mid.lat < box.s || mid.lat > box.n || mid.lon < box.w || mid.lon > box.e) continue;
+    const d = routeDist(mid);
+    if (d < 40 || d > 2000) continue;
+    cands.push({ w, mid, d });
+  }
+  cands.sort((a, b) => a.d - b.d);
+  const found = [];
+  const seenWays = new Set();
+  for (let i = 0; i < Math.min(cands.length, 160); i++) {
+    if (i % n === 0) { await new Promise((r) => setTimeout(r, 0)); if (stop()) return null; }
+    const { w, mid } = cands[i];
+    if (seenWays.has(w.id)) continue; // already on a loop found from another trail
+    const loop = findLoop(graph, { points, cum, idx }, mid, w, { maxLeg: 3000, isDirt });
+    if (loop.error) continue;
+    for (const id of loop.wayIds) seenWays.add(id);
+    const newDirt = loop.dirt;
+    const extra = Math.max(0, loop.length - loop.skipped);
+    if (newDirt < 400 || newDirt < 0.4 * loop.length) continue; // mostly road or path: not worth suggesting
+    found.push({ loop, newDirt, score: newDirt - 0.35 * extra - (loop.spur ? 0.5 * newDirt : 0) });
+  }
+  found.sort((a, b) => b.score - a.score);
+  // Different loops only: not the same stretch of route left and rejoined with much the same trails
+  const out = [];
+  for (const f of found) {
+    if (out.some((o) => Math.abs(o.loop.a0 - f.loop.a0) < 150 && Math.abs(o.loop.a1 - f.loop.a1) < 150)) continue;
+    if (out.some((o) => overlap(o.loop.wayIds, f.loop.wayIds) > 0.5)) continue;
+    out.push(f);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+const overlap = (a, b) => { let k = 0; for (const x of b) if (a.has(x)) k++; return k / Math.max(1, Math.min(a.size, b.size)); };
 
 /** Where on a mapped way a tap lands: the nearest stretch between two of its nodes, as { a, b, p, dist }. */
 export function snapToWay(graph, way, tap) {

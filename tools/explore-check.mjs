@@ -2,7 +2,7 @@
 // node tools/explore-check.mjs
 // Made-up map on open ground: a 2 km road running east, with trails off it.
 
-const { findLoop, findLoopVia, spliceLoop, routeIndex, onRoute } = await import('../js/explore.js');
+const { findLoop, findLoopVia, spliceLoop, routeIndex, onRoute, suggestLoops } = await import('../js/explore.js');
 const { cumulative } = await import('../js/geo.js');
 
 let fails = 0;
@@ -57,6 +57,17 @@ ok(near(l1.skipped, 400, 30) && !l1.spur, `it skips ~400 m of the route and isn'
 ok(!l1.wayIds.has(7), 'it comes straight back, not the long way round');
 const first = l1.detour[0], last = l1.detour[l1.detour.length - 1];
 ok(near(first.lat, at(500, 0).lat, 1e-5) && near(last.lon, at(900, 0).lon, 2e-5), 'the detour starts and ends on the route');
+
+// Suggestions on the first map: the dirt loop off the road is one; the unjoined trail isn't
+{
+  const isDirt = (t) => t.highway === 'path' || t.highway === 'track';
+  const sg = await suggestLoops(graph, route, { box: { s: at(0, -500).lat, n: at(0, 2500).lat, w: at(-500, 0).lon, e: at(4000, 0).lon }, isDirt });
+  ok(sg.some((x) => near(x.loop.a0, 500, 30) && near(x.loop.a1, 900, 30)), `the loop trail is suggested (got ${sg.map((x) => `${x.loop.a0.toFixed(0)}–${x.loop.a1.toFixed(0)}`).join(', ')})`);
+  ok(sg.every((x) => x.newDirt >= 400), 'every suggestion adds at least 400 m of dirt');
+  ok(sg.every((x) => !x.loop.wayIds.has(6)), 'the trail not joined to anything is never suggested');
+  ok(sg.length === new Set(sg.map((x) => `${Math.round(x.loop.a0 / 150)}:${Math.round(x.loop.a1 / 150)}`)).size, 'no two suggestions are the same loop');
+}
+
 
 // 2. The route with the loop in it
 const pts = spliceLoop(route.points, route.cum, l1);

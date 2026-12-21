@@ -4,7 +4,7 @@
 import { planRoute, gpxRoute, PROFILES } from './route.js';
 import { assessPath, evaluate } from './assess.js';
 import { ensureArea, graph, isTrail, onGraphChange, surfaceInfo } from './osm.js';
-import { findLoopVia, spliceLoop, snapToWay, onRoute as nearRouteNow, MAX_POINTS } from './explore.js';
+import { findLoopVia, spliceLoop, snapToWay, suggestLoops, onRoute as nearRouteNow, MAX_POINTS } from './explore.js';
 import { attachSearch } from './search.js';
 import { drawStrip, stripDistanceAt } from './strip.js';
 import { drawHeatmap, heatmapHit, cellColor } from './heatmap.js';
@@ -1001,6 +1001,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   const exploreLayer = L.layerGroup().addTo(map); // added loops
   const trailsLayer = L.layerGroup().addTo(map); // trails you can tap
   const pendingLayer = L.layerGroup().addTo(map); // points tapped but not connected yet
+  map.createPane('suggestPane').style.zIndex = 395; // over the blue trails, under the route
+  const suggestLayer = L.layerGroup().addTo(map); // suggested loops
 
   // A→B result: Explore turns the route shown into your own route (like an uploaded one), then explores it.
   // The A/B pins and other route options go; Clear starts a new A→B.
@@ -1034,15 +1036,17 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     // Trails added earlier carry on (Undo in the bar can take them off too)
     const kept = st.explored;
     st.explore = { base: kept?.base ?? { name: st.gpx.name, points: st.gpx.points }, adds: kept ? kept.adds.slice() : [],
-      pending: [], busy: false, checking: 0, queue: null };
+      pending: [], busy: false, checking: 0, queue: null, sugg: [] };
     drawExplore(); drawRouteOnMap();
     $('routePanel').classList.add('exploring');
+    document.body.classList.add('exploring');
     segUi();
     close(); // the map is the point now; the Route button brings the details back
     if (map.getZoom() < 14) map.setZoom(14); // close enough to see and tap trails
     exploreBar();
     showTrails();
     loadAround();
+    suggestSoon(300);
   };
 
   const curRoute = () => { const pts = st.gpx.points; return { points: pts, cum: cumulative(pts) }; };
@@ -1151,18 +1155,11 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         flash(msg, 5000);
         return;
       }
-      const skippedPts = loop.skipped > 5 ? slice(before, cum, loop.a0, loop.a1) : null;
-      const points = spliceLoop(before, cum, loop);
       const name = ex.pending.filter((pt) => !pt.onRoute).map((pt) => pt.way.tags.name).find(Boolean);
-      ex.adds.push({ before, loop, skippedPts, pending: ex.pending });
+      const pend = ex.pending;
       ex.pending = [];
-      st.gpx = { ...st.gpx, points };
-      syncName();
-      drawPending(); drawExplore();
-      showLoop(loop);
       ex.busy = false;
-      flash(`Added ${fmtDist(loop.length)}${name ? ` on ${name}` : ''}${loop.spur ? ' (out and back: dead end)' : ''}${loop.skipped > 20 ? `, cut ${fmtDist(loop.skipped)}` : ''}`, 4000);
-      recheck();
+      applyLoop(loop, pend, name);
     } catch (e) {
       console.error(e);
       ex.pending = []; drawPending();
@@ -1174,6 +1171,71 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         if (ex.queue) { const q = ex.queue; ex.queue = null; exploreTap(q); }
       }
     }
+  }
+
+  /** Put a found loop into the route (the route as it is now: a0/a1 are along it) */
+  function applyLoop(loop, pending, name) {
+    const ex = st.explore;
+    const before = st.gpx.points, cum = cumulative(before);
+    const skippedPts = loop.skipped > 5 ? slice(before, cum, loop.a0, loop.a1) : null;
+    ex.adds.push({ before, loop, skippedPts, pending });
+    st.gpx = { ...st.gpx, points: spliceLoop(before, cum, loop) };
+    syncName();
+    drawPending(); drawExplore();
+    showLoop(loop);
+    flash(`Added ${fmtDist(loop.length)}${name ? ` on ${name}` : ''}${loop.spur ? ' (out and back: dead end)' : ''}${loop.skipped > 20 ? `, cut ${fmtDist(loop.skipped)}` : ''}`, 4000);
+    recheck();
+    suggestSoon();
+  }
+
+  // ---- Suggestions: the best few dirt loops off the route in view, drawn orange; tap one to add it ----
+  const isDirtWay = (t) => isTrail(t) && !/^(sidewalk|crossing)$/.test(t.footway || '') && (surfaceInfo(t).pavedProb ?? 0) < 0.5;
+  let suggestT = null, suggestRun = 0;
+  /** keep: the route didn't change (the map moved), so the ones shown stay until the new ones are ready */
+  function suggestSoon(ms = 600, { keep = false } = {}) {
+    clearTimeout(suggestT);
+    suggestRun++; // anything running is out of date now
+    if (!keep) { suggestLayer.clearLayers(); if (st.explore) st.explore.sugg = []; }
+    suggestT = setTimeout(suggest, ms);
+  }
+  async function suggest() {
+    const ex = st.explore;
+    if (!ex || map.getZoom() < 13) return;
+    const run = ++suggestRun;
+    const b = map.getBounds();
+    const pts = st.gpx.points;
+    const found = await suggestLoops(graph, { points: pts, cum: cumulative(pts) },
+      { box: { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, isDirt: isDirtWay, stop: () => run !== suggestRun || st.explore !== ex || st.gpx.points !== pts });
+    if (!found || run !== suggestRun || st.explore !== ex) return;
+    ex.sugg = found;
+    drawSuggestions();
+    if (!ex.busy && !ex.flash) exploreBar();
+  }
+  function drawSuggestions() {
+    suggestLayer.clearLayers();
+    const ex = st.explore;
+    if (!ex) return;
+    ex.sugg.forEach((sg) => {
+      const d = sg.loop.detour, ll = d.map((q) => [q.lat, q.lon]);
+      L.polyline(ll, { pane: 'suggestPane', color: '#0e0f11', weight: 8, opacity: 0.55, interactive: false }).addTo(suggestLayer);
+      L.polyline(ll, { pane: 'suggestPane', color: '#ffb020', weight: 4.5, opacity: 0.95, dashArray: '8 7', interactive: false }).addTo(suggestLayer);
+      // The chip sits on the loop, in view, as far along it from the route as it can
+      const size = map.getSize();
+      const fits = (q) => { const c = map.latLngToContainerPoint([q.lat, q.lon]); return c.x > 60 && c.x < size.x - 60 && c.y > 70 && c.y < size.y - 90; };
+      let far = d[Math.floor(d.length / 2)], best = -1;
+      d.forEach((q, i) => { const k = Math.min(i, d.length - 1 - i); if (k > best && fits(q)) { best = k; far = q; } });
+      const m = L.marker([far.lat, far.lon], { zIndexOffset: 900, keyboard: false,
+        icon: L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="ex-sug">+${fmtDist(sg.newDirt)} dirt</div>` }) }).addTo(suggestLayer);
+      m.on('click', (e) => { L.DomEvent.stopPropagation(e); takeSuggestion(sg); });
+    });
+  }
+  function takeSuggestion(sg) {
+    const ex = st.explore;
+    if (!ex || ex.busy || ex.pending.length) { if (ex?.pending.length) flash('Finish or cancel the cut first'); return; }
+    if (!ex.sugg.includes(sg)) return; // the route changed since
+    const name = [...sg.loop.wayIds].map((id) => graph.ways.get(id)?.tags.name).find(Boolean);
+    map.closePopup();
+    applyLoop(sg.loop, [], name);
   }
 
   /** The ground on the changed route, in the background. A newer change cancels an older check (analyze aborts it). */
@@ -1207,6 +1269,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     drawExplore(); drawPending();
     flash(`Took off ${fmtDist(last.loop.length)}`, 2500);
     recheck();
+    suggestSoon();
   }
 
   /** The route's name says what was added, as you go (there's no Keep: what you add is in the route) */
@@ -1223,10 +1286,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const ex = st.explore;
     if (!ex) return;
     st.explore = null;
-    exploreLayer.clearLayers(); trailsLayer.clearLayers(); pendingLayer.clearLayers();
+    exploreLayer.clearLayers(); trailsLayer.clearLayers(); pendingLayer.clearLayers(); suggestLayer.clearLayers();
+    clearTimeout(suggestT); suggestRun++;
     if (st.res && !drop) drawRouteOnMap(); // the route's popups back on
     $('exploreBar').classList.add('hidden');
     $('routePanel').classList.remove('exploring');
+    document.body.classList.remove('exploring');
     if (!st.gpx || drop) return; // the route itself is being cleared
     st.explored = ex.adds.length ? { base: ex.base, adds: ex.adds } : null;
     st.gpx = { ...st.gpx, name: exploredName() };
@@ -1275,6 +1340,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     } else {
       what = map.getZoom() < 13 ? 'Zoom in to see the trails'
         : n ? `<b>+${fmtDist(added)}</b> · ${n} trail${n > 1 ? 's' : ''}${skipped > 20 ? ` · cuts ${fmtDist(skipped)}` : ''}`
+        : ex.sugg?.length ? `Tap an <b class="ex-orange">orange</b> suggestion or any <b class="ex-blue">blue trail</b> to add it`
         : 'Tap a <b class="ex-blue">blue trail</b> to add it, or your route to cut a stretch';
       btns = (n ? '<button data-x="undo">↶ Undo</button>' : '') + '<button data-x="done" class="primary">Done</button>';
     }
@@ -1345,8 +1411,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   }
   let trailsT = null;
   const trailsSoon = () => { if (!st.explore) return; clearTimeout(trailsT); trailsT = setTimeout(() => { showTrails(); if (!st.explore.busy && !st.explore.flash) exploreBar(); }, 250); };
-  map.on('moveend', () => { trailsSoon(); loadAround(); });
-  onGraphChange(trailsSoon);
+  map.on('moveend', () => { trailsSoon(); loadAround(); if (st.explore && !st.explore.busy) suggestSoon(800, { keep: true }); });
+  onGraphChange(() => { trailsSoon(); if (st.explore && !st.explore.busy) suggestSoon(1200, { keep: true }); });
 
   /** Back from a test ride: the panel open at the route options (or the route's details), with every route in view */
   function showRoutes() {
