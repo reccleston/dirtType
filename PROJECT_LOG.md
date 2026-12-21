@@ -123,6 +123,29 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v58: tap a road or trail and the route goes through it, cutting what it bypasses (2026-12-21)
+
+- **Why (owner, on the live app):** in Explore, tapping a road that joins two parts of the route (a street straight
+  down, where the route swung out and back) should make the route ride that road and cut the swing, leaving one
+  complete route. Any edit should snap the route together like that, for roads as well as trails.
+- **The rule now:** a tapped way that meets the route on both sides becomes part of it. Each side's leg runs the
+  shortest mapped way to the route, and the stretch of route between where they meet it is cut. A trail off to the
+  side still makes a small loop (its legs meet the route close together); a road or trail joining two far-apart
+  parts of the route becomes a shortcut; a dead end is still out and back. Before, the pair of legs was chosen by
+  the smallest loop (legs plus the route between them), so a shortcut looked like a huge loop and lost to riding the
+  road out and back.
+- **What changed:** `joinCost` in `js/explore.js`: legs plus 0.15 × the stretch cut, rising to full cost for any
+  part of the cut beyond 60% of the route (so a tap never takes out most of the route when a smaller join exists).
+  Used by one-tap adds, the ends of multi-tap cuts and suggestions. Roads are tappable from 25 m (was 20). The bar
+  and panel say "tap any trail or road to ride it".
+- **Tested:** `node tools/explore-check.mjs` adds a route that swings 3.2 km out west between two junctions with a
+  road straight between them: one tap on the road rides it (800 m) and the route becomes 1.8 km, where the old rule
+  rode the road out and back (the old code fails that check). Every earlier explore check passes. On the real map
+  data around the 49 km uploaded route, out-and-backs fell from 31 to 27 of 146 trail taps (123 to 107 of 531 on
+  the simplified map), failures unchanged, and no tap cut more than ~5.4 km. Browser at phone size, real saved
+  tiles, outside blocked: a tap on a residential street between two parts of the route added 1.5 km and cut 696 m;
+  suggestions, one-tap trails, cuts, Undo and Done unchanged. No console errors besides the blocked services.
+
 ## v56: compare one route over several rides (2026-12-21)
 
 **Asked for:** see what a route you've ridden looked like over days or weeks.

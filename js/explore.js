@@ -6,6 +6,16 @@ import { haversine, projectOnSegment, cumulative, slice } from './geo.js';
 
 const CELL = 0.001; // route index cells, ~100 m
 const SPUR_OK = 2.5;
+// A tapped way that meets the route on both sides becomes part of it, and the stretch of route it bypasses is cut:
+// the route goes through what you tapped. So where the two legs meet the route, how far apart along it counts
+// only a little (not as riding it), unless that would cut most of the route.
+const THROUGH = 0.15;
+const MOST = 0.6;
+/** What joining the route at x and y "costs": the legs, plus a little for the stretch of route that gets cut */
+export function joinCost(x, y, total) {
+  const d = Math.abs(x.at.along - y.at.along);
+  return x.cost + y.cost + d * THROUGH + Math.max(0, d - MOST * total) * (1 - THROUGH);
+}
 const JOIN = 25; // a mapped node this close to the route counts as on it (GPX tracks sit a few meters off the map)
 const ON_ROUTE = 30; // a tapped spot this close to the route is the route itself
 export const MAX_POINTS = 6; // where to leave the route, up to 4 trails, where to rejoin it // out-and-back instead of a loop only when the loop is this many times longer
@@ -194,7 +204,8 @@ function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, a
 }
 
 /**
- * The smallest loop that rides the tapped trail and returns to the route.
+ * The route through the tapped way: it leaves the route, rides the way, and rejoins the route, cutting what it bypasses
+ * (a small loop for a trail off the route, a shortcut for a road between two parts of it; out and back on a dead end).
  * route: { points, cum, idx? }; tap: {lat, lon}; way: the mapped way under the tap (osm.js graph).
  * The loop leaves the route at `a0` (meters along it), rides the detour and rejoins at `a1` (a0 ≤ a1);
  * the route between a0 and a1 is what the loop skips.
@@ -216,10 +227,11 @@ export function findLoop(graph, route, tap, way, { maxLeg = 5000, join = JOIN, o
   const legA = leg(graph, [{ id: seg.a.id, cost: dA * costFactor(way.tags), len: dA }], banned, hitRoute, maxLeg);
   const legB = leg(graph, [{ id: seg.b.id, cost: dB * costFactor(way.tags), len: dB }], banned, hitRoute, maxLeg);
 
-  // Smallest loop: out on one leg, back on the other, plus the bit of route between where they meet it
+  // Through: out on one leg, back on the other, cutting the bit of route between where they meet it
+  const total = cum[cum.length - 1];
   let pick = null;
   for (const x of legA) for (const y of legB) {
-    const loop = x.cost + y.cost + Math.abs(x.at.along - y.at.along);
+    const loop = joinCost(x, y, total);
     if (!pick || loop < pick.loop) pick = { loop, x, y, spur: false };
   }
   // A dead end (or a trail that only joins the route one way): ride out to the tap and back the same way.
@@ -414,14 +426,14 @@ export function findLoopVia(graph, route, stops, opts = {}) {
     for (let i = 0; i + 1 < r.path.length; i++) used.add(edgeKey(r.path[i], r.path[i + 1]));
     middle.push([...nodePts(r.path), h.p]);
   }
-  // The ends: on the route already, or the leg to the route that makes the smallest loop
+  // The ends: on the route already, or the legs to the route that take it through the new way (see joinCost)
   const hitRoute = (q) => { const r = nearRoute(idx, points, cum, q); return r && r.dist <= join ? r : null; };
   const fixed = (pass) => [{ cost: 0, path: [], at: pass }];
   const first = cut ? fixed(cut.x) : onFirst ? passes[0].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[0]), new Set(), hitRoute, maxLeg, { used });
   const last = cut ? fixed(cut.y) : onLast ? passes[n - 1].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[n - 1]), new Set(), hitRoute, maxLeg, { used });
   let pick = null;
   for (const x of first) for (const y of last) {
-    const loop = x.cost + y.cost + Math.abs(x.at.along - y.at.along);
+    const loop = cut ? 0 : joinCost(x, y, cum[cum.length - 1]);
     if (!pick || loop < pick.loop) pick = { loop, x, y };
   }
   if (!pick) return { error: 'noWay' };

@@ -58,6 +58,29 @@ ok(!l1.wayIds.has(7), 'it comes straight back, not the long way round');
 const first = l1.detour[0], last = l1.detour[l1.detour.length - 1];
 ok(near(first.lat, at(500, 0).lat, 1e-5) && near(last.lon, at(900, 0).lon, 2e-5), 'the detour starts and ends on the route');
 
+// A road between two parts of the route (the route swings out west and comes back): one tap on it takes the route
+// through it and cuts the swing, instead of riding it out and back.
+{
+  const g4 = { nodes: new Map(), ways: new Map() };
+  const at4 = new Map();
+  let id4 = 1;
+  const nd = (x, y) => { const k = `${x},${y}`; if (!at4.has(k)) { const id = id4++; g4.nodes.set(id, { id, ...at(x, y), ways: new Set() }); at4.set(k, id); } return at4.get(k); };
+  const way4 = (wid, xy, tags) => { const ids = xy.map(([x, y]) => nd(x, y)); g4.ways.set(wid, { id: wid, nodes: ids, tags }); ids.forEach((n) => g4.nodes.get(n).ways.add(wid)); };
+  const swing = [...line(0, 600, -1200, 600), ...line(-1200, 600, -1200, -200).slice(1), ...line(-1200, -200, 0, -200).slice(1)];
+  way4(1, line(0, 1000, 0, 600), { highway: 'residential' });
+  way4(2, swing, { highway: 'path', surface: 'dirt' });
+  way4(3, line(0, -200, 0, -800), { highway: 'residential' });
+  way4(4, line(0, 600, 0, -200), { highway: 'residential', name: 'Spring' });
+  const rp = [...line(0, 1000, 0, 600, 20), ...line(0, 600, -1200, 600, 20).slice(1), ...line(-1200, 600, -1200, -200, 20).slice(1),
+    ...line(-1200, -200, 0, -200, 20).slice(1), ...line(0, -200, 0, -800, 20).slice(1)].map(([x, y]) => at(x, y));
+  const r4 = { points: rp, cum: cumulative(rp) };
+  const sc = findLoop(g4, r4, at(5, 200), g4.ways.get(4));
+  ok(!sc.error && !sc.spur, `a road joining two parts of the route is ridden through, not out and back (got ${sc.error || (sc.spur ? 'out and back' : 'through')})`);
+  ok(near(sc.a0, 400, 30) && near(sc.a1, 3600, 30) && near(sc.length, 800, 30), `it leaves at 400 m, rejoins at 3.6 km and is 800 m long (got ${sc.a0?.toFixed(0)}, ${sc.a1?.toFixed(0)}, ${sc.length?.toFixed(0)})`);
+  const newPts = spliceLoop(r4.points, r4.cum, sc);
+  ok(near(cumulative(newPts).at(-1), 1800, 40) && newPts.every((q) => Math.abs(q.lon - LON0) < 10 * M_LON), `the swing is cut: the route is now 1.8 km straight down (got ${cumulative(newPts).at(-1).toFixed(0)} m)`);
+}
+
 // Suggestions on the first map: the dirt loop off the road is one; the unjoined trail isn't
 {
   const isDirt = (t) => t.highway === 'path' || t.highway === 'track';
