@@ -123,6 +123,25 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v57: one clear choice after Stop (2026-12-21)
+
+**Asked for:** after Stop it wasn't clear what to do next. Offer to name and save the ride to Activities, or discard it.
+
+- **Ride finished** opens right after Stop: the ride's shape, its numbers, an optional name (filled in with the route's
+  name if you rode one), **Save to Activities** and **Discard**. It shows again if the app closes before you choose, and
+  tapping GPS or loading something else brings it back.
+- **Look back first** keeps the earlier ask (scroll through the ride before deciding). The card there has only Discard and
+  Save ride; the GPX file comes once it's saved, or if saving fails.
+- **Questions come after saving,** before the ground is shown, so they're still blind. If you looked back first there are
+  none, since an answer wouldn't be blind any more (`check.seen`). A ride closed halfway through them asks the rest when
+  it's opened within a day.
+- **Names** lead in Activities and on the ride, with the day below; rides without one still lead with the day. ✎ Write
+  about this ride can change it. It's the track name in the GPX file too.
+- **Fixed:** ✎ Report on a ride opened from Activities did nothing (it looked for the ride being recorded).
+- **Tested:** the offline ride checks, and Chromium with made-up rides at phone, small phone, sideways and desktop sizes:
+  save, discard and changing your mind, look back first, close the app before choosing, a full phone, rename, reports on
+  a reopened ride. Not tried on a real iPhone.
+
 ## v56: compare one route over several rides (2026-12-21)
 
 **Asked for:** see what a route you've ridden looked like over days or weeks.

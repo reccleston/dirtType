@@ -69,7 +69,7 @@ export function tripGpx(trip, labelOf) {
       `<desc>${xml(labelOf(p))}</desc><extensions><dt:pt>${json(own)}</dt:pt></extensions></trkpt>`;
   }).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="dirtType" xmlns="http://www.topografix.com/GPX/1/1" xmlns:dt="${NS}">\n` +
-    `<trk><name>dirtType trip</name><extensions><dt:ride>${json(head)}</dt:ride></extensions><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
+    `<trk><name>${xml(trip.name || 'dirtType trip')}</name><extensions><dt:ride>${json(head)}</dt:ride></extensions><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>\n`;
 }
 
 /** The ride back from a GPX dirtType saved, or null for any other file (or one whose dirtType data was lost) */
@@ -115,5 +115,5 @@ export function cleanTrip(t, points = t.pts.length) {
   const { temp, code, cloud, rain24, rain72, snow } = t.day ?? {};
   const day = [temp, code, cloud, rain24, rain72, snow].every(num) ? { temp, code, cloud, rain24, rain72, snow, frozen: !!t.day.frozen } : null;
   return { ...t, name: text(t.name), text: typeof t.text === 'string' ? t.text.slice(0, 4000) : null, day, marks, seen: num(t.seen) ? t.seen : t.t1, away: num(t.away) ? t.away : 0, gapDist: num(t.gapDist) ? t.gapDist : 0, ice: num(t.ice) ? t.ice : 0,
-    pts, check: { asks, done: true } }; // questions are only for the day of the ride
+    pts, check: { asks, done: true, ...(t.check?.seen === true && { seen: true }) } }; // questions are only for the day of the ride
 }
