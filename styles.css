@@ -497,3 +497,7 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .explore-bar .ex-dot.busy { animation: ex-pulse 0.9s ease-in-out infinite alternate; }
 @keyframes ex-pulse { from { opacity: .35; } to { opacity: 1; } }
 #rpExplore { flex: 1.4; }
+.ex-on-route { background: #f1f3f5; color: #0e0f11; border-color: #38c8ff; }
+.rp-kept { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.rp-kept span { flex: 1 1 100%; }
+.rp-kept button { flex: 1; padding: 8px; }
