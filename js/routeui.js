@@ -13,7 +13,7 @@ import { ICE_KINDS, riskWindows, fmtWindow, fmtHour } from './roadwx.js';
 import { fmtDist, fmtEle, cumulative, slice, nearestOnPolyline } from './geo.js';
 import { garminCode, fitCourse, tcxCourse, gpxCourse } from './bikeexport.js';
 import { isUpright } from './layout.js';
-import { saveRoute, cutSegs } from './savedroutes.js';
+import { saveRoute, cutSegs, setGround, groundOf, compareGround, SAME } from './savedroutes.js';
 
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
@@ -301,6 +301,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     renderModeNote();
     renderEdit();
     saveUi();
+    newsUi();
     $('rpGarminBox').classList.add('hidden'); // a new result needs a new code
     drawRouteOnMap();
     redrawCanvases();
@@ -742,6 +743,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     endExplore({ drop: true });
     st.explored = null;
     st.gpx = null; st.full = null; st.seg = null; st.segPicking = null; st.saved = null;
+    newsUi();
     $('rpRide').textContent = '▶ Ride this route';
     $('routePanel').classList.remove('gpx');
     $('rpSeg').classList.add('hidden');
@@ -753,7 +755,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function showRoute(name, points, { ways = null, profile = null, savedId = null } = {}) {
     removePins();
     $('inA').value = ''; $('inB').value = '';
-    st.saved = savedId ? { id: savedId, name, points } : null;
+    st.saved = savedId ? { id: savedId, name, points, ground: ways?.ground ?? null, opened: true } : null;
+    newsUi();
     if (PROFILES[profile]) $('rpProfile').value = profile; // the way you travelled when you saved it
     // Loading a route is about going from now on: a leave time that has gone by moves up to the next hour
     if (new Date($('rpDepart').value).getTime() < Date.now()) $('rpDepart').value = localIso(Math.ceil(Date.now() / 3600e3) * 3600e3);
@@ -977,22 +980,71 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (!over && saved && gpx && !seg && name === saved.name) name = suggestedName() === name ? `${name} (2)` : suggestedName();
     const known = gpx ? gpx.ways : waysOf(route);
     const ways = seg && known?.segs ? { segs: cutSegs(known.segs, seg.d0, seg.d1) } : known;
+    // The ground as predicted now, to compare with next time. After a change in Explore it may still be being checked:
+    // then it's added as soon as it's ready.
+    const ready = route.points === points;
+    const ground = ready ? groundNow() : null;
     $('saveGo').disabled = $('saveNew').disabled = true;
-    const entry = await saveRoute({ id: over ? saved.id : null, name, points, ...ways, ascent: route.ascent ?? null,
+    const entry = await saveRoute({ id: over ? saved.id : null, name, points, segs: ways?.segs, straight: ways?.straight, ground, ascent: (ready && route.ascent) ?? null,
       kind: st.explored ? 'changed' : gpx ? (over ? saved.kind : null) || 'gpx' : 'ab', profile: $('rpProfile').value });
     $('saveGo').disabled = $('saveNew').disabled = false;
     if (!entry) { toast("Couldn't save it: this browser isn't letting dirtType store anything"); return; }
     $('saveSheet').close();
     if (seg) st.segSaved = points;
     else if (shownPoints() === points) {
-      st.saved = { id: entry.id, name, points };
+      st.saved = { id: entry.id, name, points, ground, pending: !ready };
       if (st.gpx) { st.gpx.name = name; $('rpTitle').textContent = name; }
     }
-    saveUi();
+    saveUi(); newsUi();
     toast(`Saved “${name}”. Find it under the bookmark button by the search box`);
     onSaved?.({ entry, points, whole: !seg, offline: $('saveOffline').checked });
     $('saveOffline').checked = false;
   }
+  const groundNow = () => groundOf(st.res.chunks, st.res.start + st.departRow * 3600e3);
+  /** A saved route you opened: is its ground the same as when you saved it? Says so at the top of the panel. */
+  function newsUi() {
+    const el = $('rpNews'), s = st.saved;
+    const here = s && st.res && !st.seg && isSaved() && st.res.route.points === s.points;
+    if (here && s.pending) { s.pending = false; s.ground = groundNow(); setGround(s.id, s.ground); }
+    const on = !!(here && s.opened);
+    el.classList.toggle('hidden', !on);
+    $('routePanel').classList.toggle('has-news', on);
+    if (!on) return;
+    const now = groundNow(), then = s.ground;
+    const saved = then?.runs.some((r) => r.best != null), fresh = now.runs.some((r) => r.best != null);
+    const diff = saved && fresh ? compareGround(then, now) : null;
+    const len = st.res.route.length, offline = navigator.onLine === false;
+    let head, more = '', cls = '';
+    if (!fresh) {
+      cls = 'warn';
+      head = "<b>Couldn't get the weather,</b> so this isn't up-to-date terrain" + (then ? " and can't be compared with when you saved it." : '.');
+    } else if (!diff || diff.known < len / 2) {
+      head = '<b>New terrain, predicted now.</b> There was no weather when you saved this route, so there\'s nothing to compare it with.';
+    } else {
+      if (diff.changed >= SAME) {
+        cls = 'changed';
+        head = `<b>Updated terrain:</b> ${fmtDist(diff.changed)} of ${fmtDist(len)} has changed since you saved it ${dayText(then.made)}.`;
+        const bits = diff.moves.filter((m) => m.m >= SAME).slice(0, 4).map((m) => `<span>${swatch(m.from)}${ALL[m.from].label} → ${swatch(m.to)}<b>${ALL[m.to].label}</b> ${fmtDist(m.m)}</span>`);
+        if (diff.iceNew >= SAME) bits.push(`<span><i class="ice-swatch"></i><b>New ice risk</b> ${fmtDist(diff.iceNew)}</span>`);
+        if (diff.iceGone >= SAME) bits.push(`<span><i class="ice-swatch"></i>Ice risk gone ${fmtDist(diff.iceGone)}</span>`);
+        more = `<div class="bd-legend">${bits.join('')}</div>` +
+          `<div class="news-row"><span>Then</span>${runBar(then)}</div><div class="news-row"><span>Now</span>${runBar(now)}</div>`;
+      } else head = `<b>Same terrain</b> as when you saved it ${dayText(then.made)}.${offline ? '' : ' Just checked again.'}`;
+      more += `<div class="muted small">Then: leaving ${fmtDay(then.leave)}. Now: leaving ${fmtDay(now.leave)}.</div>`;
+    }
+    if (offline && fresh) more += '<div class="muted small">No signal: this uses the forecast already on your phone.</div>';
+    el.className = `rp-news ${cls}`;
+    el.innerHTML = `<div>${head}</div><div class="news-more">${more}</div>`;
+  }
+  const swatch = (i) => `<i style="background:${ALL[i].color}"></i>`;
+  const runBar = (g) => {
+    let d = 0;
+    return `<div class="bd-bar">${g.runs.map((r) => { const w = r.d1 - d; d = r.d1; return `<i class="${r.ice ? 'icy' : ''}" style="flex:${w};background-color:${r.best == null ? 'transparent' : ALL[r.best].color}"></i>`; }).join('')}</div>`;
+  };
+  const isToday = (t) => new Date(t).toDateString() === new Date().toDateString();
+  const dayText = (t) => (isToday(t) ? 'earlier today' : `on ${new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}`);
+  const fmtDay = (t) => new Date(t).toLocaleString([], { ...(isToday(t) ? {} : { weekday: 'short', month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' }) + (isToday(t) ? ' today' : '');
+
   /** A saved route was renamed or deleted in the list while it's loaded here */
   function savedChanged(id, name) {
     if (st.saved?.id !== id) return;

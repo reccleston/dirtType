@@ -561,3 +561,16 @@ button.danger { color: #ff8f86; }
 .save-off input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; accent-color: var(--accent); }
 .save-off small { display: block; color: var(--muted); }
 #saveSheet .trip-btns button { white-space: nowrap; padding-left: 8px; padding-right: 8px; }
+/* A saved route, opened: has its terrain changed since it was saved? Stays in view when the sheet is down. */
+.rp-news { margin: 6px 0 8px; padding: 9px 11px; border-radius: 10px; background: #18201a; border: 1px solid #34503a; font-size: 13.5px; line-height: 1.35; }
+.rp-news.changed { background: #2a1f17; border-color: var(--accent); }
+.rp-news.warn { background: var(--card2); border-color: #7a5a2c; }
+.news-more { display: grid; gap: 5px; margin-top: 6px; }
+.news-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.news-row > span { width: 32px; }
+.news-row .bd-bar { flex: 1; margin: 0; }
+.bd-bar i.icy { background-image: repeating-linear-gradient(135deg, rgba(190,225,255,.95) 0 2px, transparent 2px 5px); }
+@media not all and (min-width: 900px) and (min-height: 521px) { @media (orientation: portrait), (min-height: 521px) {
+  #routePanel.peek.has-news { max-height: 142px; }
+  #routePanel.peek .news-more { display: none; }
+} }

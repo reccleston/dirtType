@@ -2,7 +2,7 @@
 // node tools/saved-check.mjs
 
 import { isDeepStrictEqual } from 'node:util';
-import { routeRecords, shapeOf, cutSegs } from '../js/savedroutes.js';
+import { routeRecords, shapeOf, cutSegs, groundOf, compareGround } from '../js/savedroutes.js';
 import { gpxRoute, knownWays } from '../js/route.js';
 import { cumulative } from '../js/geo.js';
 
@@ -35,6 +35,17 @@ ok(cutSegs(null, 0, 1) === null, 'no ways: nothing to cut');
 const sh = shapeOf(points);
 ok(sh.length <= 61 && sh.flat().every((v) => v >= 0 && v <= 100) && sh[0][0] === 0 && sh.at(-1)[0] === 100, 'the little picture fits its box, west to east');
 ok(shapeOf([points[0], points[0]]).flat().every(Number.isFinite), 'a route that goes nowhere still draws');
+
+// Has the terrain changed since it was saved?
+const ch = (d1, best, risk = 0, wx = true) => ({ d1, wxSeries: wx ? {} : null, trip: { summary: { best, hazard: { risk } } } });
+const then = groundOf([ch(100, 1), ch(200, 1), ch(300, 5), ch(400, 2, 0.6)], 5, 6);
+ok(then.runs.length === 3 && then.runs[0].d1 === 200 && then.leave === 5 && then.made === 6, 'the ground is kept as one run per change');
+ok(compareGround(then, structuredClone(then)).changed === 0, 'the same ground: nothing changed');
+const diff = compareGround(then, groundOf([ch(150, 1), ch(300, 3), ch(400, 2)], 7));
+ok(diff.known === 400 && diff.changed === 250, 'counts the meters that changed, also when the stretches are cut differently');
+ok(isDeepStrictEqual(diff.moves, [{ from: 5, to: 3, m: 100 }, { from: 1, to: 3, m: 50 }]) && diff.iceGone === 100 && diff.iceNew === 0, 'says what it changed from and to, and ice gone');
+const gap = compareGround(then, groundOf([ch(200, 3, 0, false), ch(400, 5)], 7));
+ok(gap.known === 200 && gap.changed === 100, 'ground with no weather is never called a change');
 
 console.log(fails ? `${fails} failed` : 'All good');
 process.exit(fails ? 1 : 0);

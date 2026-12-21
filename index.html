@@ -159,6 +159,7 @@
       <div class="rp-titles"><h3 id="rpTitle">A → B terrain</h3><div id="rpMini" class="muted rp-mini"></div></div>
       <div class="rp-btns"><button id="rpToggle" class="rp-toggle" title="Hide details to see the map" aria-label="Hide details"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 9l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="rpClear" title="Clear A and B">Clear</button><button id="rpClose" title="Close">✕</button></div>
     </div>
+    <div id="rpNews" class="rp-news hidden" role="status"></div>
     <div id="rpSeg" class="rp-seg hidden">
       <div id="rpSegInfo" class="muted">Showing the whole route. Pick two points on it to look at just that part.</div>
       <div class="rp-seg-btns"><button id="rpSegPick">📍 Pick a segment</button> <button id="rpSegAll" class="hidden">Whole route</button> <button id="rpExplore" title="Check the ground off the route and add nearby trails to it">🧭 Explore nearby trails</button></div>
@@ -243,7 +244,7 @@
     <form id="saveForm">
       <h3 id="saveTitle">Save this route</h3>
       <label class="save-name">Name <input id="saveName" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
-      <p class="trip-note">Keeps the route in the app, on this phone only. The ground is predicted fresh each time you load it.</p>
+      <p class="trip-note">Keeps the route in the app, on this phone only. The terrain is predicted fresh each time you open it, and you're told if it has changed.</p>
       <label class="save-off"><input id="saveOffline" type="checkbox"> <span>Also download the map and weather along it, to ride with no signal<small>Takes a minute or two. The forecast lasts about 2 days.</small></span></label>
       <div class="trip-btns"><button type="button" id="saveCancel">Cancel</button><button type="button" id="saveNew" class="hidden">Save as new</button><button id="saveGo" class="primary">Save</button></div>
     </form>

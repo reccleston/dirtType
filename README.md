@@ -60,7 +60,8 @@ It never asks two servers for the same thing, runs at most 2 requests at once, a
 Tap **☆ Save** beside **▶ Ride this route** in the route panel. It works for a planned A→B route, a .gpx you loaded, a
 route you changed in Explore, or just the segment you picked. The **bookmark button** beside the search box (or
 **Settings → Saved routes**) lists them; tap one to load it. You get exactly the line you saved, Explore changes
-included, with the ground predicted fresh for when you're leaving. It then works like any loaded route: ride it,
+included, with the ground predicted fresh for when you're leaving, so you can preview it before you go. A note at the top says
+whether the terrain has **changed since you last saved the route**: how much of it, from what to what, and bars for then and now. It then works like any loaded route: ride it,
 record along it, explore from it, export it. A planned A→B route also keeps what the router knew about each path, so
 it reads the same ground as when you planned it. **⋯** renames or deletes a route. If you change a saved route, the
 button says **☆ Save changes**, and you can update it or save the change as a new route.

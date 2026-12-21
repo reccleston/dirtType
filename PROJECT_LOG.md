@@ -130,8 +130,12 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - **☆ Save** sits beside ▶ Ride this route, for A→B, .gpx, explored routes and a picked segment. The bookmark button by
   the search box opens the list (`js/library.js`, a sheet with a tab per kind; Activities joins it).
 - **What's stored** (`js/savedroutes.js`): the line at full precision, name, travel mode, climb, and for A→B the ways the
-  router said it takes (`segs`), so a loaded route isn't re-guessed from the map. No prediction is stored: the ground is
-  worked out fresh, and a leave time that has gone by moves to the next hour when any route is loaded.
+  router said it takes (`segs`), so a loaded route isn't re-guessed from the map. The ground is worked out fresh each time, and a leave time that has gone by moves to the next hour when any route is loaded.
+- **Has the terrain changed?** (asked for before merging) The prediction at save time is kept with the route, one run per
+  change of ground, only to compare with. Opening a saved route says "Updated terrain: 1.2 km of 2.4 km has changed since
+  you saved it", with from → to, new or gone ice, and Then / Now bars; or that it's the same; or that there was no weather
+  then or now, so it can't say. Under 50 m counts as the same. It follows the leave time you pick, and stays in view with
+  the phone's sheet down. Saved in the middle of a ground check: the prediction is added when the check ends.
 - **Storage:** IndexedDB, list entries (`routes:<id>`) apart from the points (`route:<id>`). There's no index record, so a
   failed read can't wipe the list. The first save asks the browser for persistent storage.
 - **Changed after saving:** "Save changes" offers Update or Save as new. `state.route.savedId` is set only while the loaded
