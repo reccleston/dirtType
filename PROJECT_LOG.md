@@ -140,6 +140,24 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
   split with Settings open sideways; this branch as a home-screen app shows the map left, readouts right and
   Settings as a panel on the right, sideways and upright. The same change tested as v37 on an iPhone 18 Pro
   (unchanged) and an iPad Pro 11" (map-and-column layout sideways, phone layout upright).
+## v45: explore A→B routes too; save offline and export .gpx side by side (2026-12-21)
+
+- **Why (owner):** the explore tool should also work after setting A and B, so a short ride in town can get more
+  dirt, and both kinds of route should be easy to save for offline use and export as a .gpx.
+- **What changed:**
+  - A→B results have **🧭 Explore nearby trails (add dirt)** under ▶ Ride. It makes the route shown your own route
+    (as if uploaded: name "A→B 1.6 km"; A/B pins, stops and other route options go; Clear starts a new A→B), then
+    starts exploring. Everything from v44 applies (route points to leave and rejoin, cut, Undo, Keep, Original route).
+  - While exploring, trails that are likely paved (surface pavedProb ≥ 0.5) are drawn thin and dashed, dirt and
+    gravel bold, so the dirt to add stands out.
+  - Exploring: a tap on any coloured line (the test ride's look-ahead, painted trails) now lands as an explore point
+    instead of opening that line's popup (Leaflet's Layer._openPopup is skipped for paths while exploring).
+  - "Take it with you": **⬇ Save for no signal** and a new **⬇ Export .gpx** button side by side (the .gpx was only a
+    small link under the bike computer section). The .gpx is named after the route, e.g. "ralibu-plus-1-trail.gpx".
+- **Tested:** browser (phone size, outside services blocked, BRouter and Overpass mocked): A→B 1.6 km → Explore →
+  route → trail → route → Connect cut 670 m and added 1.6 km → Keep → "A→B 1.6 km + 1 trail" 2.5 km; Save for no
+  signal enabled; Export .gpx downloaded "A-B-1.6-km-plus-1-trail.gpx" with 92 points. The uploaded-route test from
+  v44 passes unchanged. explore, trail, surface and fit checks pass. No console errors.
 
 ## v44: explore can cut and reroute the route, and kept trails can be undone (2026-12-21)
 
