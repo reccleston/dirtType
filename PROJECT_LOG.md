@@ -123,6 +123,39 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v53: check predictions against the rider, and keep rides in Activities (2026-12-21)
+
+- **Why (owner):** the app should be able to check itself without only agreeing with itself, and a saved ride should keep
+  its terrain and prediction, not just the track. Also: an Activities section, riding a past ride again, and reporting,
+  confirming or noting things on any kind of ride.
+- **The prediction is locked** (`js/check.js`). `plan`: an analyzed route's predictions are fixed when GPS starts (or when
+  the route is analyzed on the way), for the time you'd get to each stretch. `pre`: the map and weather's prediction at
+  each point, before Vibe or reports. The raw vibration and, every 25 m, the conditions behind the prediction are kept
+  too, for a scorecard and for learning by kind of ground later. The plan itself isn't stored, because loaded routes never
+  are: after the phone closes the app mid-ride, the rest of that ride is checked against the map and weather only.
+- **Questions come before anything is shown.** The top card, strip and every colored line are hidden. One stretch is
+  random, weighted by distance, so a score can use an unbiased sample (`why: 'random'`); then one where Vibe changed the
+  answer on at least half of it; then the least sure. Pavement the map is 90% sure of is left out, or most town rides
+  would score well for nothing. What you saw on screen while riding can still sway you; that can't be avoided here.
+- **Answers count as reports** (owner: they should make predictions better), dated when you were there: nearby for about a
+  day, and in the trail's correction after 3 days. They never change the locked prediction. Reports, confirmations and
+  notes you add yourself are kept apart from the blind answers (`marks`), because they were made after seeing the app's.
+- **Saved rides:** `rides:<id>` (list line, with a bounding box and saved-route id for comparing later) and `ride:<id>` in
+  IndexedDB. Clear saved places deletes them and says so. The Saved sheet and `loadRoute` are shared with saved routes.
+- **Activities is a journal** (owner: like looking back through a diary; a saved ride shows the terrain of that day). The
+  day's weather is stored with the ride (`trip.day`), and what you write about it (`trip.text`), so an entry never needs a
+  service or a new prediction (`js/journal.js`). While a kept ride is open, every other line on the map is hidden and a tap
+  beside it does nothing, because both would show today's ground.
+- **GPX:** dirtType's data is JSON in `<extensions>`; the text label in `<desc>` is unchanged (`tools/ride-replay.mjs` reads
+  it). Values read from a file are checked; a file another app thinned out loads as a plain route.
+- Fixed: closing the Report sheet with Esc could repeat the last report.
+- **Not done:** the scorecard, learning by kind of ground, comparing rides of the same route.
+- **Tested:** `tools/ask-check.mjs` and the other offline checks, and the app in Chromium (iPhone size upright and
+  sideways, and a computer) with a made-up GPS ride, trail map and weather: planned and unplanned rides, a reload between
+  questions, notes with markup in them, save, reopen, ride again, GPX there and back, a failed save, Clear saved places, old
+  rides opened over a route loaded for today after the weather changed (no requests made, same ground as saved),
+  made-up vibration. **Not tried on an iPhone yet.**
+
 ## v52: look back over a ride before saving or discarding it (2026-12-21)
 
 - **Why (owner):** after a ride to the store: be able to review and scroll through the ride just done before the choice

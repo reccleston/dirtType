@@ -1,4 +1,5 @@
-// Tiny IndexedDB key-value store: caches too big for localStorage (trail map tiles), and the ride being recorded.
+// Tiny IndexedDB key-value store: caches too big for localStorage (trail map tiles), the ride being recorded,
+// and what you save yourself (list entries under 'routes:<id>' and 'rides:<id>', the points apart under 'route:<id>' and 'ride:<id>').
 
 let dbp = null;
 function db() {
@@ -35,6 +36,21 @@ export async function idbSet(key, value) {
   } catch {}
 }
 
+/** Every value stored under a `prefix…` key, or null when the store can't be read (so a failed read never looks empty). */
+export async function idbList(prefix) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const d = await db();
+      return await new Promise((resolve, reject) => {
+        const r = d.transaction('kv').objectStore('kv').getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+        r.onsuccess = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+      });
+    } catch { dbp = null; }
+  }
+  return null;
+}
+
 /** Run one write transaction; true once it's really stored. iOS can drop the connection while the app is in the
  *  background, so a failure reopens it and tries once more. */
 async function write(fn) {
@@ -56,3 +72,5 @@ async function write(fn) {
 export const idbPutAll = (entries) => write((s) => { for (const [k, v] of entries) s.put(v, k); });
 /** Delete `prefix` itself and every `prefix:…` key. */
 export const idbDeletePrefix = (prefix) => write((s) => { s.delete(prefix); s.delete(IDBKeyRange.bound(prefix + ':', prefix + ':\uffff')); });
+/** Delete exactly these keys, together. */
+export const idbDelete = (keys) => write((s) => { for (const k of keys) s.delete(k); });
