@@ -14,25 +14,99 @@ const cache = new Map(); // key -> { t, job }
 // goes ahead without weather (it says so and widens its spread) instead of every check waiting ~30 s.
 let blockedUntil = 0;
 const VARS = [
-  'precipitation', 'soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm',
+  'precipitation', 'soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm', 'soil_moisture_3_to_9cm',
   'soil_temperature_0cm', 'soil_temperature_6cm', 'temperature_2m', 'et0_fao_evapotranspiration',
   'cloud_cover', 'wind_speed_10m', 'shortwave_radiation', 'dew_point_2m',
   'snowfall', 'snow_depth', 'weather_code',
 ].join(',');
 
 const ymd = (d) => d.toISOString().slice(0, 10);
+const cellOf = (p) => {
+  const gy = Math.round(p.lat / GRID) * GRID, gx = Math.round(p.lon / GRID) * GRID;
+  return { gy, gx, cell: `${gy.toFixed(2)}:${gx.toFixed(2)}` };
+};
 
 /** asOf: Date for a past "what would it have said" view, or null for now. */
 export function getWeather(p, asOf = null) {
-  const gy = Math.round(p.lat / GRID) * GRID;
-  const gx = Math.round(p.lon / GRID) * GRID;
+  const { gy, gx, cell } = cellOf(p);
   const day = asOf ? ymd(asOf) : 'live';
-  const key = `${gy.toFixed(2)}:${gx.toFixed(2)}:${day}`;
+  const key = `${cell}:${day}`;
+  // Weather saved by "save an area" is in the cache too, without the soil range: it is looked up (or its
+  // download started) here, when a spot in the cell is actually assessed.
+  const withClim = async (s) => { if (!s.clim) s.clim = await soilClimate(cell, gy, gx, s); return s; };
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.t < FRESH) return hit.job;
+  if (hit && Date.now() - hit.t < FRESH) return hit.job.then(withClim);
   const job = loadSeries(key, gy, gx, asOf).catch((e) => { cache.delete(key); throw e; });
   cache.set(key, { t: Date.now(), job });
-  return job;
+  return job.then(withClim);
+}
+
+// ---------- This cell's own soil moisture range (one year, downloaded once) ----------
+// Open-Meteo's 3–9 cm soil moisture follows the ground well, but its level differs from place to place. Read as
+// "how wet for this spot" (between its 2nd and 98th percentile over a year), it tracked NOAA soil probes far
+// better than any fixed scale (tools/soil-check.mjs --ideas). The year is fetched once per 5 km cell, only for
+// cells the app actually assesses (never by "save an area"), one at a time, and kept on this device for good.
+// "Clear saved places" deletes it with the rest of the database.
+const climMem = new Map(); // cell -> { p2, p98 } | { none: true }
+const climSaved = new Map(); // cell -> lookup in this device's database (once per visit)
+const climTried = new Map(); // cell -> time of a failed download, so a failing cell waits before the next try
+const climListeners = new Set();
+const CLIM_RETRY = 30 * 60e3;
+let climChain = Promise.resolve(); // one download at a time
+/** Called when a cell's soil range arrives (so screens drawn without it can refresh). */
+export const onSoilClimateArrived = (fn) => climListeners.add(fn);
+
+/** 2nd and 98th percentile of 3–9 cm soil moisture over hours when the soil at 6 cm isn't frozen. */
+export function climateFrom(sm39, st6) {
+  const v = [];
+  for (let k = 0; k < sm39.length; k++) if (sm39[k] != null && st6[k] != null && st6[k] > 0.5) v.push(sm39[k]);
+  if (v.length < 24 * 30) return { none: true }; // under a month of unfrozen hours: not enough to say
+  v.sort((a, b) => a - b);
+  const p2 = v[Math.floor(0.02 * v.length)], p98 = v[Math.floor(0.98 * v.length)];
+  return p98 - p2 < 0.01 ? { none: true } : { p2, p98 };
+}
+
+/** The cell's range if this device has it; otherwise start the download and attach it to `series` when it lands. */
+async function soilClimate(cell, lat, lon, series) {
+  const have = (c) => (c && !c.none ? c : null);
+  if (!climMem.has(cell)) {
+    if (!climSaved.has(cell)) climSaved.set(cell, idbGet('smclim:' + cell).catch(() => null).then((c) => { if (c) climMem.set(cell, c); }));
+    await climSaved.get(cell);
+  }
+  if (climMem.has(cell)) return have(climMem.get(cell));
+  if (Date.now() - (climTried.get(cell) ?? -Infinity) < CLIM_RETRY) return null; // downloading, or failed lately
+  climTried.set(cell, Date.now());
+  const job = climChain.then(() => fetchClimate(cell, lat, lon));
+  climChain = job.catch(() => {});
+  job.then((c) => {
+    climMem.set(cell, c);
+    climTried.delete(cell);
+    idbSet('smclim:' + cell, c).catch(() => {});
+    if (have(c)) {
+      series.clim = c;
+      for (const [k, hit] of cache) if (k.startsWith(cell + ':')) hit.job.then((s) => { s.clim = c; }).catch(() => {});
+      setTimeout(() => climListeners.forEach((fn) => fn()), 0);
+    }
+  }).catch((e) => console.warn('soil range download failed; trying again later', e));
+  return null;
+}
+
+async function fetchClimate(cell, lat, lon) {
+  if (climMem.has(cell)) return climMem.get(cell); // arrived while this one waited its turn
+  if (Date.now() < blockedUntil) throw new Error('Open-Meteo: rate limited, waiting');
+  const u = new URL('https://historical-forecast-api.open-meteo.com/v1/forecast');
+  u.searchParams.set('latitude', lat.toFixed(3));
+  u.searchParams.set('longitude', lon.toFixed(3));
+  u.searchParams.set('hourly', 'soil_moisture_3_to_9cm,soil_temperature_6cm');
+  u.searchParams.set('timezone', 'GMT');
+  u.searchParams.set('start_date', ymd(new Date(Date.now() - 367 * 864e5)));
+  u.searchParams.set('end_date', ymd(new Date(Date.now() - 2 * 864e5)));
+  const res = await fetch(u);
+  if (res.status === 429) blockedUntil = Date.now() + 60e3;
+  if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
+  const h = (await res.json()).hourly;
+  if (!h?.soil_moisture_3_to_9cm) return { none: true };
+  return climateFrom(h.soil_moisture_3_to_9cm, h.soil_temperature_6cm || []);
 }
 
 const toSeries = (j) => new Series(j.hourly.time.map((t) => Date.parse(t + 'Z')), j.hourly, j.elevation);
@@ -141,6 +215,8 @@ export class Series {
     this.precip = h.precipitation;
     this.sm0 = h.soil_moisture_0_to_1cm;
     this.sm1 = h.soil_moisture_1_to_3cm;
+    this.sm39 = h.soil_moisture_3_to_9cm ?? null; // missing in weather saved before v43
+    this.clim = null; // this cell's 3–9 cm range ({ p2, p98 }), attached once downloaded
     this.soilT = h.soil_temperature_0cm;
     this.soilT6 = h.soil_temperature_6cm ?? null; // missing in weather saved before v40
     this.airT = h.temperature_2m;
@@ -245,6 +321,7 @@ export class Series {
       api,
       sm0: this.sm0[i],
       sm1: this.sm1[i],
+      sm39: this.sm39?.[i] ?? null,
       soilTemp: soilNow,
       soilTemp6: deepNow,
       airTemp: (this.airT[i] ?? 5) + dT,

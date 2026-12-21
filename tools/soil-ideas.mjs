@@ -16,6 +16,7 @@
 
 import { prior, priorDist } from '../js/model.js';
 import { surfaceInfo } from '../js/osm.js';
+import { climateFrom } from '../js/weather.js';
 
 const EXTRA_VARS = 'soil_moisture_3_to_9cm,soil_moisture_9_to_27cm,soil_temperature_6cm';
 const SDA = 'https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
@@ -91,7 +92,21 @@ export async function prepare({ lat, lon, u, j, soil, Series }) {
     bk = bucket(P, j.hourly.et0_fao_evapotranspiration, j.hourly.soil_temperature_0cm, tew, rew);
     bk125 = bucket(P.map((v) => (v ?? 0) * 1.25), j.hourly.et0_fao_evapotranspiration, j.hourly.soil_temperature_0cm, tew, rew);
   }
-  return { with6, snow: j.hourly.snow_depth, sm39: h.soil_moisture_3_to_9cm, sm927: h.soil_moisture_9_to_27cm, st6: h.soil_temperature_6cm, scaled, soil, bk, bk125, tew };
+  // The app itself (v43): js/weather.js with 3–9 cm moisture in its weather and the cell's range attached the way
+  // the app attaches it (climateFrom over the year, unfrozen at 6 cm by the model). Two versions: the range taken
+  // from the whole year, and taken from the other half of the year than the hour being scored (out of sample).
+  const hourly39 = { ...j.hourly, soil_moisture_3_to_9cm: h.soil_moisture_3_to_9cm, soil_temperature_6cm: h.soil_temperature_6cm };
+  const app = new Series(times, hourly39, j.elevation);
+  app.clim = climateFrom(h.soil_moisture_3_to_9cm, h.soil_temperature_6cm);
+  if (app.clim.none) app.clim = null;
+  const half = (t) => (new Date(t).getUTCMonth() < 6 ? 0 : 1);
+  const appX = [0, 1].map((hf) => {
+    const s = new Series(times, hourly39, j.elevation);
+    const c = climateFrom(h.soil_moisture_3_to_9cm.map((v, k) => (half(times[k]) === hf ? null : v)), h.soil_temperature_6cm);
+    s.clim = c.none ? null : c;
+    return s;
+  });
+  return { app, appX, with6, snow: j.hourly.snow_depth, sm39: h.soil_moisture_3_to_9cm, sm927: h.soil_moisture_9_to_27cm, st6: h.soil_temperature_6cm, scaled, soil, bk, bk125, tew };
 }
 
 export function rowExtras(x, i, t, p) {
@@ -101,7 +116,12 @@ export function rowExtras(x, i, t, p) {
   for (let k = Math.max(0, i - 18); k < i; k++) if (x.st6[k] != null && x.st6[k] <= -0.5) wasFrozen6 = true;
   const st6 = x.st6[i];
   const app6 = x.with6.at(t, 30, {});
+  const pa = x.app.clim ? prior({ surface: dirt, soil: x.soil, wxSeries: x.app, time: t, slopePct: 5, ctx: { canopy: 0, shade: 0 } }) : null;
+  const sx = x.appX[new Date(t).getUTCMonth() < 6 ? 0 : 1];
+  const px = sx.clim ? prior({ surface: dirt, soil: x.soil, wxSeries: sx, time: t, slopePct: 5, ctx: { canopy: 0, shade: 0 } }) : null;
   return {
+    appMean: pa?.mean ?? null, appSigma: pa?.sigma ?? null,
+    appXMean: px?.mean ?? null, appXSigma: px?.sigma ?? null,
     appFrozen: app6.frozen, appCrust: app6.crust,
     om39: x.sm39[i], om927: x.sm927[i], st6,
     frozen6: st6 != null && st6 <= -0.5,
@@ -201,13 +221,15 @@ export function report(all, stations) {
     ['Drying bucket alone', (r) => (r.bk == null ? null : ladder(r, r.bk))],
     ['Bucket, rain ×1.25', (r) => (r.bk125 == null ? null : ladder(r, r.bk125))],
     ['Bucket + rain index, fitted', fbk.mean],
+    ['App v43 (prior(), own spread)', (r) => r.appMean, (r) => dist(r.appMean, r.appSigma)],
+    ['App v43, other half-year range', (r) => r.appXMean, (r) => dist(r.appXMean, r.appXSigma)],
     ['Bucket ½ + 3–9 cm pct ½', (r) => (r.bk == null || r.w39 == null ? null : ladder(r, 0.5 * r.bk + 0.5 * r.w39))],
   ];
 
   // Score every variant on the same rows: those where every variant has a value
   // The other-half-year percentiles are left out of the "every idea has data" filter (stations with only half a
   // year would drop out of every row); that row skips hours it has no value for, and says how many it scored.
-  const OPTIONAL = new Set(['3–9 cm pct, other half-year']);
+  const OPTIONAL = new Set(['3–9 cm pct, other half-year', 'App v43 (prior(), own spread)', 'App v43, other half-year range']);
   const common = rows.filter((r) => V.every(([label, f]) => OPTIONAL.has(label) || f(r) != null));
   console.log(`Scored on ${common.length} station-hours where every idea has data (${new Set(common.map((r) => r.name)).size} stations).`);
   console.log('RPS: lower is better. Wins: stations where it beats today\'s model on RPS. Bias: + = wetter than measured.\n');
