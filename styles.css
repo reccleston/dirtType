@@ -508,3 +508,12 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .rp-kept button { flex: 1; padding: 8px; }
 .rp-take { display: flex; gap: 6px; }
 .rp-take button { flex: 1; padding: 10px 8px; }
+/* Explore suggestions: the best few dirt loops off the route, as orange chips you tap to add */
+.ex-sug {
+  display: inline-block; white-space: nowrap; transform: translate(-50%, -50%); padding: 5px 9px; border-radius: 14px;
+  background: #ffb020; color: #0e0f11; font: 700 12px/1.2 system-ui, sans-serif; border: 2px solid #0e0f11;
+  box-shadow: 0 2px 8px rgba(0,0,0,.55); cursor: pointer;
+}
+.ex-orange { color: #ffb020; font-size: inherit !important; }
+/* Exploring: the map gets the room the trail-ahead strip had (it's back on Done) */
+body.exploring #stripWrap { display: none; }
