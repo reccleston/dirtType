@@ -136,7 +136,10 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
   either way. The JS checks that said "narrower than 900 px means phone" now use the same media rules from the
   new `js/layout.js` (`isWide`, `isSideways`, `isUpright`): closing Settings when the A→B panel opens, the A→B
   panel's peek and swipe (upright only), fitting a route beside the panel, and where messages sit.
-- **Tested** in the iOS Simulator (iOS 27.3): see the PR.
+- **Tested** in the iOS Simulator (iOS 27.3) on an iPhone 18 Pro Max: the live v44 site in Safari reproduces the
+  split with Settings open sideways; this branch as a home-screen app shows the map left, readouts right and
+  Settings as a panel on the right, sideways and upright. The same change tested as v37 on an iPhone 18 Pro
+  (unchanged) and an iPad Pro 11" (map-and-column layout sideways, phone layout upright).
 
 ## v44: explore can cut and reroute the route, and kept trails can be undone (2026-12-21)
 
