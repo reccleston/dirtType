@@ -24,6 +24,7 @@
 html, body {
   margin: 0; height: 100%; height: var(--app-h, 100%); /* home-screen app: the whole screen (fitScreen in app.js) */ background: var(--bg); color: var(--text);
   font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  overscroll-behavior: none; /* the page doesn't bounce like a web page */
   -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased;
 }
 button, select, input { font: inherit; color: inherit; }
@@ -230,6 +231,7 @@ dialog .cancel { width: 100%; margin-top: 10px; }
   --peek-h: 92px; /* how much of the sheet stays up when it's swiped down (js/routeui.js reads it) */
 }
 /* Swiped down, the sheet keeps its size and sits lower, so it slides instead of being squashed */
+#routePanel.peek, .rp-head, .rp-grab { touch-action: none; } /* a drag here moves the sheet, never the page behind it */
 #routePanel.peek { transform: translateY(max(0px, calc(100% - var(--peek-h)))); overflow: hidden; }
 /* Phone: a bottom sheet. Drag the handle (or the header, or the top of the details) down to see the map, up for details. */
 .rp-grab { width: 40px; height: 4px; border-radius: 2px; background: #3a3f46; margin: -2px auto 7px; }
@@ -661,40 +663,39 @@ button.danger { color: #ff8f86; }
    transition keeps a thing on screen until it has finished leaving; a browser that can't (iOS before 18) hides it at once.
    Only opacity, translate, scale and transform move: the phone's graphics chip does those, so the map being busy doesn't
    make them stutter. The cards above and below the map don't animate: each step would resize the map.
-   With Reduce Motion on, none of this applies. */
-@media (prefers-reduced-motion: no-preference) {
-  :root { --glide: cubic-bezier(.32,.72,0,1); } /* quick off the mark, long soft landing */
+   With Reduce Motion on, things fade in place instead of travelling (the last rules here). Not nothing: then every panel
+   snaps, which is what the owner's iPhone did in v60. */
+:root { --glide: cubic-bezier(.32,.72,0,1); --faint: 1; } /* quick off the mark, long soft landing */
 
-  /* The A→B panel and Settings travel from --off. Leaving is quicker than arriving. */
-  #routePanel { --off: 0 calc(100% + 52px); /* clear of its own shadow */ transition: translate .42s var(--glide), transform .42s var(--glide), display .42s allow-discrete; }
-  #routePanel.hidden { translate: var(--off); transition-duration: .3s; }
-  @starting-style { #routePanel { translate: var(--off); } }
-  #routePanel.dragging { transition: none; } /* under a finger it follows the finger */
-  .rp-mini { transition: max-height .42s var(--glide), opacity .25s; }
-  .rp-toggle svg { transition: transform .42s var(--glide); }
+/* The A→B panel and Settings travel from --off. Leaving is quicker than arriving. */
+#routePanel { --off: 0 calc(100% + 52px); /* clear of its own shadow */ transition: translate .42s var(--glide), transform .42s var(--glide), opacity .3s, display .42s allow-discrete; }
+#routePanel.hidden { translate: var(--off); opacity: var(--faint); transition-duration: .3s; }
+@starting-style { #routePanel { translate: var(--off); opacity: var(--faint); } }
+#routePanel.dragging { transition: none; } /* under a finger it follows the finger */
+.rp-mini { transition: max-height .42s var(--glide), opacity .25s; }
+.rp-toggle svg { transition: transform .42s var(--glide); }
 
-  #tools { --off: 0 28px; transition: translate .36s var(--glide), opacity .2s, display .36s allow-discrete; }
-  #tools.hidden { translate: var(--off); opacity: 0; transition-duration: .2s; }
-  @starting-style { #tools { translate: var(--off); opacity: 0; } }
+#tools { --off: 0 28px; transition: translate .36s var(--glide), opacity .2s, display .36s allow-discrete; }
+#tools.hidden { translate: var(--off); opacity: 0; transition-duration: .2s; }
+@starting-style { #tools { translate: var(--off); opacity: 0; } }
 
-  /* Dialogs rise a little into place */
-  dialog { opacity: 0; translate: 0 10px; scale: .98; pointer-events: none; transition: opacity .18s, translate .18s, scale .18s, display .18s allow-discrete; }
-  dialog[open] { opacity: 1; translate: none; scale: none; pointer-events: auto; transition: opacity .2s, translate .36s var(--glide), scale .36s var(--glide), display .36s allow-discrete; }
-  @starting-style { dialog[open] { opacity: 0; translate: 0 22px; scale: .96; } }
-  body::after { transition: opacity .24s; }
+/* Dialogs rise a little into place */
+dialog { --off: 0 22px; --small: .96; opacity: 0; translate: var(--off); scale: var(--small); pointer-events: none; transition: opacity .18s, translate .18s, scale .18s, display .18s allow-discrete; }
+dialog[open] { opacity: 1; translate: none; scale: none; pointer-events: auto; transition: opacity .2s, translate .36s var(--glide), scale .36s var(--glide), display .36s allow-discrete; }
+@starting-style { dialog[open] { opacity: 0; translate: var(--off); scale: var(--small); } }
+body::after { transition: opacity .24s; }
 
-  /* Small things over the map: bars, messages, the ◎ button, search results */
-  .explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { --off: 0 10px; }
-  .map-msg, .sr-list { --off: 0 -8px; }
-  .explore-bar, .review-bar, .toast, .map-msg, .sr-list { transition: opacity .2s, translate .32s var(--glide), display .32s allow-discrete; }
-  .fab { transition: opacity .2s, translate .32s var(--glide), display .32s allow-discrete, border-color .15s, background .15s; }
-  :is(.explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list).hidden { opacity: 0; translate: var(--off); transition-duration: .16s; }
-  @starting-style { .explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { opacity: 0; translate: var(--off); } }
+/* Small things over the map: bars, messages, the ◎ button, search results */
+.explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { --off: 0 10px; }
+.map-msg, .sr-list { --off: 0 -8px; }
+.explore-bar, .review-bar, .toast, .map-msg, .sr-list { transition: opacity .2s, translate .32s var(--glide), display .32s allow-discrete; }
+.fab { transition: opacity .2s, translate .32s var(--glide), display .32s allow-discrete, border-color .15s, background .15s; }
+:is(.explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list).hidden { opacity: 0; translate: var(--off); transition-duration: .16s; }
+@starting-style { .explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { opacity: 0; translate: var(--off); } }
 
-  /* Results settle in rather than snapping in. They go at once. */
-  #rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { transition: opacity .28s; }
-  @starting-style { #rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { opacity: 0; } }
-}
+/* Results settle in rather than snapping in. They go at once. */
+#rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { transition: opacity .28s; }
+@starting-style { #rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { opacity: 0; } }
 /* Side by side with the map (computer, phone held sideways), panels come in from the right */
 @media (min-width: 900px) and (min-height: 521px) {
   #routePanel { --off: calc(100% + 44px) 0; }
@@ -702,4 +703,12 @@ button.danger { color: #ff8f86; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
   #routePanel, #tools { --off: calc(100% + 44px) 0; }
+}
+/* Reduce Motion: a fade where things are, no travel. The A→B sheet still settles after a swipe, as iPhone sheets do. */
+@media (prefers-reduced-motion: reduce) {
+  :root { --faint: 0; }
+  #routePanel, #tools, dialog, .explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { --off: 0 0 !important; --small: 1 !important; }
+  #routePanel { transition-duration: .3s; }
+  #routePanel.hidden { transition: opacity .26s, display .26s allow-discrete, transform 0s .26s; } /* swiped down, it fades down there */
+  #tools, #tools.hidden, dialog, dialog[open], body::after { transition-duration: .26s; }
 }
