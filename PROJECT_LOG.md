@@ -123,6 +123,23 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v59: a ride from Activities leaves the map clear (2026-12-22)
+
+**Asked for:** on a phone the ride's box covered the ride, and closing the box to see it closed the ride too. Move the
+information under the strip and legend, drop Ride again, and make every delete button a small square trashcan.
+
+- **The information moved** from over the map into the strip's card, under the legend (`#reviewBox`). The ✕ is now
+  **Close ride**, so it's plain what it closes. The colored distance bar went: the strip and Details show the same. The
+  same goes for a new ride you look back over before saving. The questions after a ride are still over the map.
+- **Short screens:** a small phone and a sideways one drop the legend while a saved ride is open. If it still doesn't fit,
+  that card scrolls and the bottom buttons stay put.
+- **Ride again is gone.** ▶ Start plays the ride back as it was that day. To get a past ride predicted for today, load its
+  GPX file and pick **Plan it as a route**, or load the route if it's saved under Routes.
+- **Trashcans** (`.trash`) for a saved ride, a new ride's Discard while looking back, a saved route and all reports. Each still
+  asks first, and none sits next to Close. The screen after Stop keeps the word Discard, as that's one of its two choices.
+- **Tested:** the offline ride checks, and Chromium with made-up rides at five sizes (393×852, 375×667, 320×568, sideways,
+  desktop): the whole ride is inside the free part of the map each time, and nothing sits over it. Not tried on a real iPhone.
+
 ## v58: tap a road or trail and the route goes through it, cutting what it bypasses (2026-12-21)
 
 - **Why (owner, on the live app):** in Explore, tapping a road that joins two parts of the route (a street straight

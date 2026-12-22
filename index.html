@@ -51,15 +51,7 @@
       </div>
       <div id="exploreBar" class="explore-bar hidden"></div>
       <div id="reviewBar" class="review-bar hidden">
-        <div id="reviewBox">
-          <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground, and your answers">Details</button><button id="reviewDone" class="hidden" title="Close this ride" aria-label="Close">✕</button></div>
-          <div id="reviewDay" class="review-day hidden"></div>
-          <button id="reviewText" class="review-text"></button>
-          <button id="reviewSame" class="review-same hidden"></button>
-          <div class="trip-bar"></div>
-          <div class="trip-btns"><button id="reviewDiscard">Discard</button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX file</button><button id="reviewSave" class="primary">Save ride</button><button id="reviewAgain" class="hidden" title="Load this ride as a route, predicted for today">Ride again</button></div>
-        </div>
-        <div id="checkBox" class="hidden">
+        <div id="checkBox">
           <div class="review-head"><b id="checkCount"></b><button id="checkSkip">Skip questions</button></div>
           <div class="check-q">What was the ground like on the white stretch?</div>
           <div id="checkWhere" class="muted small"></div>
@@ -83,6 +75,12 @@
       </div>
       <canvas id="strip"></canvas>
       <div id="legend" class="legend"></div>
+      <div id="reviewBox" class="review-box hidden">
+        <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground, and your answers">Details</button><button id="reviewDone" class="hidden" title="Close this ride and go back to the map">Close ride</button></div>
+        <div id="reviewDay" class="review-day hidden"></div>
+        <button id="reviewText" class="review-text"></button>
+        <div class="review-btns"><button id="reviewSave" class="primary">Save ride</button><button id="reviewSame" class="hidden"></button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX file</button><button id="reviewDiscard" class="trash"></button></div>
+      </div>
     </section>
 
     <nav id="controls">
@@ -126,7 +124,7 @@
       <div class="row">
         <span id="reportCount"></span>
         <button id="btnExport">Export</button>
-        <button id="btnClearReports">Delete all</button>
+        <button id="btnClearReports" class="trash" title="Delete all your reports" aria-label="Delete all your reports"></button>
       </div>
       <h4>Screen</h4>
       <div class="row"><label><input id="awakeChk" type="checkbox" checked> Keep the screen on while dirtType is open</label></div>

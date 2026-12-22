@@ -54,7 +54,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v58 · 2026-12-21'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v59 · 2026-12-22'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1180,10 +1180,10 @@ function lookBack() {
   if (first) { leaveCheck(); showRide(); } else renderReviewButtons();
 }
 
-/** Fit points in the map, clear of the search bar above and the review bar below (questions sit beside the map when it's wide) */
+/** Fit points in the map, clear of the search bar above and any questions below (they sit beside the map when it's wide) */
 function fitReview(pts, maxZoom = 17) {
   map.invalidateSize({ pan: false }); // the cards around the map may have just changed
-  map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon])), { paddingTopLeft: [30, 70], paddingBottomRight: [30, state.review.checking && !isUpright() ? 40 : $('reviewBar').offsetHeight + 40], maxZoom, animate: false });
+  map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon])), { paddingTopLeft: [30, 70], paddingBottomRight: [30, state.review.checking && isUpright() ? $('reviewBar').offsetHeight + 40 : 40], maxZoom, animate: false });
 }
 const rideLinePart = (pts, style) => L.polyline(pts.map((p) => [p.lat, p.lon]), { interactive: false, ...style }).addTo(historyLayer);
 // A kept ride is a page from that day, so every line that isn't it (a loaded route, trails colored for today, later
@@ -1208,11 +1208,9 @@ function showRide() {
   }
   drawSaid();
   renderEntry();
-  $('reviewBar').querySelector('.trip-bar').innerHTML = tripBar(tripLevels(t));
-  $('checkBox').classList.add('hidden'); $('reviewBox').classList.remove('hidden');
+  $('reviewBar').classList.add('hidden'); $('reviewBox').classList.remove('hidden');
   renderReviewButtons();
   findSameRoute();
-  $('reviewBar').classList.remove('hidden');
   keepAwake();
   fitReview(track.points);
   state.source.seek(0);
@@ -1220,12 +1218,12 @@ function showRide() {
 
 const dayName = (t, opts) => new Date(t).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', ...opts });
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-/** The ride's entry over the map: the day, the conditions and what you wrote. Before it's saved, just the numbers. */
+/** The ride's entry, under the strip so the map stays clear: the day, the conditions and what you wrote. Before it's saved, just the numbers. */
 function renderEntry() {
   const { trip: t, kept } = state.review;
   const day = dayName(t.t0, new Date(t.t0).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' });
   $('reviewStats').textContent = kept ? t.name || day : tripStats(t);
-  $('reviewDay').textContent = [kept && [t.name && day, clock(t.t0), tripStats(t)].filter(Boolean).join(' · '), dayText(t.day)].filter(Boolean).join('\n');
+  $('reviewDay').textContent = [kept && [t.name && new Date(t.t0).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', ...(new Date(t.t0).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) }), clock(t.t0), tripStats(t)].filter(Boolean).join(' · '), dayText(t.day)].filter(Boolean).join('\n');
   $('reviewDay').classList.toggle('hidden', !$('reviewDay').textContent);
   $('reviewText').textContent = t.text ? `“${t.text}”` : '✎ Write about this ride';
   $('reviewText').classList.toggle('empty', !t.text);
@@ -1279,7 +1277,7 @@ function startCheck() {
   state.review.checking = true;
   document.body.classList.add('checking');
   if (youMarker) { map.removeLayer(youMarker); youMarker = null; }
-  $('reviewBox').classList.add('hidden'); $('checkBox').classList.remove('hidden');
+  $('reviewBox').classList.add('hidden');
   $('reviewBar').classList.remove('hidden');
   renderCheck();
 }
@@ -1375,11 +1373,10 @@ function reviewTap(e) {
 
 function renderReviewButtons() {
   const { kept } = state.review;
-  $('reviewDiscard').textContent = kept ? 'Delete' : 'Discard';
+  $('reviewDiscard').title = $('reviewDiscard').ariaLabel = kept ? 'Delete this ride' : 'Discard this ride';
   $('reviewDiscard').classList.toggle('hidden', kept === 'file');
   $('reviewSave').classList.toggle('hidden', kept === 'saved');
   $('reviewGpx').classList.toggle('hidden', !kept && !state.review.failed); // before that there's one choice to make
-  $('reviewAgain').classList.toggle('hidden', !kept);
   $('reviewDone').classList.toggle('hidden', !kept);
 }
 $('reviewMore').onclick = () => showTrip(state.review.trip);
@@ -1408,16 +1405,6 @@ $('reviewDiscard').onclick = async () => {
   finishReview(kept ? 'Ride deleted' : 'Ride discarded');
 };
 $('reviewDone').onclick = () => finishReview();
-/** The same way again: the ride's track as a route, predicted for today */
-$('reviewAgain').onclick = () => {
-  const t = state.review.trip, day = new Date(t.t0).toLocaleDateString([], { month: 'short', day: 'numeric' });
-  const level = t.pts.every((p) => p.ground != null); // the map's own heights, when the ride has them throughout
-  const points = t.pts.filter((p, i) => !i || p.lat !== t.pts[i - 1].lat || p.lon !== t.pts[i - 1].lon)
-    .map((p) => ({ lat: p.lat, lon: p.lon, ...(level && { ele: p.ground }) }));
-  loadRoute({ name: t.name || `Ride of ${day}`, points, savedId: t.savedId ?? null });
-  toast(`This is the route predicted for today. Your ride of ${day} stays as it was in Activities`);
-};
-
 // The same route on other days: once a kept ride is open, look for its other rides and offer to compare them
 async function findSameRoute() {
   const rv = state.review;
@@ -1430,7 +1417,6 @@ async function findSameRoute() {
   const n = found.rides.length - 1;
   $('reviewSame').textContent = `Compare with ${found.more ? 'your latest' : `${n} other`} ride${n > 1 ? 's' : ''}`;
   $('reviewSame').classList.remove('hidden');
-  fitReview(rv.track.points);
 }
 const compare = initCompare({
   onOpen: async (id, d) => {
@@ -1456,7 +1442,7 @@ function closeReview() {
   leaveCheck();
   saidLayer.clearLayers();
   state.review = null; state.trip = null;
-  $('reviewBar').classList.add('hidden');
+  $('reviewBar').classList.add('hidden'); $('reviewBox').classList.add('hidden');
   $('why').classList.remove('hidden');
 }
 /** Done with it: back to the loaded route (if any) or an empty start */
@@ -2028,7 +2014,7 @@ function toast(msg) {
   const t = $('toast');
   t.textContent = msg; t.classList.remove('hidden');
   // Sit just above the Trail ahead graph so it never covers the ride controls or the graph you're dragging.
-  const sw = (state.review && !state.review.checking ? $('reviewBar') : $('stripWrap')).getBoundingClientRect(); // looking back: above that bar's buttons
+  const sw = $('stripWrap').getBoundingClientRect();
   t.style.bottom = sw.height && isUpright() ? `${Math.round(innerHeight - sw.top + 10)}px` : ''; // sideways and wide: the strip is in the side column
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
@@ -2156,7 +2142,7 @@ library.addTab({
           <span class="lib-text"><b>${esc(r.name)}</b><small>${fmtDist(r.length)}${r.ascent != null ? ` · ↑ ${Math.round(r.ascent)} m` : ''} · ${KINDS[r.kind] || 'route'}</small><small>Saved ${agoText(r.updated)}</small></span>
         </button>
         <button type="button" class="lib-more" data-x="more" aria-label="Rename or delete ${esc(r.name)}">⋯</button>
-        <div class="lib-acts hidden"><button type="button" data-x="rename">Rename</button><button type="button" data-x="delete">Delete</button></div>
+        <div class="lib-acts hidden"><button type="button" data-x="rename">Rename</button><button type="button" class="trash" data-x="delete" title="Delete this route" aria-label="Delete this route"></button></div>
       </li>`).join('')}</ul>`
       : '<p class="lib-empty">No saved routes yet. Plan one with A→B, load a .gpx or explore around a route, then tap <b>☆ Save</b> in its panel. It stays on this phone, ready to load and ride another day.</p>') +
       '<button type="button" class="wide" data-x="gpx">Load a .gpx file</button>';
@@ -2194,7 +2180,7 @@ async function routeAction(btn, r) {
     return;
   }
   if (x === 'delete') { // asks in place
-    li.querySelector('.lib-acts').innerHTML = '<span>Delete this route?</span><button type="button" data-x="more-close">Keep</button><button type="button" class="danger" data-x="deleted">Delete</button>';
+    li.querySelector('.lib-acts').innerHTML = '<span>Delete this route?</span><button type="button" data-x="more-close">Keep</button><button type="button" class="trash danger" data-x="deleted" title="Yes, delete it" aria-label="Yes, delete it"></button>';
     return;
   }
   if (x === 'more-close') { library.refresh(); return; }
