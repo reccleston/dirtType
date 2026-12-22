@@ -24,7 +24,7 @@ import { sameRoute } from './compare.js';
 import { initCompare } from './compareui.js';
 import { haversine, fmtDist, fmtEle, slice, bearing, pointAt, nearestOnPolyline } from './geo.js';
 import { areaBoxes, download } from './offline.js';
-import { initLibrary } from './library.js';
+import { initLibrary, rowMenu, wireRowMenus } from './library.js';
 import { listRoutes, loadSavedRoute, saveRoute, deleteRoute, renameRoute, ridePoints } from './savedroutes.js';
 import { gpxRoute, knownWays } from './route.js';
 import { vectorBaseLayer } from './basemap.js';
@@ -54,7 +54,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v62 · 2026-12-22'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v63 · 2026-12-22'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1498,11 +1498,11 @@ async function renderRides(el) {
     const head = m === month ? '' : `<h4>${esc(m)}</h4>`;
     month = m;
     const more = r.notes - (r.words?.length ?? 0);
-    return head + `<button data-ride="${+r.id}"><b>${esc(r.name || dayName(r.t0))}</b>` +
+    return head + `<div class="ride-row" data-id="${+r.id}"><button data-ride="${+r.id}"><b>${esc(r.name || dayName(r.t0))}</b>` +
       `<span class="muted">${esc([r.name && dayName(r.t0), clock(r.t0)].filter(Boolean).join(' · '))} · ${tripStats(r)}</span>` +
       `<span>${esc([groundText(r), dayText(r.day)].filter(Boolean).join('. '))}</span>` +
       (r.words ?? []).map((w) => `<q>${esc(w)}</q>`).join('') + (more > 0 ? `<span class="muted">and ${more} more note${more > 1 ? 's' : ''}</span>` : '') +
-      `<span class="trip-bar">${tripBar(tripLevels(r))}</span></button>`;
+      `<span class="trip-bar">${tripBar(tripLevels(r))}</span></button>${rowMenu('ride', esc(r.name || dayName(r.t0)))}</div>`;
   }).join('') + '</div><p class="hint">Each ride opens as it was that day. Kept on this phone only.</p>';
   el.onclick = async (e) => {
     const b = e.target.closest('[data-ride]');
@@ -1510,6 +1510,25 @@ async function renderRides(el) {
     const t = await loadRide(+b.dataset.ride);
     if (t) openRide(t, 'saved'); else toast("Couldn't open that ride");
   };
+  const find = (id) => rides.find((r) => String(r.id) === id);
+  wireRowMenus(el, 'ride', {
+    nameOf: (id) => find(id).name ?? '', refresh: library.refresh,
+    async rename(id, name) { // left empty, it goes by its day again
+      const r = find(id), open = state.review?.trip.t0 === r.t0 ? state.review.trip : null;
+      if ((name || null) === (r.name ?? null)) return true;
+      const t = open ?? await loadRide(r.id);
+      if (!t || !(await saveRide({ ...t, name: name || null }))) { toast("Couldn't rename it"); return false; }
+      if (open) { open.name = name || null; renderEntry(); }
+      r.name = name || null; el.querySelector(`[data-id="${r.id}"] b`).textContent = name || dayName(r.t0);
+      return true;
+    },
+    async remove(id) {
+      const r = find(id);
+      if (!(await deleteRide(r.id))) { toast("Couldn't delete it"); return false; }
+      if (state.review?.kept === 'saved' && state.review.trip.t0 === r.t0) finishReview(); // it was open
+      return true;
+    },
+  });
 }
 function openRide(t, kept) {
   if (state.live) { toast('Stop GPS first'); return; }
@@ -2175,18 +2194,35 @@ library.addTab({
           <svg viewBox="-6 -6 112 112" width="46" height="46" aria-hidden="true"><polyline points="${r.shape.map((p) => p.map(Number).join(',')).join(' ')}"/></svg>
           <span class="lib-text"><b${r.ride != null ? ' class="from-ride"' : ''}>${esc(r.name)}</b>${routeLines(r).map((l) => `<small>${esc(l)}</small>`).join('')}</span>
         </button>
-        <button type="button" class="lib-more" data-x="more" aria-label="Rename or delete ${esc(r.name)}">⋯</button>
-        <div class="lib-acts hidden"><button type="button" data-x="rename">Rename</button><button type="button" class="trash" data-x="delete" title="Delete this route" aria-label="Delete this route"></button></div>
+        ${rowMenu('route', esc(r.name))}
       </li>`).join('')}</ul>`
       : '<p class="lib-empty">No saved routes yet. Plan one with A→B, load a .gpx or explore around a route, then tap <b>☆ Save</b> in its panel. Or open a ride in Activities and tap <b>Make a route</b>. It stays on this phone, ready to load and ride another day.</p>') +
       '<button type="button" class="wide" data-x="gpx">Load a .gpx file</button>';
-    el.onclick = (e) => { const b = e.target.closest('[data-x]'); if (b) routeAction(b, list.find((r) => r.id === b.closest('li')?.dataset.id)); };
+    const find = (id) => list.find((r) => r.id === id);
+    el.onclick = (e) => { const b = e.target.closest('[data-x="open"], [data-x="gpx"]'); if (b) routeAction(b, find(b.closest('li')?.dataset.id)); };
+    wireRowMenus(el, 'route', {
+      nameOf: (id) => find(id).name, refresh: library.refresh,
+      async rename(id, name) {
+        const r = find(id);
+        if (!name || name === r.name) return true;
+        if (!(await renameRoute(r, name))) { toast("Couldn't rename it"); return false; }
+        r.name = name; el.querySelector(`[data-id="${CSS.escape(id)}"] b`).textContent = name;
+        routeUI.savedChanged(id, name);
+        if (state.route?.savedId === id) state.route.name = name;
+        return true;
+      },
+      async remove(id) {
+        if (!(await deleteRoute(id))) { toast("Couldn't delete it"); return false; }
+        routeUI.savedChanged(id, null);
+        if (state.route?.savedId === id) state.route.savedId = null; // a loaded route stays loaded, just not saved
+        return true;
+      },
+    });
   },
 });
 async function routeAction(btn, r) {
-  const li = btn.closest('li'), x = btn.dataset.x;
+  const x = btn.dataset.x;
   if (x === 'gpx') { library.close(); $('gpxFile').click(); return; }
-  if (x === 'more') { li.querySelector('.lib-acts').classList.toggle('hidden'); return; }
   if (x === 'open') {
     if (reviewFirst()) { library.close(); return; } // a ride waiting to be saved comes first; an open saved one closes
     const saved = await loadSavedRoute(r.id);
@@ -2194,35 +2230,6 @@ async function routeAction(btn, r) {
     library.close();
     loadRoute({ name: r.name, points: saved.points, ways: saved, profile: r.profile, savedId: r.id, saved: true, ride: r.ride, edited: r.edited });
     return;
-  }
-  if (x === 'rename') {
-    const box = li.querySelector('.lib-acts');
-    box.innerHTML = '<input maxlength="80" aria-label="Route name"><button type="button" class="primary" data-x="renamed">OK</button>';
-    const input = box.querySelector('input');
-    input.value = r.name; input.focus(); input.select();
-    input.onkeydown = (e) => { if (e.key === 'Enter') box.querySelector('button').click(); };
-    return;
-  }
-  if (x === 'renamed') {
-    const name = li.querySelector('input').value.trim();
-    if (name && name !== r.name) {
-      if (!(await renameRoute(r, name))) { toast("Couldn't rename it"); return; }
-      routeUI.savedChanged(r.id, name);
-      if (state.route?.savedId === r.id) state.route.name = name;
-    }
-    library.refresh();
-    return;
-  }
-  if (x === 'delete') { // asks in place
-    li.querySelector('.lib-acts').innerHTML = '<span>Delete this route?</span><button type="button" data-x="more-close">Keep</button><button type="button" class="trash danger" data-x="deleted" title="Yes, delete it" aria-label="Yes, delete it"></button>';
-    return;
-  }
-  if (x === 'more-close') { library.refresh(); return; }
-  if (x === 'deleted') {
-    if (!(await deleteRoute(r.id))) { toast("Couldn't delete it"); return; }
-    routeUI.savedChanged(r.id, null);
-    if (state.route?.savedId === r.id) state.route.savedId = null; // a loaded route stays loaded, just not saved
-    library.refresh();
   }
 }
 library.addTab({ id: 'activities', label: 'Activities', render: renderRides });
