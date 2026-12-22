@@ -123,6 +123,26 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v62: make a route from an Activity (2026-12-22)
+
+**Asked for:** edit and rename an Activity so it's added to Routes, with the Activity staying where it is, and the new
+route's name in a different, fitting color. The editing should be identical to what's already built.
+
+- **Make a route** on an opened ride asks for a name (it starts as the ride's), then **Save to Routes** or **Save and edit**.
+  Both save a new route first. *Save and edit* then loads it and opens the same Explore as for any saved route: Done,
+  ☆ Save changes and Update work as before. The ride's own records are only read.
+- **Color:** the app's bronze (`--accent-hi`), in the list, the route panel's title and the save sheets. Not green, gold, teal,
+  brown or blue, which mean ground or ice. The list also says it in words: "From your ride on Dec 13, edited".
+- **Stored:** kind `ride`, with `ride` (the ride's start time) and `edited`, kept through renames, updates and Save as new.
+- The line is the ride's GPS track with the map's heights, and standing still counted once. A part that wasn't recorded is
+  crossed in a straight line, and the sheet says how much.
+- A route saved this way has no prediction yet, so the first time it's opened that day's becomes the one to compare with.
+- Fixed along the way: a toast swallowed taps on the map under it, so a tap on a trail could do nothing. Taps now go through.
+- "Compare with 2 other rides" is now "Compare 3 rides" and "GPX file" is "GPX", so all the buttons fit on one row.
+- **Tested:** `tools/saved-check.mjs` (new checks), and the whole flow in Chromium at phone size with a made-up ride, map and
+  weather, with Reduce Motion on and off: the ride's records are byte-for-byte the same afterwards. Layout also looked at on a
+  small phone, sideways and on a desktop. Not tried on a real iPhone.
+
 ## v61: fades with Reduce Motion on, and a page that stays put (2026-12-22)
 
 **Asked for:** with v60 on an iPhone, Settings still opened choppily and ✕ made it vanish. Smoother, maybe with fades.

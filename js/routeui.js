@@ -748,11 +748,16 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $('routePanel').classList.remove('gpx');
     $('rpSeg').classList.add('hidden');
     $('rpTitle').textContent = 'A → B terrain';
+    $('rpTitle').classList.remove('from-ride');
     modeUi();
   }
 
-  /** Analyze a whole uploaded route (GPX): no A or B to set */
-  function showRoute(name, points, { ways = null, profile = null, savedId = null } = {}) {
+  /**
+   * Analyze a whole uploaded route (GPX): no A or B to set.
+   * ride: the Activity it was made from (its start time) · edited: its line was changed since
+   * explore: open Explore as soon as the route is ready, as if its button was tapped
+   */
+  function showRoute(name, points, { ways = null, profile = null, savedId = null, ride = null, edited = false, explore = false } = {}) {
     removePins();
     $('inA').value = ''; $('inB').value = '';
     st.saved = savedId ? { id: savedId, name, points, ground: ways?.ground ?? null, opened: true } : null;
@@ -761,14 +766,15 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     // Loading a route is about going from now on: a leave time that has gone by moves up to the next hour
     if (new Date($('rpDepart').value).getTime() < Date.now()) $('rpDepart').value = localIso(Math.ceil(Date.now() / 3600e3) * 3600e3);
     $('rpDepart').max = localIso(Date.now() + 2 * 864e5);
-    st.gpx = { name, points, ways }; st.full = null; st.seg = null; st.segPicking = null; st.explored = null;
+    const gpx = st.gpx = { name, points, ways, ride, edited }; st.full = null; st.seg = null; st.segPicking = null; st.explored = null;
     $('routePanel').classList.add('gpx');
     $('rpSeg').classList.remove('hidden');
     $('rpTitle').textContent = name;
+    $('rpTitle').classList.toggle('from-ride', ride != null);
     modeUi();
     segUi();
     open();
-    analyze();
+    analyze().then((ok) => { if (ok && explore && st.gpx === gpx && !st.explore) $('rpExplore').click(); });
   }
 
   // Travel mode and departure time re-run the analysis by themselves for a GPX (there's no Analyze button)
@@ -978,6 +984,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $('saveName').value = over ? st.saved.name : suggestedName();
     $('saveNew').classList.toggle('hidden', !over);
     $('saveGo').textContent = over ? 'Update' : 'Save';
+    $('saveName').classList.toggle('from-ride', st.gpx?.ride != null);
     $('saveSheet').showModal();
   };
   $('saveCancel').onclick = () => $('saveSheet').close();
@@ -995,7 +1002,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const ground = ready ? groundNow() : null;
     $('saveGo').disabled = $('saveNew').disabled = true;
     const entry = await saveRoute({ id: over ? saved.id : null, name, points, segs: ways?.segs, straight: ways?.straight, ground, ascent: (ready && route.ascent) ?? null,
-      kind: st.explored ? 'changed' : gpx ? (over ? saved.kind : null) || 'gpx' : 'ab', profile: $('rpProfile').value });
+      ride: gpx?.ride, edited: !!(gpx?.edited || st.explored || seg),
+      kind: gpx?.ride != null ? 'ride' : st.explored ? 'changed' : gpx ? (over ? saved.kind : null) || 'gpx' : 'ab', profile: $('rpProfile').value });
     $('saveGo').disabled = $('saveNew').disabled = false;
     if (!entry) { toast("Couldn't save it: this browser isn't letting dirtType store anything"); return; }
     $('saveSheet').close();
@@ -1015,6 +1023,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const el = $('rpNews'), s = st.saved;
     const here = s && st.res && !st.seg && isSaved() && st.res.route.points === s.points;
     if (here && s.pending) { s.pending = false; s.ground = groundNow(); setGround(s.id, s.ground); }
+    // Saved without a prediction (straight from an Activity): today's is the one to compare with next time
+    if (here && s.opened && !s.ground && !s.first && st.res.chunks.some((c) => c.wxSeries)) { s.first = true; setGround(s.id, groundNow()); }
     const on = !!(here && s.opened);
     el.classList.toggle('hidden', !on);
     $('routePanel').classList.toggle('has-news', on);
@@ -1027,6 +1037,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (!fresh) {
       cls = 'warn';
       head = "<b>Couldn't get the weather,</b> so this isn't up-to-date terrain" + (then ? " and can't be compared with when you saved it." : '.');
+    } else if (s.first) {
+      head = "<b>New terrain, predicted now.</b> This is the first look at this route. From next time, you're told if the terrain has changed.";
     } else if (!diff || diff.known < len / 2) {
       head = '<b>New terrain, predicted now.</b> There was no weather when you saved this route, so there\'s nothing to compare it with.';
     } else {

@@ -2,8 +2,9 @@
 // The ground is worked out fresh each time one is loaded. What was predicted when you saved it is kept only to compare
 // with, so the app can say when the terrain has changed.
 //
-// List entry 'routes:<id>': { id, name, kind, profile, created, updated, length, ascent, shape }
-//   kind: 'ab' (planned), 'gpx' (from a file) or 'changed' (trails added or cut in Explore) · shape: the line, small, for the list
+// List entry 'routes:<id>': { id, name, kind, profile, created, updated, length, ascent, shape, ride?, edited? }
+//   kind: 'ab' (planned), 'gpx' (from a file), 'changed' (trails added or cut in Explore) or 'ride' (made from an Activity)
+//   shape: the line, small, for the list · ride: the start time of the Activity it came from · edited: its line isn't quite the ride's
 // Route 'route:<id>': { v, points: [{ lat, lon, ele? }], segs, straight, ground }
 //   segs: the ways an A→B route takes, as the router said ({ end, tags }) · straight: a straight line over open ground
 //   ground: the prediction when it was saved, { made, leave, runs: [{ d1, best, ice }] }, or null; best is null where there was no weather
@@ -15,13 +16,20 @@ import { hasHazard } from './model.js';
 const head = (id) => `routes:${id}`, body = (id) => `route:${id}`;
 
 /** The two records to store for a route */
-export function routeRecords({ id, name, kind, profile, created, updated, points, segs = null, straight = false, ascent = null, ground = null }) {
+export function routeRecords({ id, name, kind, profile, created, updated, points, segs = null, straight = false, ascent = null, ground = null, ride = null, edited = false }) {
   const pts = points.map((p) => (p.ele != null ? { lat: p.lat, lon: p.lon, ele: p.ele } : { lat: p.lat, lon: p.lon }));
   const cum = cumulative(pts);
   return [
-    [head(id), { id, name, kind, profile, created, updated, length: cum[cum.length - 1], ascent, shape: shapeOf(pts) }],
+    [head(id), { id, name, kind, profile, created, updated, length: cum[cum.length - 1], ascent, shape: shapeOf(pts), ...(ride != null && { ride, edited }) }],
     [body(id), { v: 1, points: pts, segs, straight, ground }],
   ];
+}
+
+/** A recorded ride's track as a route's points: where it stood still once only, with the map's own heights when it has them throughout */
+export function ridePoints(pts) {
+  const level = pts.every((p) => p.ground != null);
+  return pts.filter((p, i) => !i || p.lat !== pts[i - 1].lat || p.lon !== pts[i - 1].lon)
+    .map((p) => ({ lat: p.lat, lon: p.lon, ...(level && { ele: p.ground }) }));
 }
 
 /** The line as up to 60 [x, y] points in a 0–100 box, north up, for the little picture in the list */

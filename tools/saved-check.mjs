@@ -2,7 +2,7 @@
 // node tools/saved-check.mjs
 
 import { isDeepStrictEqual } from 'node:util';
-import { routeRecords, shapeOf, cutSegs, groundOf, compareGround } from '../js/savedroutes.js';
+import { routeRecords, ridePoints, shapeOf, cutSegs, groundOf, compareGround } from '../js/savedroutes.js';
 import { gpxRoute, knownWays } from '../js/route.js';
 import { cumulative } from '../js/geo.js';
 
@@ -27,6 +27,16 @@ ok(!gpxRoute('x', points, 'mtb', null).tagsAt, 'a plain .gpx has no known ways')
 const plain = gpxRoute('x', points, 'mtb', { v: 1, points, segs: null, straight: false });
 ok(!plain.tagsAt && !plain.routed && knownWays(points) === null, 'any other route is matched to the map, like a GPX');
 ok(gpxRoute('x', points, 'line', { straight: true }).tagsAt(10).highway === 'none', 'a straight line over open ground stays open ground');
+
+// A route made from an Activity
+const ride = points.map((p, i) => ({ ...p, ground: 200 + i, best: 1, c: 0.7, d: i * 17 }));
+ride.splice(5, 0, { ...ride[5] }); // stood still
+const before = structuredClone(ride), line = ridePoints(ride);
+ok(line.length === points.length && isDeepStrictEqual(line[7], { lat: points[7].lat, lon: points[7].lon, ele: 207 }), "a ride's track becomes a plain line: no times or ground, the map's heights, standing still once");
+ok(isDeepStrictEqual(ride, before), 'and the ride itself is untouched');
+ok(!('ele' in ridePoints([...ride, { lat: 41, lon: -100, ele: 5 }])[0]), "heights are left out when the ride doesn't have the map's throughout");
+const made = routeRecords({ id: 'y', name: 'Mine', kind: 'ride', points: line, ride: 123, edited: true })[0][1];
+ok(made.ride === 123 && made.edited === true && !('ride' in head), 'the list knows which ride a route came from, and only for those');
 
 const part = cutSegs(segs, total * 0.5, total * 0.8);
 ok(part.length === 2 && Math.abs(part[0].end - total * 0.2) < 1e-6 && Math.abs(part[1].end - total * 0.3) < 1e-6, "a segment keeps its part of the ways");
