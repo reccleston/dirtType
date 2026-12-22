@@ -45,7 +45,7 @@ button.primary {
 button.primary:hover:not(:disabled) { border-color: #fff; }
 /* Switched on: anodized bronze */
 button.on { background: linear-gradient(180deg, #3a2a1d, #2a1f17); border-color: var(--accent); color: var(--accent-hi); }
-.hidden { display: none !important; }
+.hidden { display: none !important; pointer-events: none; } /* no taps on something that's on its way out (see Motion, at the end) */
 a { color: var(--accent-hi); }
 
 #app {
@@ -173,8 +173,14 @@ label.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .app-version { margin: 14px 0 0; font-size: 11px; color: var(--muted); letter-spacing: .03em; }
 
 /* ---- Dialogs ---- */
-dialog { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 18px; width: min(420px, 92vw); box-shadow: inset 0 1px 0 var(--hair), 0 20px 60px rgba(0,0,0,.7); }
-dialog::backdrop { background: rgba(0,0,0,.62); backdrop-filter: blur(3px); }
+dialog {
+  /* What a browser gives an open dialog, spelled out, so it also stays put while it fades out */
+  position: fixed; inset: 0; margin: auto; height: fit-content; max-width: calc(100% - 2em - 6px); max-height: calc(100% - 2em - 6px); overflow: auto; z-index: 1900;
+  background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 18px; width: min(420px, 92vw); box-shadow: inset 0 1px 0 var(--hair), 0 20px 60px rgba(0,0,0,.7); }
+/* The shade behind a dialog. Not ::backdrop: Safari drops that the instant a dialog closes, so it can't fade. */
+dialog::backdrop { background: none; }
+body::after { content: ''; position: fixed; inset: 0; z-index: 1800; background: rgba(0,0,0,.66); opacity: 0; pointer-events: none; }
+body:has(dialog[open])::after { opacity: 1; }
 dialog h3 { margin: 0 0 12px; letter-spacing: -0.01em; }
 .report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .report-grid button { padding: 14px 8px; font-weight: 700; border: none; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); box-shadow: inset 0 0 0 1px rgba(255,255,255,.15), 0 2px 6px rgba(0,0,0,.4); }
@@ -220,10 +226,11 @@ dialog .cancel { width: 100%; margin-top: 10px; }
 #routePanel {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100; max-height: 64vh; overflow-y: auto;
   border: 1px solid var(--line); border-bottom: 0; border-radius: 18px 18px 0 0; padding: 10px 14px calc(14px + var(--safe-b));
-  background: var(--brushed), var(--card); box-shadow: inset 0 1px 0 var(--hair), 0 -12px 40px rgba(0,0,0,.6); transition: max-height .25s;
+  background: var(--brushed), var(--card); box-shadow: inset 0 1px 0 var(--hair), 0 -12px 40px rgba(0,0,0,.6);
+  --peek-h: 92px; /* how much of the sheet stays up when it's swiped down (js/routeui.js reads it) */
 }
-#routePanel.peek { max-height: 92px; overflow: hidden; }
-#routePanel.dragging { transition: none; }
+/* Swiped down, the sheet keeps its size and sits lower, so it slides instead of being squashed */
+#routePanel.peek { transform: translateY(max(0px, calc(100% - var(--peek-h)))); overflow: hidden; }
 /* Phone: a bottom sheet. Drag the handle (or the header, or the top of the details) down to see the map, up for details. */
 .rp-grab { width: 40px; height: 4px; border-radius: 2px; background: #3a3f46; margin: -2px auto 7px; }
 .rp-btns { display: flex; gap: 6px; align-items: center; flex: none; }
@@ -232,8 +239,8 @@ dialog .cancel { width: 100%; margin-top: 10px; }
 #routePanel.peek .rp-toggle svg { transform: rotate(180deg); }
 .rp-titles { min-width: 0; flex: 1; cursor: pointer; }
 .rp-titles h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rp-mini { display: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#routePanel.peek .rp-mini { display: block; }
+.rp-mini { max-height: 0; opacity: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#routePanel.peek .rp-mini { max-height: 1.5em; opacity: 1; }
 .rp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .rp-head h3 { margin: 4px 0; font-size: 18px; letter-spacing: -0.01em; }
 .rp-head button { padding: 7px 11px; }
@@ -444,9 +451,9 @@ body.looking-back .leaflet-overlay-pane, body.looking-back .leaflet-popup-pane {
     left: auto; top: 0; bottom: 0; width: 420px; max-height: none; border-radius: 0;
     border-width: 0 0 0 1px; padding-top: 12px; box-shadow: -12px 0 30px rgba(0,0,0,.45);
   }
-  #routePanel.peek { max-height: none; overflow-y: auto; }
+  #routePanel.peek { transform: none; overflow-y: auto; }
   .rp-grab, .rp-toggle { display: none; }
-  #routePanel.peek .rp-mini { display: none; }
+  .rp-mini { display: none; }
   #searchBar { right: auto; width: 440px; }
 }
 
@@ -538,9 +545,9 @@ body.looking-back .leaflet-overlay-pane, body.looking-back .leaflet-popup-pane {
     left: auto; right: var(--safe-r); top: 0; bottom: 0; width: min(400px, 48vw); max-height: none; border-radius: 0;
     border-width: 0 0 0 1px; padding-top: 10px; box-shadow: -12px 0 30px rgba(0,0,0,.45);
   }
-  #routePanel.peek { max-height: none; overflow-y: auto; }
+  #routePanel.peek { transform: none; overflow-y: auto; }
   .rp-grab, .rp-toggle { display: none; }
-  #routePanel.peek .rp-mini { display: none; }
+  .rp-mini { display: none; }
   /* Messages sit over the map, not over the column */
   .toast { left: calc((100% - var(--side)) / 2); bottom: calc(18px + var(--safe-b)); max-width: 56vw; }
 }
@@ -586,7 +593,8 @@ body.exploring #stripWrap { display: none; }
 
 /* ---- The Saved sheet (js/library.js) ---- */
 #btnLibrary { display: grid; place-items: center; flex: none; padding: 0 11px !important; }
-#library[open] { display: flex; flex-direction: column; max-height: min(640px, 86vh); max-height: min(640px, 86dvh); padding: 14px 14px calc(12px + var(--safe-b)); width: min(460px, 94vw); }
+#library[open] { display: flex; }
+#library { flex-direction: column; max-height: min(640px, 86vh); max-height: min(640px, 86dvh); padding: 14px 14px calc(12px + var(--safe-b)); width: min(460px, 94vw); }
 .lib-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .lib-head h3 { margin: 0; }
 .lib-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
@@ -627,7 +635,7 @@ button.danger { color: #ff8f86; }
 .news-row .bd-bar { flex: 1; margin: 0; }
 .bd-bar i.icy { background-image: repeating-linear-gradient(135deg, rgba(190,225,255,.95) 0 2px, transparent 2px 5px); }
 @media not all and (min-width: 900px) and (min-height: 521px) { @media (orientation: portrait), (min-height: 521px) {
-  #routePanel.peek.has-news { max-height: 142px; }
+  #routePanel.has-news { --peek-h: 142px; }
   #routePanel.peek .news-more { display: none; }
 } }
 #reportTitle:focus { outline: none; }
@@ -646,4 +654,52 @@ button.danger { color: #ff8f86; }
 }
 @media (min-width: 900px) and (min-height: 521px) {
   body.checking .review-bar { position: fixed; left: auto; right: 10px; top: 92px; bottom: auto; width: 380px; }
+}
+
+/* ===== Motion: panels slide, sheets and messages fade =====
+   Everything here hangs off .hidden (or a dialog's open), so the code only says what's shown. The display part of each
+   transition keeps a thing on screen until it has finished leaving; a browser that can't (iOS before 18) hides it at once.
+   Only opacity, translate, scale and transform move: the phone's graphics chip does those, so the map being busy doesn't
+   make them stutter. The cards above and below the map don't animate: each step would resize the map.
+   With Reduce Motion on, none of this applies. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --glide: cubic-bezier(.32,.72,0,1); } /* quick off the mark, long soft landing */
+
+  /* The A→B panel and Settings travel from --off. Leaving is quicker than arriving. */
+  #routePanel { --off: 0 calc(100% + 52px); /* clear of its own shadow */ transition: translate .42s var(--glide), transform .42s var(--glide), display .42s allow-discrete; }
+  #routePanel.hidden { translate: var(--off); transition-duration: .3s; }
+  @starting-style { #routePanel { translate: var(--off); } }
+  #routePanel.dragging { transition: none; } /* under a finger it follows the finger */
+  .rp-mini { transition: max-height .42s var(--glide), opacity .25s; }
+  .rp-toggle svg { transition: transform .42s var(--glide); }
+
+  #tools { --off: 0 28px; transition: translate .36s var(--glide), opacity .2s, display .36s allow-discrete; }
+  #tools.hidden { translate: var(--off); opacity: 0; transition-duration: .2s; }
+  @starting-style { #tools { translate: var(--off); opacity: 0; } }
+
+  /* Dialogs rise a little into place */
+  dialog { opacity: 0; translate: 0 10px; scale: .98; pointer-events: none; transition: opacity .18s, translate .18s, scale .18s, display .18s allow-discrete; }
+  dialog[open] { opacity: 1; translate: none; scale: none; pointer-events: auto; transition: opacity .2s, translate .36s var(--glide), scale .36s var(--glide), display .36s allow-discrete; }
+  @starting-style { dialog[open] { opacity: 0; translate: 0 22px; scale: .96; } }
+  body::after { transition: opacity .24s; }
+
+  /* Small things over the map: bars, messages, the ◎ button, search results */
+  .explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { --off: 0 10px; }
+  .map-msg, .sr-list { --off: 0 -8px; }
+  .explore-bar, .review-bar, .toast, .map-msg, .sr-list { transition: opacity .2s, translate .32s var(--glide), display .32s allow-discrete; }
+  .fab { transition: opacity .2s, translate .32s var(--glide), display .32s allow-discrete, border-color .15s, background .15s; }
+  :is(.explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list).hidden { opacity: 0; translate: var(--off); transition-duration: .16s; }
+  @starting-style { .explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { opacity: 0; translate: var(--off); } }
+
+  /* Results settle in rather than snapping in. They go at once. */
+  #rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { transition: opacity .28s; }
+  @starting-style { #rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { opacity: 0; } }
+}
+/* Side by side with the map (computer, phone held sideways), panels come in from the right */
+@media (min-width: 900px) and (min-height: 521px) {
+  #routePanel { --off: calc(100% + 44px) 0; }
+  #tools { --off: 0 0; } /* part of the column: it only fades */
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #routePanel, #tools { --off: calc(100% + 44px) 0; }
 }

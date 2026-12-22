@@ -875,13 +875,20 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   /** Fit what's shown (route or segment) into the part of the map the panel doesn't cover */
   function fitShown(afterResize = false) {
     if (!st.res) return;
-    if (afterResize) { setTimeout(fitShown, 320); return; } // the panel animates its height for .25 s; measure it after
+    if (afterResize) { setTimeout(fitShown, 320); return; } // the cards around the map may still be changing size
     const shown = !st.gpx && st.alts?.length > 1 ? st.alts.flatMap((x) => x.route.points) : st.res.route.points; // all the routes being compared
     const b = L.latLngBounds(shown.map((p) => [p.lat, p.lon]));
-    const panel = $('routePanel').getBoundingClientRect(), mapBox = map.getContainer().getBoundingClientRect();
-    const coverB = isUpright() ? Math.max(0, mapBox.bottom - panel.top) : 0;
-    const coverR = isUpright() ? 0 : Math.max(0, mapBox.right - panel.left);
+    // Where the panel comes to rest (offsetTop and offsetLeft leave out the slide it may be in the middle of)
+    const panel = $('routePanel'), open = !panel.classList.contains('hidden'), mapBox = map.getContainer().getBoundingClientRect();
+    const top = panel.offsetTop + (panel.classList.contains('peek') ? peekDrop() : 0);
+    const coverB = open && isUpright() ? Math.max(0, mapBox.bottom - top) : 0;
+    const coverR = open && !isUpright() ? Math.max(0, mapBox.right - panel.offsetLeft) : 0;
     map.fitBounds(b, { paddingTopLeft: [20, 70], paddingBottomRight: [20 + coverR, 34 + coverB], maxZoom: 16 });
+  }
+  /** How far down the sheet sits when it's collapsed (the .peek rule in styles.css) */
+  function peekDrop() {
+    const panel = $('routePanel');
+    return Math.max(0, panel.offsetHeight - parseFloat(getComputedStyle(panel).getPropertyValue('--peek-h')));
   }
   // Phone: hide the details to see the map (peek), or show them again. Tap the title or the arrow, or swipe the sheet.
   function setPeek(on) {
@@ -892,7 +899,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     if (on) panel.scrollTop = 0;
     $('rpToggle').title = on ? 'Show details' : 'Hide details to see the map';
     $('rpToggle').setAttribute('aria-label', on ? 'Show details' : 'Hide details');
-    setTimeout(() => { redrawCanvases(); if (on) fitShown(); }, 260);
+    if (on) fitShown(); // the map moves along with the sheet
   }
   let swipedAt = 0;
   const togglePeek = () => { if (Date.now() - swipedAt > 400) setPeek(!$('routePanel').classList.contains('peek')); };
@@ -909,7 +916,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       if (e.target.closest('input, select, textarea, canvas, .leaflet-container')) return;
       const t = e.touches[0];
       const onHead = !!e.target.closest('.rp-head, .rp-grab');
-      drag = { y0: t.clientY, x0: t.clientX, t0: Date.now(), dy: 0, onHead, top: panel.scrollTop <= 0, peek: panel.classList.contains('peek'), live: false };
+      drag = { y0: t.clientY, x0: t.clientX, t0: Date.now(), dy: 0, onHead, top: panel.scrollTop <= 0, peek: panel.classList.contains('peek'), live: false, from: 0, max: 0 };
     }, { passive: true });
     panel.addEventListener('touchmove', (e) => {
       if (!drag) return;
@@ -922,11 +929,13 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
         const ok = drag.peek ? true : dy > 0 && (drag.onHead || drag.top);
         if (!ok) { drag = null; return; }
         drag.live = true;
+        drag.from = new DOMMatrix(getComputedStyle(panel).transform).m42; // where it is now, even if caught mid-slide
+        drag.max = peekDrop();
         panel.classList.add('dragging');
       }
       drag.dy = dy;
       e.preventDefault(); // the sheet moves, not the page
-      panel.style.transform = drag.peek ? `translateY(${Math.min(0, dy) * 0.35}px)` : `translateY(${Math.max(0, dy)}px)`;
+      panel.style.transform = `translateY(${Math.min(drag.max, Math.max(0, drag.from + dy))}px)`; // under the finger, between open and collapsed
     }, { passive: false });
     const end = () => {
       if (!drag) return;
@@ -934,7 +943,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       drag = null;
       if (!live) return;
       panel.classList.remove('dragging');
-      panel.style.transform = '';
+      panel.style.transform = ''; // it glides on from where the finger left it
       const fast = Math.abs(dy) / Math.max(1, Date.now() - t0) > 0.5; // a flick counts even if short
       if (!peek && (dy > 70 || (fast && dy > 20))) setPeek(true);
       else if (peek && (dy < -40 || (fast && dy < -15))) setPeek(false);
