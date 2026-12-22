@@ -79,7 +79,7 @@
         <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground, and your answers">Details</button><button id="reviewDone" class="hidden" title="Close this ride and go back to the map">Close ride</button></div>
         <div id="reviewDay" class="review-day hidden"></div>
         <button id="reviewText" class="review-text"></button>
-        <div class="review-btns"><button id="reviewSave" class="primary">Save ride</button><button id="reviewSame" class="hidden"></button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX file</button><button id="reviewDiscard" class="trash"></button></div>
+        <div class="review-btns"><button id="reviewSave" class="primary">Save ride</button><button id="reviewRoute" class="hidden" title="Make a route you can rename, change and ride again. The ride itself stays as it is.">Make a route</button><button id="reviewSame" class="hidden"></button><button id="reviewGpx" title="The ride as a .gpx file, with its terrain, prediction and your answers">GPX</button><button id="reviewDiscard" class="trash"></button></div>
       </div>
     </section>
 
@@ -307,6 +307,17 @@
       <label class="save-name">Name<input id="storyName" type="text" maxlength="80" autocomplete="off"></label>
       <textarea id="storyText" class="note-box" rows="5" maxlength="4000" placeholder="How was it? Who came along, what to remember next time…" aria-label="About this ride"></textarea>
       <div class="trip-btns"><button value="cancel">Cancel</button><button value="save" class="primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="routeSheet" aria-labelledby="routeTitle">
+    <form id="routeForm">
+      <h3 id="routeTitle">Make a route from this ride</h3>
+      <label class="save-name">Name of the route<input id="routeName" class="from-ride" type="text" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
+      <p class="trip-note">It's added to Routes, with the terrain predicted fresh each time you open it. Your ride stays in Activities, just as it was.</p>
+      <p id="routeGap" class="trip-note hidden"></p>
+      <button id="routeSave" class="primary finish-save">Save to Routes</button>
+      <div class="trip-btns"><button type="button" id="routeCancel">Cancel</button><button type="button" id="routeEdit">Save and edit</button></div>
     </form>
   </dialog>
 

@@ -192,6 +192,7 @@ dialog .cancel { width: 100%; margin-top: 10px; }
   position: fixed; left: 50%; bottom: calc(160px + var(--safe-b)); transform: translateX(-50%); z-index: 2000;
   background: var(--machined); color: #121416; padding: 9px 18px; border-radius: 22px; font-weight: 650; font-size: 14px;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 8px 24px rgba(0,0,0,.5); max-width: 90vw; text-align: center;
+  pointer-events: none; /* a tap goes to the map under it */
 }
 
 /* ---- Search ---- */
@@ -330,7 +331,7 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .review-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .review-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-box { margin-top: 7px; padding: 8px 0 3px; border-top: 1px solid var(--line); }
-.review-btns { display: flex; gap: 8px; margin-top: 7px; }
+.review-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
 .review-btns button:not(.trash) { flex: 1 1 auto; min-width: 0; padding: 0 10px; height: 36px; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Every delete button: small, square, and never next to the way out */
 .trash { flex: none; width: 36px; height: 36px; padding: 0; display: inline-grid; place-items: center; color: var(--silver); }
@@ -617,6 +618,8 @@ body.exploring #stripWrap { display: none; }
 .lib-acts span { flex: 1.4; }
 .lib-acts input, .save-name input { flex: 3; min-width: 0; width: 100%; font-size: 16px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--card2); }
 button.danger { color: #ff8f86; }
+/* The name of a route made from an Activity, wherever it's shown (the list says so in words too) */
+.lib-text b.from-ride, #rpTitle.from-ride, .save-name input.from-ride { color: var(--accent-hi); }
 /* Saving a route */
 .rp-go { display: flex; gap: 6px; align-items: stretch; margin: 6px 0; }
 .rp-go .wide { flex: 1; margin: 0; }
@@ -651,6 +654,8 @@ button.danger { color: #ff8f86; }
   .review-text { max-height: 22px; margin-top: 3px; } /* and a ride's entry stays short, to fit the column */
   .review-box { margin-top: 4px; padding-top: 5px; }
   .review-day { margin-top: 0; }
+  .review-btns { gap: 6px; }
+  .review-btns button:not(.trash) { padding: 0 6px; font-size: 12.5px; }
   body.looking-back .legend { display: none; }
   body.checking .review-bar { position: fixed; left: auto; right: calc(6px + var(--safe-r)); top: 6px; bottom: auto; width: calc(var(--side) - 12px); }
 }

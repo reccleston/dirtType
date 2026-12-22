@@ -25,8 +25,8 @@ import { initCompare } from './compareui.js';
 import { haversine, fmtDist, fmtEle, slice, bearing, pointAt, nearestOnPolyline } from './geo.js';
 import { areaBoxes, download } from './offline.js';
 import { initLibrary } from './library.js';
-import { listRoutes, loadSavedRoute, deleteRoute, renameRoute } from './savedroutes.js';
-import { knownWays } from './route.js';
+import { listRoutes, loadSavedRoute, saveRoute, deleteRoute, renameRoute, ridePoints } from './savedroutes.js';
+import { gpxRoute, knownWays } from './route.js';
 import { vectorBaseLayer } from './basemap.js';
 import { isWide, isUpright } from './layout.js';
 
@@ -54,7 +54,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v61 · 2026-12-22'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v62 · 2026-12-22'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1377,6 +1377,7 @@ function renderReviewButtons() {
   $('reviewDiscard').classList.toggle('hidden', kept === 'file');
   $('reviewSave').classList.toggle('hidden', kept === 'saved');
   $('reviewGpx').classList.toggle('hidden', !kept && !state.review.failed); // before that there's one choice to make
+  $('reviewRoute').classList.toggle('hidden', !kept);
   $('reviewDone').classList.toggle('hidden', !kept);
 }
 $('reviewMore').onclick = () => showTrip(state.review.trip);
@@ -1405,6 +1406,32 @@ $('reviewDiscard').onclick = async () => {
   finishReview(kept ? 'Ride deleted' : 'Ride discarded');
 };
 $('reviewDone').onclick = () => finishReview();
+// ---------- A route made from an Activity: named, and changed in Explore if you like. The ride itself is never touched. ----------
+$('reviewRoute').onclick = () => {
+  const { trip: t, track } = state.review;
+  $('routeName').value = rideRouteName(t);
+  const gap = track.gaps.reduce((s, [a, b]) => s + haversine(a, b), 0);
+  $('routeGap').textContent = `${fmtDist(gap)} of the ride wasn't recorded. The route crosses it in a straight line.`;
+  $('routeGap').classList.toggle('hidden', gap < 50);
+  $('routeSheet').showModal();
+  $('routeName').select();
+};
+const rideRouteName = (t) => t.name || `Ride of ${new Date(t.t0).toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+$('routeCancel').onclick = () => $('routeSheet').close();
+$('routeForm').onsubmit = (e) => { e.preventDefault(); makeRoute(); };
+$('routeEdit').onclick = () => makeRoute(true);
+/** Save it as a new route, then show it in Routes, or open it in Explore: the same editing as for any saved route */
+async function makeRoute(edit = false) {
+  const { trip: t } = state.review, points = ridePoints(t.pts), name = nameTyped('routeName') || rideRouteName(t);
+  $('routeSave').disabled = $('routeEdit').disabled = true;
+  const entry = await saveRoute({ name, points, kind: 'ride', ride: t.t0, profile: null, ascent: gpxRoute(name, points, 'mtb').ascent });
+  $('routeSave').disabled = $('routeEdit').disabled = false;
+  $('routeSheet').close();
+  if (!entry) { toast("Couldn't save it: this browser isn't letting dirtType store anything"); return; }
+  if (!edit) { library.open('routes'); return; } // the new route is at the top
+  reviewFirst(); // closes the ride
+  loadRoute({ name, points, savedId: entry.id, saved: true, ride: t.t0, explore: true });
+}
 // The same route on other days: once a kept ride is open, look for its other rides and offer to compare them
 async function findSameRoute() {
   const rv = state.review;
@@ -1414,8 +1441,7 @@ async function findSameRoute() {
   const found = await sameRoute(rv.trip, (await listRides()) ?? [], loadRide).catch(() => null);
   if (state.review !== rv || !found) return;
   rv.same = found;
-  const n = found.rides.length - 1;
-  $('reviewSame').textContent = `Compare with ${found.more ? 'your latest' : `${n} other`} ride${n > 1 ? 's' : ''}`;
+  $('reviewSame').textContent = `Compare ${found.more ? 'latest ' : ''}${found.rides.length} rides`; // this one and the others
   $('reviewSame').classList.remove('hidden');
 }
 const compare = initCompare({
@@ -1848,13 +1874,14 @@ function loadGpx(text) {
  * Load a route to look at and ride: a GPX file, a saved route, or one from a past ride. Its ground is predicted fresh.
  * For a saved route also: ways (what the router said it follows), profile (Travel) and saved: true, as the line is
  * exactly the saved one. savedId alone says which saved route a past ride followed; its line is the ride's own.
+ * ride, edited, explore: a route made from an Activity (see showRoute in js/routeui.js).
  */
-function loadRoute({ name, points, ways = null, profile = null, savedId = null, saved = false }) {
+function loadRoute({ name, points, ways = null, profile = null, savedId = null, saved = false, ride = null, edited = false, explore = false }) {
   newRoute();
-  setRoute(name, points, { tagsAt: knownWays(points, ways) });
+  setRoute(name, points, { tagsAt: knownWays(points, ways), quiet: explore }); // no "tap Start" when you're about to edit
   state.route.savedId = savedId;
   if (!isWide()) $('tools').classList.add('hidden');
-  routeUI.showRoute(name, points, { ways, profile, savedId: saved ? savedId : null }); // the whole route, start to finish
+  routeUI.showRoute(name, points, { ways, profile, savedId: saved ? savedId : null, ride, edited, explore }); // the whole route, start to finish
 }
 /** A ride recorded here can be opened as it was, or be the route for a new ride, predicted for today */
 function askRideFile(ride, text) {
@@ -2127,6 +2154,13 @@ const library = initLibrary();
 $('btnSaved').onclick = () => library.open('routes');
 
 const KINDS = { ab: 'planned A→B', gpx: 'from a .gpx', changed: 'changed in Explore' };
+/** The two small lines under a route's name */
+function routeLines(r) {
+  const size = `${fmtDist(r.length)}${r.ascent != null ? ` · ↑ ${Math.round(r.ascent)} m` : ''}`;
+  if (r.ride == null) return [`${size} · ${KINDS[r.kind] || 'route'}`, `Saved ${agoText(r.updated)}`];
+  const day = new Date(r.ride), year = day.getFullYear() !== new Date().getFullYear() && { year: 'numeric' };
+  return [`${size} · saved ${agoText(r.updated)}`, `From your ride on ${day.toLocaleDateString([], { month: 'short', day: 'numeric', ...year })}${r.edited ? ', edited' : ''}`];
+}
 const agoText = (t) => {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? `${days} days ago` : new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) });
@@ -2139,12 +2173,12 @@ library.addTab({
     el.innerHTML = (list.length ? `<ul class="lib-list">${list.map((r) => `<li data-id="${esc(r.id)}">
         <button type="button" class="lib-open" data-x="open">
           <svg viewBox="-6 -6 112 112" width="46" height="46" aria-hidden="true"><polyline points="${r.shape.map((p) => p.map(Number).join(',')).join(' ')}"/></svg>
-          <span class="lib-text"><b>${esc(r.name)}</b><small>${fmtDist(r.length)}${r.ascent != null ? ` · ↑ ${Math.round(r.ascent)} m` : ''} · ${KINDS[r.kind] || 'route'}</small><small>Saved ${agoText(r.updated)}</small></span>
+          <span class="lib-text"><b${r.ride != null ? ' class="from-ride"' : ''}>${esc(r.name)}</b>${routeLines(r).map((l) => `<small>${esc(l)}</small>`).join('')}</span>
         </button>
         <button type="button" class="lib-more" data-x="more" aria-label="Rename or delete ${esc(r.name)}">⋯</button>
         <div class="lib-acts hidden"><button type="button" data-x="rename">Rename</button><button type="button" class="trash" data-x="delete" title="Delete this route" aria-label="Delete this route"></button></div>
       </li>`).join('')}</ul>`
-      : '<p class="lib-empty">No saved routes yet. Plan one with A→B, load a .gpx or explore around a route, then tap <b>☆ Save</b> in its panel. It stays on this phone, ready to load and ride another day.</p>') +
+      : '<p class="lib-empty">No saved routes yet. Plan one with A→B, load a .gpx or explore around a route, then tap <b>☆ Save</b> in its panel. Or open a ride in Activities and tap <b>Make a route</b>. It stays on this phone, ready to load and ride another day.</p>') +
       '<button type="button" class="wide" data-x="gpx">Load a .gpx file</button>';
     el.onclick = (e) => { const b = e.target.closest('[data-x]'); if (b) routeAction(b, list.find((r) => r.id === b.closest('li')?.dataset.id)); };
   },
@@ -2158,7 +2192,7 @@ async function routeAction(btn, r) {
     const saved = await loadSavedRoute(r.id);
     if (!saved?.points?.length) { toast("Couldn't read that route"); return; }
     library.close();
-    loadRoute({ name: r.name, points: saved.points, ways: saved, profile: r.profile, savedId: r.id, saved: true });
+    loadRoute({ name: r.name, points: saved.points, ways: saved, profile: r.profile, savedId: r.id, saved: true, ride: r.ride, edited: r.edited });
     return;
   }
   if (x === 'rename') {
