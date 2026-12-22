@@ -379,7 +379,8 @@ body.looking-back .leaflet-overlay-pane, body.looking-back .leaflet-popup-pane {
 .rides b { font-size: 16px; }
 .rides q { font-style: italic; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .rides { display: grid; gap: 6px; margin-top: 6px; }
-.rides button { display: grid; gap: 3px; text-align: left; padding: 9px 11px; font-size: 14px; }
+.ride-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.rides [data-ride] { flex: 1; min-width: 0; display: grid; gap: 3px; text-align: left; padding: 9px 11px; font-size: 14px; }
 .rides .muted { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .rides .trip-bar { height: 6px; margin: 3px 0 0; }
 .note-box { width: 100%; font: inherit; font-size: 16px; /* smaller makes iPhones zoom in */ color: var(--text); background: #101215; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; margin-bottom: 8px; resize: vertical; }
@@ -605,7 +606,7 @@ body.exploring #stripWrap { display: none; }
 .lib-body { overflow-y: auto; min-height: 90px; overscroll-behavior: contain; }
 .lib-empty { color: var(--muted); margin: 8px 2px 14px; }
 .lib-list { list-style: none; margin: 0 0 8px; padding: 0; }
-.lib-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.lib-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .lib-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px; text-align: left; background: none; border-color: transparent; box-shadow: none; }
 .lib-open svg { flex: none; background: var(--card2); border-radius: 9px; }
 .lib-open polyline { fill: none; stroke: var(--accent-hi); stroke-width: 6; stroke-linejoin: round; stroke-linecap: round; }
@@ -613,7 +614,12 @@ body.exploring #stripWrap { display: none; }
 .lib-text b, .lib-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-text small { color: var(--muted); font-size: 12.5px; }
 .lib-more { width: 44px; height: 44px; padding: 0; flex: none; }
-.lib-acts { flex: 1 1 100%; display: flex; align-items: center; gap: 6px; padding: 0 0 4px; }
+/* Rename and delete fold away under their row (inert = folded). Both rows move together, so the sheet keeps its height when
+   one closes as another opens. Also with Reduce Motion: it's a small move, and without it the list jumps. */
+.lib-fold { flex: 1 1 100%; min-width: 0; display: grid; grid-template-rows: 1fr; transition: grid-template-rows .3s var(--glide), opacity .22s; }
+.lib-fold[inert] { grid-template-rows: 0fr; opacity: 0; }
+.lib-fold > div { overflow: hidden; min-height: 0; }
+.lib-acts { display: flex; align-items: center; gap: 6px; padding: 6px 3px 5px; } /* room for the focus ring */
 .lib-acts button:not(.trash) { flex: 1; padding: 9px; }
 .lib-acts span { flex: 1.4; }
 .lib-acts input, .save-name input { flex: 3; min-width: 0; width: 100%; font-size: 16px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--card2); }
@@ -699,8 +705,8 @@ body::after { transition: opacity .24s; }
 @starting-style { .explore-bar, .review-bar, .toast, .map-msg, .fab, .sr-list { opacity: 0; translate: var(--off); } }
 
 /* Results settle in rather than snapping in. They go at once. */
-#rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { transition: opacity .28s; }
-@starting-style { #rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox, .lib-acts { opacity: 0; } }
+#rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox { transition: opacity .28s; }
+@starting-style { #rpResults, #rpSeg, #rpNews, #rpGarminBox, #reviewBox { opacity: 0; } }
 /* Side by side with the map (computer, phone held sideways), panels come in from the right */
 @media (min-width: 900px) and (min-height: 521px) {
   #routePanel { --off: calc(100% + 44px) 0; }

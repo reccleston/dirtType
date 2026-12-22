@@ -123,6 +123,18 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v63: rename rides in the list, one menu open at a time (2026-12-22)
+
+**Asked for:** rename Activities too, and only one rename/delete row open at once, with the last one retracting smoothly as the
+next opens.
+
+- **⋯ beside each ride** in Activities, with the same Rename and trashcan as Routes (it asks before deleting). A ride's name left
+  empty goes back to its day. A ride that's open on the map is renamed there too. Routes made from it keep their own name.
+- **One at a time** in both lists. The row folds by height with a fade (`.lib-fold`, `wireRowMenus` in `js/library.js`), and both
+  move at once so the sheet doesn't jump. It moves with Reduce Motion on too, as the owner's phone probably has it on and a snap
+  is what they objected to. A row left halfway through a rename starts afresh when opened again.
+- **Tested** in Chromium at phone size with made-up rides and routes, Reduce Motion on and off. Not on a real iPhone.
+
 ## v62: make a route from an Activity (2026-12-22)
 
 **Asked for:** edit and rename an Activity so it's added to Routes, with the Activity staying where it is, and the new
