@@ -123,6 +123,28 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v60: panels that glide (2026-12-22)
+
+**Asked for:** more fluidity and grace when the app's panels open, close and move, in the places where that's customary.
+Things felt clunky, sharp and archaic.
+
+- **What moves:** the A→B sheet slides up from the bottom (from the right on a computer or a sideways phone), Settings
+  slides or fades in the same way, every dialog rises into place over a fading shade, and the bars and messages over the
+  map, the ◎ button and search results fade in and out. Arriving takes 0.3 to 0.4 s, leaving is quicker.
+- **What doesn't:** the cards above and below the map. Each step of their height would resize the map. Results in the
+  route panel and a ride's information fade in but take their full size at once, so the map is still fitted correctly.
+- **Swiping the A→B sheet** was the clunkiest part: on letting go it jumped back up, then squashed down. Collapsed is now
+  the same sheet sitting lower (`.peek` is a transform, `--peek-h` is what stays visible), so it stays under the finger both
+  ways, can be caught mid-slide, and glides on from where you let go. The map refits along with it instead of after it.
+- **How:** one Motion block at the end of `styles.css`, driven by `.hidden` and a dialog's `open`, so no code waits for an
+  animation. `fitShown` works from where the panel will rest, not where it is mid-slide.
+- **Gotchas:** Safari has no `overlay` property, so a closing dialog leaves the top layer at once. Dialogs therefore spell out
+  their own position and size, and the shade is `body::after`, not `::backdrop` (its slight blur went). `@starting-style` and
+  `allow-discrete` need iOS 18; older phones open and close at once, as before. Reduce Motion turns all of it off.
+- **Tested:** Chromium at four sizes (390×844, 320×568, sideways, desktop), reading each panel's position frame by frame:
+  open, close, expand, collapse, slow swipes both ways, quick repeated taps, dialogs keeping their size as they close, Reduce
+  Motion, and a recorded ride opened and closed. Not tried on a real iPhone.
+
 ## v59: a ride from Activities leaves the map clear (2026-12-22)
 
 **Asked for:** on a phone the ride's box covered the ride, and closing the box to see it closed the ride too. Move the
