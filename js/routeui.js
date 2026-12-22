@@ -87,6 +87,11 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     else map.setView([place.lat, place.lon], Math.max(map.getZoom(), 13));
   }
 
+  function dropPoint(which) {
+    if (st.markers[which]) map.removeLayer(st.markers[which]);
+    st.markers[which] = null; st[which] = null;
+  }
+
   // Pick on map
   for (const w of ['A', 'B']) {
     $(`pick${w}`).onclick = () => {
@@ -102,10 +107,12 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     setPoint('A', { lat: p.lat, lon: p.lon, name: 'My location' });
   };
   $('swapAB').onclick = () => {
-    const a = st.A, b = st.B;
+    const was = { A: st.A, B: st.B }, typed = { A: $('inA').value, B: $('inB').value };
     st.vias.reverse(); // the same way, driven the other direction
-    if (b) setPoint('A', b, { silent: true });
-    if (a) setPoint('B', a, { silent: true });
+    for (const [to, from] of [['A', 'B'], ['B', 'A']]) {
+      if (was[from]) setPoint(to, was[from], { silent: true });
+      else { dropPoint(to); $(`in${to}`).value = typed[from]; } // only one was set: it moves, and leaves its own box empty
+    }
     if (st.res) analyze();
   };
 
@@ -724,7 +731,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   /** Forget the A→B or GPX result: lines, pins, inputs. The panel stays as it is (open or closed). */
   function clear() {
     layer.clearLayers();
-    for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
+    removePins();
     $('inA').value = ''; $('inB').value = '';
     st.res = null; st.alts = null; st.altSel = 0; st.baseAlts = new Map(); st.modeNote = null; renderModeNote();
     dropVias();
@@ -737,7 +744,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   // ---- Uploaded route (GPX): the whole route at once, then optionally a segment of it ----
   function removePins() {
-    for (const w of ['A', 'B']) { if (st.markers[w]) map.removeLayer(st.markers[w]); st.markers[w] = null; st[w] = null; }
+    dropPoint('A'); dropPoint('B');
   }
   function leaveGpx() {
     endExplore({ drop: true });
