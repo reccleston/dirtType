@@ -123,6 +123,13 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v64: ⇅ with only one point set (2026-12-22)
+
+- With only A set, ⇅ in the A→B panel copied it into B and kept A, so both were the same place (and the same with only
+  B). Now the point moves across and leaves its own box empty, pin included. Text typed but not picked yet moves too.
+- Tested in a phone-size browser with a mock router: only A, only B, neither, typed text, both, and with routes showing
+  (they're found again the other way). Not tried on an iPhone.
+
 ## v63: rename rides in the list, one menu open at a time (2026-12-22)
 
 **Asked for:** rename Activities too, and only one rename/delete row open at once, with the last one retracting smoothly as the
