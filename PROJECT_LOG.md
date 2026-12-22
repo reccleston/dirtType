@@ -123,6 +123,20 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v61: fades with Reduce Motion on, and a page that stays put (2026-12-22)
+
+**Asked for:** with v60 on an iPhone, Settings still opened choppily and ✕ made it vanish. Smoother, maybe with fades.
+
+- **Cause:** a screen recording showed v60's new swiping but none of its transitions, even the arrow's: what the app does with
+  Reduce Motion on (inferred, not confirmed on the phone). v60 switched all motion off for it, even the short glide the A→B
+  sheet had before.
+- **Now** Reduce Motion means a fade in place of about a quarter second for panels, dialogs and messages, both ways. The A→B
+  sheet still settles after a swipe or a tap on its arrow, as iPhone sheets do. Without the setting, v60's motion is unchanged.
+- **The page bounced** behind the A→B sheet when it was dragged. The sheet's header, and the whole sheet when it's down, no longer
+  pan the page (`touch-action`), and the page has no bounce (`overscroll-behavior`). Settings and details still scroll.
+- **Tested:** Chromium at phone size, frame by frame, with Reduce Motion on and off, including closing the sheet while it's down;
+  small phone, sideways and desktop sizes too. The bounce is an iPhone behavior, so that fix isn't confirmed until it's tried on one.
+
 ## v60: panels that glide (2026-12-22)
 
 **Asked for:** more fluidity and grace when the app's panels open, close and move, in the places where that's customary.
