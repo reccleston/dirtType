@@ -138,7 +138,8 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - **Service rules:** Nominatim forbids search as you type, and the fallback did that when Photon failed. Now it's only asked when you
   press Search. Typing waits 600 ms instead of 350, and repeated searches are answered from memory. OpenStreetMap,
   OpenTopoMap and Open-Meteo credits on the map are links, as their licences ask.
-- **`tools/privacy-check.mjs`** runs on GitHub for every pull request, over the whole history. All past versions pass.
+- **`tools/privacy-check.mjs`** runs on GitHub for every pull request, over the whole history. It passes on all
+  past versions; its one find was the public bike park the first version used as a test trail, marked as looked at.
 - **Checked, no change needed:** no keys or paid services, so no bills. No personal email in any commit.
 - **Before any ads, subscription or sale:** Open-Meteo needs a paid plan (the soil range uses its historical API, which isn't in the
   smallest one), and GitHub Pages isn't meant for running a business.

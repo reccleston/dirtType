@@ -19,6 +19,10 @@ const report = (where, what) => found.add(`${where}: ${what}`);
 
 // Published on purpose. Anything added here is public for good, so ask the owner first.
 const ALLOWED_FILES = /^samples\/(calmer-than\.gpx|replay-demo\/)/;
+// Old versions looked at by hand and found harmless: the start of the version's git hash, and why.
+const REVIEWED = {
+  '2eb79ae7': 'a public bike park, the test trail of the first version',
+};
 const LOCATION_FILE = /\.(gpx|tcx|fit|kml|kmz|zip|csv)$|^routes\/|(^|\/)replay-cache\.json$/i;
 const KEY_FILE = /\.(pem|der|key|p12|pfx|keystore)$|(^|\/)\.env/i;
 const BINARY = /\.(png|jpe?g|ico|zip|fit|gif|woff2?)$/i;
@@ -78,6 +82,8 @@ for (const [, tag] of read('index.html').matchAll(/<((?:script|link|img|iframe)\
 // ---- Every version ever committed ----
 let versions = 0, commits = 0;
 if (process.argv.includes('--history')) {
+  // A shortened clone would pass without having looked at everything
+  if (git('rev-parse', '--is-shallow-repository').toString().trim() === 'true') report('history', 'this copy is missing old commits; run `git fetch --unshallow` first');
   const blobs = lines(git('rev-list', '--objects', '--all')).map((l) => [l.slice(0, 40), l.slice(41)]).filter(([, name]) => name);
   // All of them from one git process: "<hash> <type> <size>\n<content>\n", in the order asked
   const all = execFileSync('git', ['cat-file', '--batch'], { cwd: ROOT, input: blobs.map(([h]) => h).join('\n') + '\n', maxBuffer: 1 << 30 });
@@ -88,6 +94,7 @@ if (process.argv.includes('--history')) {
     at = start + +size + 1;
     if (type !== 'blob') continue;
     versions++;
+    if (REVIEWED[hash.slice(0, 8)]) continue;
     const where = `${name} (old version ${hash.slice(0, 8)})`;
     scanName(name, where);
     if (!BINARY.test(name) && !ALLOWED_FILES.test(name)) scan(name, all.toString('utf8', start, at - 1), where);
