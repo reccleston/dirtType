@@ -145,7 +145,7 @@ and the "why" list says so. **Clear saved places** deletes these too.
 
 ## Roads and ice
 
-Roads ice when the **surface** is at or below 0 °C and there is water on it. The app estimates the surface temperature hour by hour: clear, calm nights make pavement colder than the air, sun warms it, and bridges, higher ground and shaded north-facing slopes stay colder. The water comes from recent rain, snow, freezing rain, frost, or snowmelt that refreezes after dark. Tap anything on the map to see a 24-hour bar for that spot.
+Roads ice when the **surface** is at or below 0 °C and there is water on it. The app estimates the surface temperature hour by hour: clear, calm nights make pavement colder than the air, sun warms it, and bridges, higher ground and shaded north-facing slopes stay colder. The water comes from recent rain, snow, freezing rain, frost, or snowmelt that refreezes after dark. On dirt and gravel, snow more than 2 cm deep in the weather data is flagged on mild days too, because it lies there while it melts. Tap anything on the map to see a 24-hour bar for that spot.
 
 On dirt the app tells **frozen ground** from a **frozen crust**. Frozen ground (the soil 6 cm down is frozen) is firm but slippery. A frozen crust (only the top frozen, often frost) is slick, and it softens to whatever is underneath once the sun is on it.
 

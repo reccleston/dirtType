@@ -123,6 +123,22 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v66: snow on trails is flagged on mild days too (2026-12-24)
+
+- **Why:** the app's calls were compared with public, openly licensed iNaturalist photos of animal tracks (US winter photos, 38° N and up),
+  each judged snow or bare ground by eye before looking up its weather. In the first set of 166, some snow photos got no warning even though the
+  weather data had snow lying there: the flag also needed an estimated surface temperature below 1 °C.
+- **Fix** (`iceAt` in `js/roadwx.js`): that estimate is for bare ground, and snow can't get above 0 °C. On dirt and gravel, more than
+  2 cm of snow in the weather data is now flagged at any temperature, and the reason no longer gives a surface above 0 °C.
+  Paved roads are unchanged (they get plowed), and so is the ground type (Firm to Sloppy).
+- **Tested on new photos** (159 from two other winters, none used to find the gap; rule fixed first; weather from Open-Meteo's
+  historical forecast archive): any ice, snow or frozen warning on 72 of 104 snow photos, up from 59. On bare ground 2 of 55, the same two
+  frozen-ground warnings as before. `tools/snow-check.mjs` covers the rule offline.
+- **Limits:** no bare photo in that set had snow in the weather data, so a bare trail where the data still has snow is untested:
+  this can now warn there. Of the 32 still missed, 26 have no snow at all in the weather data and 6 have 2 cm or less.
+  Photos were scored without tree cover or soil type. Not tried on an iPhone. No photos, places or new services are in the app.
+- **Possible follow-up:** a "snow may linger" note for some days after snow. It would catch more, with more false alarms.
+
 ## v65: privacy, terms and a check on every pull request (2026-12-24)
 
 **Asked for:** a pass over privacy and legal risk in case the app gets big, with nothing sensitive public, and the same checks on every future build.
