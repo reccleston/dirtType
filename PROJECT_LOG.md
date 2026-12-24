@@ -15,7 +15,7 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 | Region | United States | Lets us use the USDA soil survey (SSURGO) |
 | Signals | OSM trail tags, weather and soil moisture, soil type, slope, phone vibration, user reports | The user chose all of them |
 | Vibration | Optional. It sharpens the estimate but is never required | The user asked for it to work with and without vibration. |
-| Map | Leaflet 1.9 from unpkg, with OSM and OpenTopoMap tiles | Light, no API key |
+| Map | Leaflet 1.9 (our own copy since v65), with OSM and OpenTopoMap tiles | Light, no API key |
 | Search (v2) | Photon (komoot), with a Nominatim fallback, and typed "lat, lon" | Free, CORS, good type-ahead |
 | A→B routing (v2) | BRouter (brouter.de) profiles mtb, hiking-mountain, fastbike, trekking, car-fast, plus our own straight line | Returns per-segment OSM tags, elevation and timing in one call |
 | Road type + ice flag (v3) | "Road" is its own ground type, and ice/frozen is a separate hazard flag on top of any type, drawn as blue stripes | The user felt Road is its own trail type. Frozen dirt is firm, and a road can be icy, so "how muddy" and "how icy" are separate questions |
@@ -122,6 +122,29 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - The demo is now **"calmer than!"** (`samples/calmer-than.gpx`): 787 points with elevation and no times, a 27.8 km loop through the Middlesex Fells, MA. It is **published on purpose**, as a sanitized copy with only the name and track points; the author name and Strava link were stripped. The original stays in `routes/` (git-ignored).
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
+
+## v65: privacy, terms and a check on every pull request (2026-12-24)
+
+**Asked for:** a pass over privacy and legal risk in case the app gets big, with nothing sensitive public, and the same checks on every future build.
+
+- **Pages:** `privacy.html` and `terms.html`, opened in a sheet from Settings (`js/docs.js`), because following a link from the
+  home-screen app would cut off a ride. They're plain pages too. Both say what's true today: change them with the app.
+- **Before the first ride**, one notice: it's a prediction, eyes up, the ride stays on the phone. Once per phone (`dirttype:hello`).
+- **Delete everything** in Settings also removes reports and settings, which Clear saved places keeps.
+- **Leaflet is our own copy** (`vendor/leaflet/`, 1.9.4 from npm, only the source map comment removed). Before, unpkg saw every
+  visitor's IP address and could have changed the app's code.
+- **Content-Security-Policy** in `index.html`: the browser refuses any script from elsewhere and any server not on the list.
+- **Less sent out:** the search's map position is ~1 km instead of ~100 m, and the backup elevation lookup ~10 m instead of ~1 m.
+- **Service rules:** Nominatim forbids search as you type, and the fallback did that when Photon failed. Now it's only asked when you
+  press Search. Typing waits 600 ms instead of 350, and repeated searches are answered from memory. OpenStreetMap,
+  OpenTopoMap and Open-Meteo credits on the map are links, as their licences ask.
+- **`tools/privacy-check.mjs`** runs on GitHub for every pull request, over the whole history. All past versions pass.
+- **Checked, no change needed:** no keys or paid services, so no bills. No personal email in any commit.
+- **Before any ads, subscription or sale:** Open-Meteo needs a paid plan (the soil range uses its historical API, which isn't in the
+  smallest one), and GitHub Pages isn't meant for running a business.
+- **Tested:** all offline checks; in Chromium at phone size with outside servers mocked: the pages, the notice, both delete
+  buttons, search, every service still allowed, a stranger refused, and offline. The privacy check was tried on planted
+  examples of each problem. Not tried on an iPhone, or with the real servers.
 
 ## v64: ⇅ with only one point set (2026-12-22)
 

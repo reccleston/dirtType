@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Where the app may load from and send to; the browser blocks the rest. A new service goes here and in privacy.html (tools/privacy-check.mjs checks both). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.opentopomap.org; connect-src 'self' https://overpass.private.coffee https://overpass.kumi.systems https://tiles.openfreemap.org https://api.open-meteo.com https://historical-forecast-api.open-meteo.com https://sdmdataaccess.sc.egov.usda.gov https://www.mrlc.gov https://s3.amazonaws.com/elevation-tiles-prod/ https://brouter.de https://photon.komoot.io https://nominatim.openstreetmap.org">
   <meta name="theme-color" content="#0e0f11">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -130,8 +132,8 @@
       <div class="row"><label><input id="awakeChk" type="checkbox" checked> Keep the screen on while dirtType is open</label></div>
       <p class="hint" id="awakeHint">The screen still turns off when you lock the phone or switch apps, and comes back on its own when you return. Uses more battery. While GPS is tracking, the screen always stays on, because phones pause GPS when the screen locks. If you do lock it, the ride is kept and recording goes on when you come back; only the part in between is missing.</p>
       <h4>Privacy</h4>
-      <div class="hint">Routes you load or plan are never uploaded, and they're gone when you close the app unless you tap ☆ Save. Saved routes stay on this phone only, until you delete them. Rides you record are kept on this phone only: one in progress until you save or discard it, a saved one until you delete it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only. The button below deletes all of it, your saved routes and rides too.</div>
-      <div class="row"><button id="btnForget">Clear saved places from this phone</button></div>
+      <div class="hint">Routes you load or plan are never uploaded, and they're gone when you close the app unless you tap ☆ Save. Saved routes stay on this phone only, until you delete them. Rides you record are kept on this phone only: one in progress until you save or discard it, a saved one until you delete it. To speed things up, the map, trail data and weather for places you've looked at are kept on this phone only. <b>Clear saved places</b> deletes all of that, your saved routes and rides too. <b>Delete everything</b> also deletes your reports and settings. <a href="privacy.html" data-doc>Your privacy</a> says what the app asks other services for.</div>
+      <div class="row"><button id="btnForget">Clear saved places from this phone</button><button id="btnForgetAll">Delete everything</button></div>
       <details id="testTools" class="test-tools">
         <summary>Test rides</summary>
         <div class="row">
@@ -158,6 +160,7 @@
         </div>
         <p class="hint">Vibration nudges the estimate toward what the ground actually feels like. Shift the slider or add a mud patch to watch it correct the map's prediction.</p>
       </details>
+      <p class="hint"><a href="privacy.html" data-doc>Your privacy</a> · <a href="terms.html" data-doc>Terms and credits</a> · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
       <p id="mapSource" class="app-version"></p>
       <p id="appVersion" class="app-version"></p>
     </aside>
@@ -340,9 +343,25 @@
     <p class="trip-note">Opening it shows the ground as it was that day. Planning it predicts the ground for today.</p>
   </dialog>
 
+  <dialog id="docSheet" aria-label="Privacy and terms">
+    <button type="button" id="docClose" class="icon-btn" title="Close" aria-label="Close">✕</button>
+    <div id="docBody"></div>
+  </dialog>
+
+  <dialog id="helloSheet" aria-labelledby="helloTitle">
+    <h3 id="helloTitle">Before your first ride</h3>
+    <ul class="hello">
+      <li><b>It's a best guess.</b> Mud and ice can surprise the app too, so trust your eyes, signs and closures first.</li>
+      <li><b>Eyes up.</b> Stop before you tap or read the screen.</li>
+      <li><b>Your ride stays on this phone.</b> The app only asks map and weather services about the area around you.</li>
+    </ul>
+    <p class="trip-note"><a href="privacy.html" data-doc>Your privacy</a> · <a href="terms.html" data-doc>Terms and credits</a></p>
+    <div class="trip-btns"><button type="button" id="helloCancel">Not now</button><button type="button" id="helloGo" class="primary" autofocus>Got it, start GPS</button></div>
+  </dialog>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -1,11 +1,13 @@
-// Place and address search: Photon (OSM-based, type-ahead friendly), with Nominatim as backup.
+// Place and address search: Photon (OSM-based, type-ahead friendly), with Nominatim as backup when you press Search.
+// Nominatim forbids searching as you type, and Photon's shared server is for light use: so it waits for a pause
+// in typing, and an answer already fetched isn't asked for again.
 // You can also type coordinates like "47.578, -121.973".
 
 const PHOTON = 'https://photon.komoot.io/api/';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 
 /** Search for places. bias: {lat, lon} to prefer nearby results. Returns [{name, detail, lat, lon, bbox?}] */
-export async function geocode(q, bias = null, signal) {
+export async function geocode(q, bias = null, signal, { typing = false } = {}) {
   const coord = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/);
   if (coord) {
     const lat = +coord[1], lon = +coord[2];
@@ -14,22 +16,24 @@ export async function geocode(q, bias = null, signal) {
   try {
     return await photon(q, bias, signal);
   } catch (e) {
-    if (e.name === 'AbortError') throw e;
+    if (e.name === 'AbortError' || typing) throw e;
     return nominatim(q, signal);
   }
 }
 
+const answers = new Map(); // Photon's answers this visit, by URL
 async function photon(q, bias, signal) {
   const u = new URL(PHOTON);
   u.searchParams.set('q', q);
   u.searchParams.set('limit', '6');
   u.searchParams.set('lang', 'en');
-  if (bias) { u.searchParams.set('lat', bias.lat.toFixed(3)); u.searchParams.set('lon', bias.lon.toFixed(3)); }
+  if (bias) { u.searchParams.set('lat', bias.lat.toFixed(2)); u.searchParams.set('lon', bias.lon.toFixed(2)); } // ~1 km is enough to prefer nearby places
+  if (answers.has(u.href)) return answers.get(u.href);
   const res = await fetch(u, { signal });
   if (!res.ok) throw new Error(`Photon ${res.status}`);
   const j = await res.json();
   const seen = new Set();
-  return j.features.filter((f) => {
+  const places = j.features.filter((f) => {
     // Drop duplicates (e.g. a city as both a point and a boundary)
     const p = f.properties;
     const k = `${p.name}|${p.street}|${p.housenumber}|${p.city}|${p.state}`;
@@ -46,6 +50,8 @@ async function photon(q, bias, signal) {
     const ext = p.extent; // [west, north, east, south]
     return { name, detail: detail || p.osm_value || '', lat, lon, bbox: ext ? [[ext[3], ext[0]], [ext[1], ext[2]]] : null };
   });
+  answers.set(u.href, places);
+  return places;
 }
 
 async function nominatim(q, signal) {
@@ -85,17 +91,17 @@ export function attachSearch(input, list, { onPick, getBias = () => null }) {
     input.blur();
     onPick(r);
   };
-  const run = async (q) => {
+  const run = async (q, typing = false) => {
     ctrl?.abort();
     ctrl = new AbortController();
     list.innerHTML = '<div class="sr-empty">Searching…</div>';
     list.classList.remove('hidden');
     try {
-      results = await geocode(q, getBias(), ctrl.signal);
+      results = await geocode(q, getBias(), ctrl.signal, { typing });
       active = -1;
       render();
     } catch (e) {
-      if (e.name !== 'AbortError') { list.innerHTML = '<div class="sr-empty">Search failed. Check your connection</div>'; }
+      if (e.name !== 'AbortError') { list.innerHTML = `<div class="sr-empty">${typing ? 'Press Search to look it up' : 'Search failed. Check your connection'}</div>`; }
     }
   };
 
@@ -103,7 +109,7 @@ export function attachSearch(input, list, { onPick, getBias = () => null }) {
     clearTimeout(timer);
     const q = input.value.trim();
     if (q.length < 3) { close(); return; }
-    timer = setTimeout(() => run(q), 350);
+    timer = setTimeout(() => run(q, true), 600);
   });
   input.addEventListener('keydown', async (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

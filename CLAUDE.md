@@ -24,6 +24,8 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
   Demo: `samples/replay-demo/` (made by `tools/make-replay-sample.mjs`).
 - `node tools/soil-check.mjs [start] [end] [stations] [--ideas]`: dirt wetness and frozen calls against NOAA USCRN soil
   sensors, weather from Open-Meteo's historical forecast API. Cached in `tools/.cache/`; run it rarely.
+- `node tools/privacy-check.mjs [--history]`: keys, location files, coordinates, emails and undeclared servers. Offline.
+  It also runs on GitHub for every pull request (`.github/workflows/privacy.yml`).
 - Garmin data field: `bike/garmin/README.md`. It needs the Connect IQ SDK and hasn't been compiled yet.
 
 ## Every release
@@ -41,12 +43,18 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 - Routes and GPX files are never uploaded, and are stored on the phone only when the user taps ☆ Save (owner's ask,
   2026-12-21). "Clear saved places" must delete every cached place and every saved route.
 - A removed place-specific request is not to be logged.
+- Run `node tools/privacy-check.mjs --history` before every push. If it finds something, take it out of the commit, not
+  just the file. Don't add to its allowed files without asking the owner.
+- A new outside service, or new data sent to one, needs a line in `privacy.html` and an entry in the
+  Content-Security-Policy in `index.html`, in the same change. No scripts from other sites: keep a copy in `vendor/`.
+- No analytics, ads, accounts or uploads without asking the owner: they change what the law requires.
 
 ## Public servers: be gentle
 
 The app relies on free services: Overpass (private.coffee, kumi.systems), OpenFreeMap, Open-Meteo, AWS
 terrain tiles, USDA soil, MRLC canopy, BRouter, Nominatim and Photon.
 
+- Nominatim forbids searching as you type: only ask it when the user presses Search.
 - Don't contact services that have warned or blocked us unless needed. overpass-api.de banned the dev
   network and was removed. Open-Meteo has sent 429s; it's needed for weather, but leave it out of tests that
   aren't about weather.

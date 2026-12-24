@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#0e0f11">
+  <title>dirtType: your privacy</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="doc-page">
+<p><a href="./">‹ Back to dirtType</a></p>
+<!-- The app shows this <main> in a sheet (js/docs.js). tools/privacy-check.mjs fails if the app contacts a server that isn't in data-hosts here. -->
+<main class="doc">
+  <h2>Your privacy</h2>
+  <p class="muted">In effect from December 24, 2026</p>
+  <p><b>The short version:</b> no account, no ads, no tracking, no cookies. Your rides stay on your phone. dirtType has no server of its own, so the person who makes it can't see where you go.</p>
+
+  <h3>What stays on your phone</h3>
+  <ul>
+    <li>Rides you record (your track, the times, the ground, your notes and answers) and routes you save.</li>
+    <li>Your ground reports, and what the app learned from them.</li>
+    <li>Motion sensor readings, if you turn Vibe on.</li>
+    <li>Your settings, the last place the map showed, and copies of the map, soil and weather data for places you've looked at.</li>
+  </ul>
+  <p>None of this is sent to anyone. It leaves your phone only if you export a file and share it. A ride file shows exactly where you started and stopped, which may be your home, so think before you post one.</p>
+
+  <h3>What the app has to ask for</h3>
+  <p>To draw a map and work out the ground, your phone asks these free public services about an area. Like any website, each one sees your internet address (IP), the web address dirtType is on, and the place you asked about. They don't get your name, your saved rides or your files. When you use live GPS, the areas asked about are the ones around you. What each one does with its logs is up to that service.</p>
+  <ul class="doc-services">
+    <li data-hosts="tile.openstreetmap.org tile.opentopomap.org"><b>Map pictures:</b> <a href="https://osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap</a> or <a href="https://opentopomap.org/about">OpenTopoMap</a>. The map squares on your screen.</li>
+    <li data-hosts="overpass.private.coffee overpass.kumi.systems tiles.openfreemap.org"><b>Trails and roads:</b> Overpass servers run by <a href="https://private.coffee">Private.coffee</a>, or <a href="https://openfreemap.org/privacy/">OpenFreeMap</a>. Squares of about 4 km or smaller.</li>
+    <li data-hosts="api.open-meteo.com historical-forecast-api.open-meteo.com"><b>Weather:</b> <a href="https://open-meteo.com/en/terms">Open-Meteo</a>. A point rounded to about 5 km. If the elevation squares below fail, it's asked for the height of points along your path, to about 10 m. It says it deletes its logs after 90 days.</li>
+    <li data-hosts="sdmdataaccess.sc.egov.usda.gov"><b>Soil:</b> <a href="https://www.usda.gov/privacy-policy">US Department of Agriculture</a>. A point rounded to about 400 m.</li>
+    <li data-hosts="www.mrlc.gov"><b>Tree cover:</b> <a href="https://www.mrlc.gov">MRLC</a>, a group of US agencies. Squares of about 2 km.</li>
+    <li data-hosts="s3.amazonaws.com"><b>Elevation:</b> public data on <a href="https://aws.amazon.com/privacy/">Amazon Web Services</a>. Squares of about 2 km, larger for long routes.</li>
+    <li data-hosts="brouter.de"><b>A→B routes:</b> <a href="https://brouter.de">BRouter</a>. The exact start, end and stops you pick. For a route from home, you can start it at the corner instead.</li>
+    <li data-hosts="photon.komoot.io nominatim.openstreetmap.org"><b>Search:</b> <a href="https://photon.komoot.io">Photon</a> by komoot, with <a href="https://osmfoundation.org/wiki/Privacy_Policy">Nominatim</a> as a backup. What you type, as you type it, and for Photon roughly where the map is (about 1 km).</li>
+    <li data-hosts=""><b>The app itself:</b> <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Pages</a> delivers the app's files and logs visitors' IP addresses for security.</li>
+  </ul>
+  <p>Some of these are outside your country, including in Europe and the United States.</p>
+
+  <h3>Never sold, never tracked</h3>
+  <p>dirtType doesn't sell or share personal information, show ads, or follow you across other websites. No other company's code runs in the app. So it works the same whether or not your browser sends a "Do Not Track" or Global Privacy Control signal.</p>
+
+  <h3>Your choices</h3>
+  <ul>
+    <li><b>See or keep your data:</b> open a ride and tap GPX, or use Settings › Your reports › Export.</li>
+    <li><b>Delete it:</b> delete a single ride or route in Saved, or use Settings › Privacy › Delete everything. It's gone right away, and there's no copy anywhere else for us to delete.</li>
+    <li><b>Location and motion</b> are only used after you say yes, and you can turn them off in your phone's settings. Planning works without them.</li>
+  </ul>
+
+  <h3>Children</h3>
+  <p>dirtType isn't aimed at children under 13, and has no accounts, profiles or chat.</p>
+
+  <h3>Changes and questions</h3>
+  <p>If this changes, the date at the top changes, and the app will tell you about any big change before it starts. Questions: <a href="https://github.com/reccleston/dirtType/issues">open an issue on GitHub</a>. Issues are public, so please leave out your address and ride files.</p>
+</main>
+</body>
+</html>

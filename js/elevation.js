@@ -88,6 +88,7 @@ async function fromTiles(points) {
 }
 
 // ---- Fallback: Open-Meteo elevation API (rate limited, so only for points the tiles couldn't give) ----
+// Four decimals (about 10 m) is plenty for the height, and doesn't hand over your exact track.
 const GRID = 0.0003;
 const apiCache = new Map();
 const keyOf = (p) => `${Math.round(p.lat / GRID)}:${Math.round(p.lon / GRID)}`;
@@ -103,8 +104,8 @@ async function fromApi(points) {
     const chunk = missing.slice(i, i + 100);
     try {
       const u = new URL('https://api.open-meteo.com/v1/elevation');
-      u.searchParams.set('latitude', chunk.map((p) => p.lat.toFixed(5)).join(','));
-      u.searchParams.set('longitude', chunk.map((p) => p.lon.toFixed(5)).join(','));
+      u.searchParams.set('latitude', chunk.map((p) => p.lat.toFixed(4)).join(','));
+      u.searchParams.set('longitude', chunk.map((p) => p.lon.toFixed(4)).join(','));
       const res = await fetch(u);
       if (!res.ok) throw new Error(`elevation ${res.status}`);
       const { elevation } = await res.json();
