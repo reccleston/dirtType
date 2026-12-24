@@ -17,7 +17,9 @@ Open **https://reccleston.github.io/dirtType/** in your phone's browser. There's
 It works anywhere you have signal. The app and the map tiles you've already seen also work offline, and so does
 everything in an area or route you've saved (see "Riding without signal").
 
-**Privacy in the app:** a GPX you load is read on the phone and never uploaded; it's gone when you close the app unless you tap **☆ Save**. Saved routes are kept on the phone only, until you delete them. Rides you record are kept on the phone only: one in progress until you save or discard it, a saved one until you delete it. To look up surfaces and weather, the app sends map coordinates (not the file or its name) to OpenStreetMap's Overpass servers (private.coffee, kumi.systems) or OpenFreeMap, Open-Meteo, AWS terrain tiles, the OSM tile server, USDA soil data and the MRLC tree canopy server; A→B also uses BRouter, and search uses Nominatim and Photon. Map, trail, tree canopy and weather data for places you've viewed are cached on the phone only. **Settings → Privacy → Clear saved places from this phone** deletes them, and your saved routes and rides too (your reports and settings stay).
+**Privacy:** there's no account, no ads, no tracking and no server of ours. Rides, saved routes, reports and GPX files stay on the phone. To draw the map and work out the ground, the app asks free public services about an area; [privacy.html](privacy.html) lists each one and what it's sent. **Settings → Privacy** has two buttons: **Clear saved places** deletes cached maps and weather, saved routes and rides (your reports and settings stay), and **Delete everything** deletes those too. [terms.html](terms.html) has the terms, safety notes and credits. Both open inside the app from Settings.
+
+**No bills:** the app has no API keys and no paid services, so extra users can't run up a charge. The free services do have limits and conditions: Open-Meteo's free tier is for non-commercial use only (no ads or subscriptions), and komoot's Photon, Overpass and BRouter are shared servers meant for light use. Read their terms again before charging money, showing ads, or if the app gets busy.
 
 Personal GPX routes go in `routes/`, which is git-ignored, so they never leave your computer. The only published route is the demo, `samples/calmer-than.gpx`, a copy with the author and Strava metadata removed.
 
@@ -199,6 +201,9 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `js/bikeexport.js` | Bike computer exports: Garmin code and FIT course with terrain cues (`bike/FORMAT.md`) |
 | `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
 | `tools/fit-check.mjs` | Offline check of both bike exports |
+| `privacy.html`, `terms.html`, `js/docs.js` | The privacy and terms pages, and the sheet that shows them in the app |
+| `vendor/leaflet/` | Leaflet 1.9.4 (BSD 2-Clause), unchanged, so no other site's code runs in the app |
+| `tools/privacy-check.mjs` | Looks for keys, location files, coordinates and emails in the code and its history; runs on every pull request |
 | `js/reports.js` | Your reports, and the per-trail corrections learned from them |
 | `tools/ride-replay.mjs` | Replays a Sensor Logger ride through the model and vibration code and compares with your notes |
 | `tools/make-replay-sample.mjs` | Makes the made-up demo ride in `samples/replay-demo/` |

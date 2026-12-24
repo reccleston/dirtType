@@ -1,0 +1,21 @@
+# Runs on every pull request and every push to main. It only reads the code: nothing in the app changes, and nothing is sent anywhere.
+name: Privacy check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  privacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the whole history, since old versions stay public too
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node tools/privacy-check.mjs --history

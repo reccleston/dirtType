@@ -29,6 +29,7 @@ import { listRoutes, loadSavedRoute, saveRoute, deleteRoute, renameRoute, ridePo
 import { gpxRoute, knownWays } from './route.js';
 import { vectorBaseLayer } from './basemap.js';
 import { isWide, isUpright } from './layout.js';
+import { initDocs } from './docs.js';
 
 let offJob = null; // a running "save for offline" download ({ aborted })
 
@@ -54,7 +55,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v64 · 2026-12-22'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v65 · 2026-12-24'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -86,12 +87,15 @@ const map = L.map('map', { zoomControl: false, attributionControl: true }).setVi
 // or fitting a route leaves its ends hidden under the cards.
 if ('ResizeObserver' in window) new ResizeObserver(() => map.invalidateSize({ pan: false })).observe(map.getContainer());
 L.control.zoom({ position: 'topright' }).addTo(map);
+const OSM_CREDIT = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+// The ground colours come from the weather, so its credit (Open-Meteo asks for a link beside its data) stays on the map
+map.attributionControl.addAttribution('<a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>');
 const baseLayers = {
   street: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '© OpenStreetMap contributors',
+    maxZoom: 19, attribution: `© ${OSM_CREDIT}`,
   }),
   topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-    maxZoom: 17, attribution: '© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)',
+    maxZoom: 17, attribution: `© ${OSM_CREDIT}, SRTM | © <a href="https://opentopomap.org" target="_blank" rel="noopener">OpenTopoMap</a> (CC-BY-SA)`,
   }),
   vector: vectorBaseLayer(L), // drawn on the phone; the one "Save for offline" keeps
 };
@@ -843,11 +847,22 @@ setBtn('btnVibe', 'vibe', 'Vibe off');
 $('btnGo').onclick = async () => {
   if (reviewFirst()) return;
   if (state.live) { stopAll(); if (state.route && !state.review) rideRoute({ autoplay: false }); return; }
+  if (!localStorage.getItem('dirttype:hello')) { $('helloSheet').showModal(); return; }
+  startRide();
+};
+function startRide() {
   stopAll();
   resetRide();
   clearTrip();
   startLive(newTrip(ALL.length));
+}
+// Once, before the first ride: it's a prediction, eyes up, and what happens to your location
+$('helloGo').onclick = () => {
+  try { localStorage.setItem('dirttype:hello', '1'); } catch { /* private mode: it asks again next time */ }
+  $('helloSheet').close();
+  startRide();
 };
+$('helloCancel').onclick = () => $('helloSheet').close();
 
 /** Start GPS and record into trip: a new one, or one picked up again after a reload */
 function startLive(trip) {
@@ -1723,22 +1738,24 @@ $('btnClearReports').onclick = () => {
   clearReports(); drawReports(); state.lastRefreshT = 0;
 };
 
-// ---------- Privacy: forget everything about places you've looked at ----------
-$('btnForget').onclick = async () => {
+// ---------- Privacy: forget everything about places you've looked at, or everything there is ----------
+async function forget(all) {
   const rides = (await listRides())?.length, routes = (await listRoutes())?.length;
-  if (!confirm('Clear the saved map, trail data, weather and last map position from this phone?' + (routes ? ` Your ${routes} saved route${routes > 1 ? 's are' : ' is'} deleted too.` : '') + (rides ? ` Your ${rides} saved ride${rides > 1 ? 's are' : ' is'} deleted too; to keep one, open it and save its GPX first.` : '') + (state.live ? ' The ride you are recording is deleted too.' : '') + ' Your reports and settings stay. This cannot be undone.')) return;
+  if (!confirm((all ? 'Delete everything dirtType keeps on this phone: saved map, trail data, weather, reports, what it learned from them, and settings?' : 'Clear the saved map, trail data, weather and last map position from this phone?') + (routes ? ` Your ${routes} saved route${routes > 1 ? 's are' : ' is'} deleted too.` : '') + (rides ? ` Your ${rides} saved ride${rides > 1 ? 's are' : ' is'} deleted too; to keep one, open it and save its GPX first.` : '') + (state.live ? ' The ride you are recording is deleted too.' : '') + (all ? '' : ' Your reports and settings stay.') + ' This cannot be undone.')) return;
   try {
     state.trip = null; // a ride being recorded is place data too: stop saving it
     await clearTrip();
     await new Promise((res) => { const r = indexedDB.deleteDatabase('dirttype'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
     if ('caches' in window) for (const k of await caches.keys()) if (k !== 'dirttype-v' + APP_VERSION.match(/v(\d+)/)[1]) await caches.delete(k);
     // Keep only your reports and settings; everything else is place data (including leftovers from older versions)
-    const keep = /^dirttype:(reports|mode|profile|layer|awake|overpass)$/; // overpass: which map servers are resting (no places)
-    for (const k of Object.keys(localStorage)) if (!keep.test(k)) localStorage.removeItem(k);
-    toast('Cleared. Reloading…');
+    const keep = /^dirttype:(reports|mode|profile|layer|awake|hello|overpass)$/; // overpass: which map servers are resting (no places)
+    for (const k of Object.keys(localStorage)) if (all || !keep.test(k)) localStorage.removeItem(k);
+    toast(all ? 'Deleted. Reloading…' : 'Cleared. Reloading…');
     setTimeout(() => location.reload(), 800);
   } catch (e) { toast("Couldn't clear everything: " + e.message); }
-};
+}
+$('btnForget').onclick = () => forget(false);
+$('btnForgetAll').onclick = () => forget(true);
 
 // ---------- Ride without signal: save an area or the route's corridor ----------
 async function saveOffline(what, points = state.route?.points) {
@@ -2237,4 +2254,5 @@ library.addTab({ id: 'activities', label: 'Activities', render: renderRides });
 // For debugging in the console
 window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console
 
+initDocs();
 findTrip(); // a ride that was cut off: pick it up again

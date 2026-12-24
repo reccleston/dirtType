@@ -669,6 +669,19 @@ button.danger { color: #ff8f86; }
   body.checking .review-bar { position: fixed; left: auto; right: 10px; top: 92px; bottom: auto; width: 380px; }
 }
 
+/* ---- Privacy and terms: a sheet in the app, and pages of their own ---- */
+#docSheet { padding: 12px 6px 14px 18px; width: min(560px, 94vw); }
+#docClose { position: absolute; top: 12px; right: 14px; z-index: 1; }
+#docSheet .doc h2 { padding-right: 48px; }
+#docBody { max-height: calc(100dvh - 9em); overflow-y: auto; overscroll-behavior: contain; padding-right: 12px; }
+.doc { font-size: 15px; line-height: 1.5; }
+.doc h2 { margin: 4px 0 2px; font-size: 21px; }
+.doc h3 { margin: 20px 0 6px; font-size: 16px; }
+.doc p { margin: 8px 0; }
+.doc ul, .hello { margin: 8px 0; padding-left: 20px; }
+.doc li, .hello li { margin: 7px 0; }
+body.doc-page { position: static; overflow: auto; height: auto; max-width: 660px; margin: 0 auto; padding: calc(16px + var(--safe-t)) 18px 40px; }
+
 /* ===== Motion: panels slide, sheets and messages fade =====
    Everything here hangs off .hidden (or a dialog's open), so the code only says what's shown. The display part of each
    transition keeps a thing on screen until it has finished leaving; a browser that can't (iOS before 18) hides it at once.

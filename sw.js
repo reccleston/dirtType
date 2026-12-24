@@ -2,13 +2,12 @@
 // OpenFreeMap vector tiles (the "Offline" background map) are kept here too, and saved areas' copies are read first.
 // Live data (weather, soil, trail map) always goes to the network; the app caches what it needs itself.
 
-const VERSION = 'dirttype-v64';
+const VERSION = 'dirttype-v65';
 const SHELL = [
-  './', 'index.html', 'styles.css', 'manifest.webmanifest', 'samples/calmer-than.gpx', 'icons/icon.svg', 'icons/icon-192.png',
+  './', 'index.html', 'styles.css', 'manifest.webmanifest', 'privacy.html', 'terms.html', 'samples/calmer-than.gpx', 'icons/icon.svg', 'icons/icon-192.png',
   'js/app.js', 'js/assess.js', 'js/canopy.js', 'js/vectortiles.js', 'js/basemap.js', 'js/offline.js', 'js/wave.js', 'js/bikeexport.js', 'bike/wahoo/fitcourse.js', 'js/elevation.js', 'js/explore.js', 'js/geo.js', 'js/lookahead.js', 'js/model.js',
-  'js/osm.js', 'js/reports.js', 'js/review.js', 'js/rides.js', 'js/check.js', 'js/compare.js', 'js/compareui.js', 'js/journal.js', 'js/roadwx.js', 'js/search.js', 'js/route.js', 'js/savedroutes.js', 'js/routeui.js', 'js/heatmap.js', 'js/layout.js', 'js/library.js', 'js/soil.js', 'js/store.js', 'js/strip.js', 'js/tracker.js', 'js/trip.js', 'js/vibration.js', 'js/weather.js',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
-  'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+  'js/osm.js', 'js/reports.js', 'js/review.js', 'js/rides.js', 'js/check.js', 'js/compare.js', 'js/compareui.js', 'js/docs.js', 'js/journal.js', 'js/roadwx.js', 'js/search.js', 'js/route.js', 'js/savedroutes.js', 'js/routeui.js', 'js/heatmap.js', 'js/layout.js', 'js/library.js', 'js/soil.js', 'js/store.js', 'js/strip.js', 'js/tracker.js', 'js/trip.js', 'js/vibration.js', 'js/weather.js',
+  'vendor/leaflet/leaflet.css', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/images/marker-icon.png', 'vendor/leaflet/images/marker-icon-2x.png', 'vendor/leaflet/images/marker-shadow.png',
 ];
 const TILE_CACHE = 'dirttype-tiles';
 const MAX_TILES = 1500;
@@ -63,12 +62,11 @@ self.addEventListener('fetch', (e) => {
   }
 
   // App shell: network first (so edits show up), falling back to cache when offline.
-  if (url.origin === location.origin || url.hostname === 'unpkg.com') {
+  if (url.origin === location.origin) {
     // Own files: revalidate with the server every time (GitHub Pages caches for 10 min otherwise),
     // so a push shows up on the next load and old and new files never mix.
-    const req = url.origin === location.origin ? fetch(e.request.url, { cache: 'no-cache' }) : fetch(e.request);
     e.respondWith(
-      req
+      fetch(e.request.url, { cache: 'no-cache' })
         .then((res) => {
           if (res.ok) caches.open(VERSION).then((c) => c.put(e.request, res.clone()));
           return res;
