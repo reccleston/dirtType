@@ -24,6 +24,7 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
   Demo: `samples/replay-demo/` (made by `tools/make-replay-sample.mjs`).
 - `node tools/soil-check.mjs [start] [end] [stations] [--ideas]`: dirt wetness and frozen calls against NOAA USCRN soil
   sensors, weather from Open-Meteo's historical forecast API. Cached in `tools/.cache/`; run it rarely.
+- `node tools/snow-check.mjs`: when snow on the ground is flagged, on trails and roads, cold and mild days. Offline.
 - `node tools/privacy-check.mjs [--history]`: keys, location files, coordinates, emails and undeclared servers. Offline.
   It also runs on GitHub for every pull request (`.github/workflows/privacy.yml`).
 - Garmin data field: `bike/garmin/README.md`. It needs the Connect IQ SDK and hasn't been compiled yet.

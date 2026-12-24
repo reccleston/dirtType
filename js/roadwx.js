@@ -69,7 +69,7 @@ export function iceAt(series, i, ctx = {}) {
   let s24 = 0, n24 = 0;
   for (let k = Math.max(0, i - 23); k <= i; k++) { s24 += series.hour(k, ctx.elevation).airT; n24++; }
   h.air24 = s24 / n24;
-  const ts = surfaceTemp(h, ctx);
+  let ts = surfaceTemp(h, ctx);
   const block = sunBlock(ctx);
 
   // How wet is the surface? Rain in the last few hours, drying faster on pavement in sun and wind.
@@ -82,6 +82,7 @@ export function iceAt(series, i, ctx = {}) {
   let snowRecent = 0;
   for (let k = i, age = 0; k >= 0 && age < 24; k--, age++) snowRecent += series.hour(k, ctx.elevation).snowfall;
   const snowOnGround = h.snowDepth > 0.02 || snowRecent > 0.5;
+  const lyingSnow = !ctx.paved && h.snowDepth > 0.02; // the weather model still has snow lying here
 
   const why = [];
   let risk = 0, kind = 'none';
@@ -89,8 +90,10 @@ export function iceAt(series, i, ctx = {}) {
     risk = 0.95; kind = 'freezingRain'; why.push('Freezing rain forecast');
   } else if ((SNOW_CODES.has(h.code) || h.snowfall > 0.1) && ts < 1.5) {
     risk = 0.8; kind = 'snow'; why.push(`Snowing (${h.snowfall.toFixed(1)} cm/h)`);
-  } else if (snowOnGround && ts < 1 && (!ctx.paved || snowRecent > 0.5)) {
+  } else if (snowOnGround && (ts < 1 || lyingSnow) && (!ctx.paved || snowRecent > 0.5)) {
     // Trails stay snow-covered. Roads only count as snowy right after fresh snow, before plowing.
+    // The surface estimate is for bare ground, and snow can't get above 0 °C: on a mild day it lies there melting.
+    if (lyingSnow) ts = Math.min(ts, 0);
     risk = ctx.paved ? 0.6 : 0.7; kind = 'snow'; why.push(snowRecent > 0.5 ? `${snowRecent.toFixed(0)} cm fresh snow in 24 h` : `${Math.round(h.snowDepth * 100)} cm snow on the ground`);
   } else if (snowOnGround && ctx.paved && ts <= 0 && meltedRecently(series, i, ctx.elevation)) {
     // Snowbanks melt in the day, run across the road, and refreeze after dark.
