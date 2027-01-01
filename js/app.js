@@ -57,7 +57,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v69 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v70 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -543,6 +543,7 @@ function trimHistory(d) {
 }
 
 function renderSimBar() {
+  document.body.classList.toggle('riding', !!(state.live || state.review || (state.sim && !state.source?.paused))); // the ground card and strip are in use
   const src = state.source;
   const on = state.sim && src instanceof ReplaySource;
   $('rideBar').classList.toggle('hidden', !on);
@@ -879,6 +880,7 @@ $('helloCancel').onclick = () => $('helloSheet').close();
 function startLive(trip) {
   state.live = true;
   state.trip = trip;
+  renderSimBar();
   state.plan = null; lockPlan();
   keepTrip(true);
   setBtn('btnGo', 'stop', 'Stop');
@@ -2193,6 +2195,7 @@ const routeUI = initRoutePanel({
   onShow: (open) => {
     abLabel();
     $('btnAB').classList.toggle('on', open);
+    document.body.classList.toggle('planning', open); // on a phone: more map (styles.css)
     if (open && !isWide()) $('tools').classList.add('hidden');
     renderSimBar(); // the ride bar's ‹ Routes shows only while the panel is closed
   },

@@ -123,6 +123,23 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v70: when to go, and a bigger map while planning (2027-01-01)
+
+**Why:** the goal is planning a good day out, and the app could only answer "how is it if I leave at this hour", up to 2 days ahead.
+
+- **When to go** (`js/besttime.js`, in the route panel): the best daylight hour of each of the next days, with its ground as a small bar, a word
+  (Good, Soft, Mud, Muddy, Icy, Rain) and a star on the best day. It runs the same model for every daylight hour over about 40 stretches.
+  Ice counts most, then sloppy, muddy, soft, as when routes are compared; being close to muddy and rain while you're out count a little.
+  Tapping a day moves the whole panel to it without asking any server, on A→B too. A route with no weather on over 30% of it gets no advice.
+- **Weather:** the same single request now covers 7 days instead of 3 (still one request, free, same place). The leave time goes up to 6 days ahead, and
+  the hour-by-hour picture ends where the forecast does; before, it silently repeated the last hour.
+- **Bigger map on a phone:** with the route panel or Explore open and no ride going, the ground card and the strip step aside. The map was a strip of
+  about 210 px between them.
+- **Not checked:** how good the forecast of the ground itself is several days out. The card says it's less sure after 2 or 3 days.
+
+**Tested:** `tools/besttime-check.mjs` (made-up weeks: rain then drying, frosty mornings, rain until noon, missing weather), and the demo route in
+the app with real weather, on a phone and a wide screen.
+
 ## v69: trails closed to bikes, and more surfaces (2027-01-01)
 
 **Found while overhauling:** the map's "no bikes" was loaded but never used, so Explore could suggest a loop over a closed trail.
