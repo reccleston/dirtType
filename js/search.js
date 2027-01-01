@@ -3,6 +3,8 @@
 // in typing, and an answer already fetched isn't asked for again.
 // You can also type coordinates like "47.578, -121.973".
 
+import { fetchIn } from './net.js';
+
 const PHOTON = 'https://photon.komoot.io/api/';
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search';
 
@@ -29,7 +31,7 @@ async function photon(q, bias, signal) {
   u.searchParams.set('lang', 'en');
   if (bias) { u.searchParams.set('lat', bias.lat.toFixed(2)); u.searchParams.set('lon', bias.lon.toFixed(2)); } // ~1 km is enough to prefer nearby places
   if (answers.has(u.href)) return answers.get(u.href);
-  const res = await fetch(u, { signal });
+  const res = await fetchIn(10000, u, { signal });
   if (!res.ok) throw new Error(`Photon ${res.status}`);
   const j = await res.json();
   const seen = new Set();
@@ -59,7 +61,7 @@ async function nominatim(q, signal) {
   u.searchParams.set('q', q);
   u.searchParams.set('format', 'jsonv2');
   u.searchParams.set('limit', '6');
-  const res = await fetch(u, { signal });
+  const res = await fetchIn(10000, u, { signal });
   if (!res.ok) throw new Error(`Nominatim ${res.status}`);
   const j = await res.json();
   return j.map((r) => ({

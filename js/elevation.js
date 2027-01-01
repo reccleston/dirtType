@@ -3,8 +3,12 @@
 // The service worker keeps the tiles, so elevation works offline for places you've been.
 // If tiles can't be read (network or canvas trouble), it falls back to the Open-Meteo elevation API.
 
+import { fetchIn, resting } from './net.js';
+
 const TILE_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const SIZE = 256;
+// Per tile only, never the whole service: with no signal the tiles already on the phone must still load
+const rest = resting({ fails: Infinity });
 const MAX_TILES = 48; // decoded tiles kept in memory (~256 KB each)
 const tiles = new Map(); // "z/x/y" -> Promise<Float32Array|null>, most recently used last
 
@@ -28,7 +32,7 @@ function zoomFor(points) {
 }
 
 async function decode(z, x, y) {
-  const res = await fetch(TILE_URL(z, x, y));
+  const res = await fetchIn(10000, TILE_URL(z, x, y)); // the service worker answers from the phone when it has it
   if (!res.ok) throw new Error(`terrain tile ${res.status}`);
   const bmp = await createImageBitmap(await res.blob());
   const canvas = typeof OffscreenCanvas !== 'undefined'
@@ -47,7 +51,8 @@ function getTile(z, x, y) {
   const key = `${z}/${x}/${y}`;
   let job = tiles.get(key);
   if (job) { tiles.delete(key); tiles.set(key, job); return job; } // mark as recently used
-  job = decode(z, x, y).catch((e) => { tiles.delete(key); throw e; });
+  if (rest.is(key)) return Promise.reject(new Error('this tile failed a moment ago'));
+  job = decode(z, x, y).then((h) => { rest.ok(key); return h; }, (e) => { tiles.delete(key); rest.fail(key); throw e; });
   tiles.set(key, job);
   while (tiles.size > MAX_TILES) tiles.delete(tiles.keys().next().value);
   return job;
@@ -91,6 +96,7 @@ async function fromTiles(points) {
 // Four decimals (about 10 m) is plenty for the height, and doesn't hand over your exact track.
 const GRID = 0.0003;
 const apiCache = new Map();
+const apiRest = resting();
 const keyOf = (p) => `${Math.round(p.lat / GRID)}:${Math.round(p.lon / GRID)}`;
 
 async function fromApi(points) {
@@ -102,15 +108,18 @@ async function fromApi(points) {
   }
   for (let i = 0; i < missing.length; i += 100) {
     const chunk = missing.slice(i, i + 100);
+    if (apiRest.is('api')) break;
     try {
       const u = new URL('https://api.open-meteo.com/v1/elevation');
       u.searchParams.set('latitude', chunk.map((p) => p.lat.toFixed(4)).join(','));
       u.searchParams.set('longitude', chunk.map((p) => p.lon.toFixed(4)).join(','));
-      const res = await fetch(u);
+      const res = await fetchIn(10000, u);
       if (!res.ok) throw new Error(`elevation ${res.status}`);
       const { elevation } = await res.json();
+      apiRest.ok('api');
       chunk.forEach((p, j) => apiCache.set(keyOf(p), elevation[j]));
     } catch (e) {
+      apiRest.fail('api', e);
       console.warn('elevation lookup failed', e);
     }
   }

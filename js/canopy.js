@@ -8,10 +8,12 @@
 //  - Roads under trees get less sun in the day (stay icy longer) but lose less heat to the sky at night (less frost).
 
 import { idbGet, idbSet } from './store.js';
+import { fetchIn, resting } from './net.js';
 
 const LAYER = 'mrlc_display__nlcd_tcc_conus_2021_v2021-4';
 const CELL = 0.02; // degrees
 const cells = new Map(); // key -> Promise<grid|null>
+const rest = resting();
 let active = 0; const waiting = []; // at most 4 downloads at once, to be kind to the server
 async function slot(fn) {
   if (active >= 4) await new Promise((r) => waiting.push(r));
@@ -45,13 +47,14 @@ function load(lon0, lat0) {
       if (saved !== null) return saved === 'none' ? null : parseGrid(saved);
       try {
         const txt = await slot(async () => {
-          const ctl = new AbortController();
-          const timer = setTimeout(() => ctl.abort(), 8000);
+          if (rest.is(key)) throw new Error('canopy service is resting');
           try {
-            const r = await fetch(url(lon0, lat0), { signal: ctl.signal });
+            const r = await fetchIn(8000, url(lon0, lat0));
             if (!r.ok) throw new Error('canopy ' + r.status);
-            return await r.text();
-          } finally { clearTimeout(timer); }
+            const t = await r.text();
+            rest.ok(key);
+            return t;
+          } catch (e) { rest.fail(key, e); throw e; }
         });
         const g = parseGrid(txt);
         const hasData = g && g.rows.some((row) => row.some((v) => v <= 100));

@@ -3,6 +3,7 @@
 
 import { cumulative, haversine, pointAt } from './geo.js';
 import { nearestWay } from './lookahead.js';
+import { fetchIn } from './net.js';
 
 export const PROFILES = {
   mtb: { label: 'Mountain bike', brouter: 'mtb', speed: 4.5, terrain: true },
@@ -44,8 +45,15 @@ export async function planRoute(a, b, profileKey, signal, alt = 0, vias = [], te
   // Try again twice, gently (2 s, then 5 s), before giving up.
   let res, text;
   for (let attempt = 0; ; attempt++) {
-    res = await fetch(u, { signal });
-    text = await res.text();
+    try {
+      res = await fetchIn(45000, u, { signal });
+      text = await res.text();
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new Error(globalThis.navigator?.onLine === false
+        ? 'No signal. Finding a new route needs a connection; a saved route or a .gpx file works without one.'
+        : "Couldn't reach the routing service. Check your signal and try again.");
+    }
     const busy = res.status === 429 || res.status === 503 || /watchdog|too many|busy|overload/i.test(text.slice(0, 200));
     if (!busy || attempt >= 2) break;
     await new Promise((ok, no) => {

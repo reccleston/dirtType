@@ -9,6 +9,7 @@
 //    in place of the OpenStreetMap or OpenTopoMap pictures, whose tile policies don't allow bulk downloads.
 // Everything here is cleared by "Clear saved places".
 
+import { fetchIn } from './net.js';
 import { ensureArea, tilesIn, graph, isTrail, surfaceInfo } from './osm.js';
 import { getSoil } from './soil.js';
 import { getCanopy, canopyCells } from './canopy.js';
@@ -108,7 +109,7 @@ export async function download(boxes, onProgress = () => {}, signal = { aborted:
   // 4. Elevation tiles (the service worker keeps them; a cached tile costs nothing)
   for (let i = 0; i < p.elev.length; i += 4) {
     if (signal.aborted) return out;
-    const r = await Promise.all(p.elev.slice(i, i + 4).map((u) => fetch(u).then((res) => res.ok && res.blob()).then(Boolean, () => false)));
+    const r = await Promise.all(p.elev.slice(i, i + 4).map((u) => fetchIn(20000, u).then((res) => res.ok && res.blob()).then(Boolean, () => false)));
     out.elev += r.filter(Boolean).length;
     tick('elev', Math.min(p.elev.length, i + 4), p.elev.length);
   }

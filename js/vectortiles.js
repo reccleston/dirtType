@@ -4,6 +4,9 @@
 // Less detail than Overpass: surface is only paved/unpaved, and there are no names or OSM ids.
 // Ways get stable made-up (negative) ids, and junctions are rebuilt by matching coordinates (to ~1 m).
 
+import { fetchIn } from './net.js';
+import { keep } from './store.js';
+
 const TILEJSON = 'https://tiles.openfreemap.org/planet';
 const Z = 14; // the most detailed zoom: every path and track
 let tileUrl = null; // the template changes with each weekly build; read it from the TileJSON (cached a day)
@@ -15,11 +18,11 @@ export async function tileTemplate() {
   if (tileUrl && Date.now() - tileUrl.t < 864e5) return tileUrl.u;
   asking ??= (async () => {
     try {
-      const r = await fetch(TILEJSON);
+      const r = await fetchIn(8000, TILEJSON);
       if (!r.ok) throw new Error('OpenFreeMap ' + r.status);
       const j = await r.json();
       tileUrl = { u: j.tiles[0], t: Date.now() };
-      try { localStorage.setItem(TEMPLATE_KEY, tileUrl.u); } catch { /* private mode */ }
+      keep(TEMPLATE_KEY, tileUrl.u);
     } catch (e) {
       const last = tileUrl?.u || localStorage.getItem(TEMPLATE_KEY);
       if (!last) throw e;
@@ -192,15 +195,10 @@ function loadZ14(tx, ty) {
   if (!z14.has(key)) {
     z14.set(key, (async () => {
       const url = (await template()).replace('{z}', Z).replace('{x}', tx).replace('{y}', ty);
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 20000);
-      let buf;
-      try {
-        const r = await fetch(url, { signal: ctl.signal });
-        if (r.status === 204 || r.status === 404) return { nodes: [], ways: [] }; // empty (sea, desert)
-        if (!r.ok) throw new Error('OpenFreeMap ' + r.status);
-        buf = await r.arrayBuffer();
-      } finally { clearTimeout(timer); }
+      const r = await fetchIn(20000, url);
+      if (r.status === 204 || r.status === 404) return { nodes: [], ways: [] }; // empty (sea, desert)
+      if (!r.ok) throw new Error('OpenFreeMap ' + r.status);
+      const buf = await r.arrayBuffer();
       const { extent, features } = decodeLayer(buf, 'transportation');
       const n = 2 ** Z;
       const toLL = ([x, y]) => {

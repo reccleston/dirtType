@@ -2,6 +2,7 @@
 
 import { haversine } from './geo.js';
 import { ROAD_INDEX } from './model.js';
+import { keep } from './store.js';
 
 // level: 0..4 dirt ladder, 5 = road, or 'icy' (a hazard flag, not a ground type)
 
@@ -53,7 +54,7 @@ export function clearReports() {
 
 let version = 0; // bumped on every change, so trail corrections recompute
 function saveAll(all) {
-  localStorage.setItem(KEY, JSON.stringify(all));
+  if (!keep(KEY, JSON.stringify(all))) console.warn("Couldn't keep the report on this phone: its storage is full or off");
   version++;
 }
 

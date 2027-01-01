@@ -194,6 +194,8 @@ dialog .cancel { width: 100%; margin-top: 10px; }
   box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 8px 24px rgba(0,0,0,.5); max-width: 90vw; text-align: center;
   pointer-events: none; /* a tap goes to the map under it */
 }
+.toast.tappable { pointer-events: auto; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.toast.tappable.hidden { pointer-events: none; }
 
 /* ---- Search ---- */
 #searchBar {
