@@ -11,6 +11,7 @@
 // No road or trail names yet.
 
 import { decodeLayers, tileTemplate } from './vectortiles.js';
+import { fetchIn } from './net.js';
 
 export const SAVED_CACHE = 'dirttype-basemap'; // also named in sw.js
 export const MAX_AGE = 30 * 864e5; // also in sw.js
@@ -33,7 +34,7 @@ function getTile(z, x, y) {
   const k = `${z}/${x}/${y}`;
   if (decoded.has(k)) { const p = decoded.get(k); decoded.delete(k); decoded.set(k, p); return p; } // keep recent last
   const p = (async () => {
-    const r = await fetch(await tileUrl(z, x, y)); // the service worker answers from the caches first
+    const r = await fetchIn(20000, await tileUrl(z, x, y)); // the service worker answers from the caches first
     if (r.status === 204 || r.status === 404) return null;
     if (!r.ok) throw new Error('OpenFreeMap ' + r.status);
     return decodeLayers(await r.arrayBuffer(), LAYERS);
@@ -242,7 +243,7 @@ export async function saveBasemapTile(z, x, y) {
   const saved = await caches.open(SAVED_CACHE);
   const have = await saved.match(key);
   if (have && Date.now() - +(have.headers.get('x-saved') || 0) < MAX_AGE) return true;
-  const r = await fetch(await tileUrl(z, x, y));
+  const r = await fetchIn(20000, await tileUrl(z, x, y));
   if (!r.ok && r.status !== 404) return false;
   const empty = r.status === 204 || r.status === 404;
   await saved.put(key, new Response(empty ? null : await r.blob(), {

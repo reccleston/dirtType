@@ -123,6 +123,30 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v67: works on a weak signal (2027-01-01)
+
+**Asked for:** an overhaul of every part of the app. This is the first part: what happens when the signal is poor.
+
+- **Opens from the phone.** The service worker asked the network first for each of the app's ~50 files, with no time limit. Now the
+  files on the phone are used and a new version is downloaded in the background. Opening with 3 s per request: 30.7 s before,
+  0.1 s after. All files come from one version, never a mix: an install with an old file in it is refused and tried again later.
+- **New versions** (`js/update.js`): just after opening, with nothing touched, the page switches by itself. Otherwise a message offers
+  it, and the next opening has it anyway. Never during a ride, a route on screen or an open question.
+- **Seen maps are really kept.** README said so, but the map asks for its pictures as plain images, which the service worker can't
+  check, so none were kept (32 loaded, 0 kept). It now asks for them as readable files. After 30 days a tile is refreshed
+  in the background while the old one shows. Terrain never changes and isn't asked for twice.
+- **No service can hold up the app** (`js/net.js`): every request has a time limit that covers the whole answer, and a service that
+  doesn't answer, or fails three times in a row, is left alone for a minute, then longer (up to 15). Before, a silent soil service left
+  a route on "Checking soil and weather…" forever; now the result comes after about 17 s without soil. The signal coming back ends every rest.
+- **Full storage:** soil lookups make room for your reports and settings. Before, a full storage could lose a report.
+- **Leave time:** an app left open for days predicted for a leave time in the past. It moves to the next hour, unless you picked a past time.
+- **Also:** A→B without signal says so; Clear saved places keeps the Road / Dirt switch, as it promised; modules load at once on the first visit.
+- **Checks:** `tools/check-all.mjs` runs every offline check, also on GitHub for each pull request. New: `tools/net-check.mjs`, and
+  `tools/app-files-check.mjs` (same version in both places, no file missing from the service worker's list).
+
+**Tested:** in Chromium as an iPhone 14 with the service worker on, outside services mocked. Not tried on a real iPhone.
+On localhost and home-network addresses files still come from the disk first, so edits show up at once.
+
 ## v65: privacy, terms and a check on every pull request (2026-12-24)
 
 **Asked for:** a pass over privacy and legal risk in case the app gets big, with nothing sensitive public, and the same checks on every future build.

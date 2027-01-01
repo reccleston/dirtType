@@ -11,6 +11,8 @@ import { cellColor } from './heatmap.js';
 import { riskWindows, fmtWindow, fmtHour, ICE_KINDS } from './roadwx.js';
 import { ALL, ROAD_INDEX, ICE, priorDist, fuse, summarize, fuseHazard, hasHazard } from './model.js';
 import { MotionSensor, VibrationAnalyzer, SurfaceSense, liveEstimate, simulatedRms } from './vibration.js';
+import { keep } from './store.js';
+import { initUpdates } from './update.js';
 import { addReport, noteModel, trailsLearned, loadReports, removeReports, clearReports, exportReports } from './reports.js';
 import { newTrip, saveTrip, loadTrip, clearTrip, tripGpx, rideFromGpx } from './trip.js';
 import { listRides, loadRide, saveRide, deleteRide } from './rides.js';
@@ -55,7 +57,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v65 · 2026-12-24'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v67 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -1606,7 +1608,7 @@ if (!('wakeLock' in navigator)) {
 }
 $('awakeChk').onchange = () => {
   awakePref = $('awakeChk').checked;
-  localStorage.setItem('dirttype:awake', awakePref ? 'on' : 'off');
+  keep('dirttype:awake', awakePref ? 'on' : 'off');
   keepAwake();
 };
 
@@ -1617,7 +1619,7 @@ function renderMode() {
 renderMode();
 $('btnMode').onclick = () => {
   state.mode = state.mode === 'bike' ? 'hike' : 'bike';
-  localStorage.setItem('dirttype:mode', state.mode);
+  keep('dirttype:mode', state.mode);
   state.vibe.analyzer.reset(); state.vibe.sense.reset();
   renderMode();
 };
@@ -1748,8 +1750,8 @@ async function forget(all) {
     await new Promise((res) => { const r = indexedDB.deleteDatabase('dirttype'); r.onsuccess = r.onerror = r.onblocked = () => res(); });
     if ('caches' in window) for (const k of await caches.keys()) if (k !== 'dirttype-v' + APP_VERSION.match(/v(\d+)/)[1]) await caches.delete(k);
     // Keep only your reports and settings; everything else is place data (including leftovers from older versions)
-    const keep = /^dirttype:(reports|mode|profile|layer|awake|hello|overpass)$/; // overpass: which map servers are resting (no places)
-    for (const k of Object.keys(localStorage)) if (all || !keep.test(k)) localStorage.removeItem(k);
+    const stays = /^dirttype:(reports|mode|profile|terrain|layer|awake|hello|overpass)$/; // overpass: which map servers are resting (no places)
+    for (const k of Object.keys(localStorage)) if (all || !stays.test(k)) localStorage.removeItem(k);
     toast(all ? 'Deleted. Reloading…' : 'Cleared. Reloading…');
     setTimeout(() => location.reload(), 800);
   } catch (e) { toast("Couldn't clear everything: " + e.message); }
@@ -2024,9 +2026,12 @@ async function goHome() {
 }
 
 // As-of date
-const maxDate = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-$('asOf').max = maxDate;
-$('asOf').min = new Date(Date.now() - 85 * 864e5).toISOString().slice(0, 16);
+function asOfLimits() { // the app can stay open for days, so these move along
+  $('asOf').max = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  $('asOf').min = new Date(Date.now() - 85 * 864e5).toISOString().slice(0, 16);
+}
+asOfLimits();
+$('asOf').addEventListener('focus', asOfLimits);
 $('asOf').onchange = () => {
   const v = $('asOf').value;
   state.asOf = v ? new Date(v) : null;
@@ -2068,19 +2073,22 @@ $('layerSel').onchange = () => {
   layerName = $('layerSel').value;
   baseLayers[layerName].addTo(map);
   if (layerName === 'vector' && map.hasLayer(gapFill)) map.removeLayer(gapFill);
-  localStorage.setItem('dirttype:layer', layerName);
+  keep('dirttype:layer', layerName);
 };
 
 // ---------- Helpers ----------
 let toastTimer;
-function toast(msg) {
+/** tap: what a tap on the message does (without it, a tap goes to the map under it) */
+function toast(msg, { tap = null, ms = 3500 } = {}) {
   const t = $('toast');
+  t.onclick = tap;
+  t.classList.toggle('tappable', !!tap);
   t.textContent = msg; t.classList.remove('hidden');
   // Sit just above the Trail ahead graph so it never covers the ride controls or the graph you're dragging.
   const sw = $('stripWrap').getBoundingClientRect();
   t.style.bottom = sw.height && isUpright() ? `${Math.round(innerHeight - sw.top + 10)}px` : ''; // sideways and wide: the strip is in the side column
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), ms);
 }
 function mapMsg(msg) {
   const m = $('mapMsg');
@@ -2091,20 +2099,23 @@ function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 window.addEventListener('resize', () => renderNow(shiftedChunks()));
 
 // Start from a useful place: last position, or the demo area.
-const last = JSON.parse(localStorage.getItem('dirttype:lastView') || 'null');
-if (last) map.setView([last.lat, last.lon], last.z);
+let last = null;
+try { last = JSON.parse(localStorage.getItem('dirttype:lastView') || 'null'); } catch { /* unreadable: start at the demo area */ }
+if (Number.isFinite(last?.lat) && Number.isFinite(last?.lon)) map.setView([last.lat, last.lon], last.z);
 else map.setView([42.445, -71.1], 13); // Middlesex Fells, MA
 const homeView = { center: map.getCenter(), zoom: map.getZoom() }; // where Clear takes you back to (when your location isn't known)
 map.on('moveend', () => {
   const c = map.getCenter();
-  localStorage.setItem('dirttype:lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: map.getZoom() }));
+  keep('dirttype:lastView', JSON.stringify({ lat: c.lat, lon: c.lng, z: map.getZoom() }));
 });
 
 if (new URLSearchParams(location.search).has('demo')) loadDemoRoute();
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
+initUpdates({
+  // Recording, a route or ride on screen, or a question waiting: never reload over it
+  busy: () => !!(state.live || state.sim || state.route || state.review || state.trip || document.querySelector('dialog[open]')),
+  offer: (reload) => toast('New version ready. Tap here to switch', { tap: reload, ms: 12000 }),
+});
 
 // ---------- Search and A→B ----------
 const bias = () => { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; };

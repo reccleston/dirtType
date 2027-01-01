@@ -1,9 +1,13 @@
 // USDA Soil Data Access (SSURGO): surface soil texture and drainage at a point.
 // US only. Outside the US, or if the service is down, returns null and the model leans on other inputs.
 
+import { fetchIn, resting } from './net.js';
+import { keep } from './store.js';
+
 const URL_SDA = 'https://SDMDataAccess.sc.egov.usda.gov/Tabular/post.rest';
 const GRID = 0.004; // ~400 m
 const mem = new Map();
+const rest = resting(); // a silent or failing service is left alone for a while; the model works without soil
 const soilListeners = new Set();
 /** Called whenever a new soil lookup finishes (so screens drawn without it can refresh). */
 export const onSoilArrived = (fn) => soilListeners.add(fn);
@@ -17,11 +21,11 @@ export function getSoil(p) {
     try { cached = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
     const job = cached !== null
       ? Promise.resolve(cached.v)
-      : query(y, x).then((v) => {
-          try { localStorage.setItem(key, JSON.stringify({ v })); } catch {}
+      : query(key, y, x).then((v) => {
+          keep(key, JSON.stringify({ v }));
           setTimeout(() => soilListeners.forEach((fn) => fn()), 0);
           return v;
-        }).catch((e) => { mem.delete(key); console.warn('soil lookup failed', e); return null; });
+        }).catch((e) => { mem.delete(key); if (e !== RESTING) console.warn('soil lookup failed', e); return null; });
     mem.set(key, job);
   }
   return mem.get(key);
@@ -30,11 +34,20 @@ export function getSoil(p) {
 // The soil service is slow-ish, so run at most 4 lookups at once.
 let running = 0;
 const waiting = [];
-async function query(lat, lon) {
+const RESTING = new Error('soil service is resting');
+async function query(key, lat, lon) {
+  if (rest.is(key)) throw RESTING;
   if (running >= 4) await new Promise((r) => waiting.push(r));
   running++;
-  try { return await runQuery(lat, lon); }
-  finally { running--; waiting.shift()?.(); }
+  try {
+    if (rest.is(key)) throw RESTING; // it stopped answering while this one waited its turn
+    const v = await runQuery(lat, lon);
+    rest.ok(key);
+    return v;
+  } catch (e) {
+    if (e !== RESTING) rest.fail(key, e);
+    throw e;
+  } finally { running--; waiting.shift()?.(); }
 }
 
 async function runQuery(lat, lon) {
@@ -46,7 +59,7 @@ async function runQuery(lat, lon) {
     JOIN chorizon h ON h.cokey = c.cokey
     WHERE h.hzdept_r = 0
     ORDER BY c.comppct_r DESC`;
-  const res = await fetch(URL_SDA, {
+  const res = await fetchIn(12000, URL_SDA, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ format: 'JSON+COLUMNNAME', query: sql }),

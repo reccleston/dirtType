@@ -14,6 +14,7 @@ import { fmtDist, fmtEle, cumulative, slice, nearestOnPolyline } from './geo.js'
 import { garminCode, fitCourse, tcxCourse, gpxCourse } from './bikeexport.js';
 import { isUpright } from './layout.js';
 import { saveRoute, cutSegs, setGround, groundOf, compareGround, SAME } from './savedroutes.js';
+import { keep } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const HOURS = 24;
@@ -27,7 +28,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   // Profile choices
   $('rpProfile').innerHTML = Object.entries(PROFILES).map(([k, p]) => `<option value="${k}">${p.label}</option>`).join('');
   $('rpProfile').value = localStorage.getItem('dirttype:profile') || 'mtb';
-  $('rpProfile').onchange = () => { localStorage.setItem('dirttype:profile', $('rpProfile').value); modeUi(); };
+  $('rpProfile').onchange = () => { keep('dirttype:profile', $('rpProfile').value); modeUi(); };
 
   // ---- Road / Dirt switch: three road-heavy routes, or three that look for dirt ----
   const terrainOn = () => !st.gpx && !!PROFILES[$('rpProfile').value]?.terrain;
@@ -42,7 +43,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function setTerrain(m) {
     if (m === st.terrain) return;
     st.terrain = m;
-    localStorage.setItem('dirttype:terrain', m);
+    keep('dirttype:terrain', m);
     modeUi();
     if (st.res && !st.gpx && st.A && st.B) analyze(); // already showing routes: swap to the other set (reused if seen before)
   }
@@ -131,11 +132,19 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   // Departure time
   const localIso = (t) => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  $('rpDepart').value = localIso(Math.ceil(Date.now() / 3600e3) * 3600e3);
-  $('rpDepart').max = localIso(Date.now() + 2 * 864e5);
-  $('rpDepart').min = localIso(Date.now() - 80 * 864e5);
+  const nextHour = () => localIso(Math.ceil(Date.now() / 3600e3) * 3600e3);
+  let pastPicked = false; // you chose a time gone by on purpose ("what would it have said")
+  /** Keep the leave time sensible in an app that stays open for days: one that has gone by moves to the next hour. */
+  function departNow({ past = false } = {}) {
+    $('rpDepart').max = localIso(Date.now() + 2 * 864e5);
+    $('rpDepart').min = localIso(Date.now() - 80 * 864e5);
+    if (!past) pastPicked = false;
+    if (!pastPicked && !(new Date($('rpDepart').value).getTime() > Date.now() - 60e3)) $('rpDepart').value = nextHour();
+  }
+  $('rpDepart').value = nextHour();
+  departNow();
 
-  $('rpGo').onclick = () => analyze();
+  $('rpGo').onclick = () => { departNow({ past: true }); analyze(); };
 
   async function analyze({ fit = true } = {}) {
     if (!st.gpx && (!st.A || !st.B)) { toast('Set both A and B first'); return; }
@@ -178,7 +187,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       status(`Checking ${Math.ceil(route.length / chunk)} stretches…`);
       const chunks = await assessPath(route, {
         time: depart, asOf, chunk, tagsAt: route.tagsAt, etaAt: route.etaAt,
-        hours: HOURS, timelineStart: start, onProgress: status, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
+        hours: HOURS, timelineStart: start, onProgress: status, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: 25000,
       });
       // Other ways round (A→B on a routed profile): BRouter's alternatives, one request at a time.
       // With the rider's own stops, their route is compared with the original options (kept from before, if still valid).
@@ -194,7 +203,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
             if (have.some((a) => sameRoute(a.route, r))) return;
             const ch = await assessPath(r, {
               time: depart, asOf, chunk: Math.max(50, Math.ceil(r.length / 200 / 10) * 10), tagsAt: r.tagsAt, etaAt: r.etaAt,
-              hours: HOURS, timelineStart: start, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: Infinity,
+              hours: HOURS, timelineStart: start, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: 25000,
             });
             have.push({ route: r, chunks: ch });
           } catch (e) {
@@ -712,6 +721,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   // Open and close
   function open() {
+    if (!st.res) departNow({ past: true });
     $('routePanel').classList.remove('hidden');
     onShow?.(true);
     if (!st.A && !st.gpx) {
@@ -771,8 +781,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     newsUi();
     if (PROFILES[profile]) $('rpProfile').value = profile; // the way you travelled when you saved it
     // Loading a route is about going from now on: a leave time that has gone by moves up to the next hour
-    if (new Date($('rpDepart').value).getTime() < Date.now()) $('rpDepart').value = localIso(Math.ceil(Date.now() / 3600e3) * 3600e3);
-    $('rpDepart').max = localIso(Date.now() + 2 * 864e5);
+    departNow();
     const gpx = st.gpx = { name, points, ways, ride, edited }; st.full = null; st.seg = null; st.segPicking = null; st.explored = null;
     $('routePanel').classList.add('gpx');
     $('rpSeg').classList.remove('hidden');
@@ -786,7 +795,10 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   // Travel mode and departure time re-run the analysis by themselves for a GPX (there's no Analyze button)
   $('rpProfile').addEventListener('change', () => { if (st.gpx) analyze(); });
-  $('rpDepart').addEventListener('change', () => { if (st.gpx) analyze(); });
+  $('rpDepart').addEventListener('change', () => {
+    pastPicked = new Date($('rpDepart').value).getTime() < Date.now() - 60e3;
+    if (st.gpx) analyze();
+  });
 
   function segUi() {
     const full = st.full?.route;

@@ -3,6 +3,7 @@
 // (about 6.5 °C colder per 1000 m higher), so a pass can freeze while the valley stays wet.
 
 import { idbGet, idbSet } from './store.js';
+import { fetchIn, resting } from './net.js';
 
 const GRID = 0.05;
 const LAPSE = 0.0065; // °C per meter
@@ -13,6 +14,7 @@ const cache = new Map(); // key -> { t, job }
 // After Open-Meteo says "too many requests", don't ask again for a minute: fail fast so the estimate
 // goes ahead without weather (it says so and widens its spread) instead of every check waiting ~30 s.
 let blockedUntil = 0;
+const rest = resting({ key: 30e3 }); // other failures (no answer, server trouble): a cell waits 30 s, the service a minute or more
 const VARS = [
   'precipitation', 'soil_moisture_0_to_1cm', 'soil_moisture_1_to_3cm', 'soil_moisture_3_to_9cm',
   'soil_temperature_0cm', 'soil_temperature_6cm', 'temperature_2m', 'et0_fao_evapotranspiration',
@@ -101,7 +103,7 @@ async function fetchClimate(cell, lat, lon) {
   u.searchParams.set('timezone', 'GMT');
   u.searchParams.set('start_date', ymd(new Date(Date.now() - 367 * 864e5)));
   u.searchParams.set('end_date', ymd(new Date(Date.now() - 2 * 864e5)));
-  const res = await fetch(u);
+  const res = await fetchIn(40000, u); // a whole year: slow on a weak signal, and nothing waits for it
   if (res.status === 429) blockedUntil = Date.now() + 60e3;
   if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);
   const h = (await res.json()).hourly;
@@ -118,7 +120,9 @@ async function loadSeries(key, lat, lon, asOf) {
   const settled = asOf && Date.now() - asOf > 5 * 864e5;
   if (saved && (settled || Date.now() - saved.t < FRESH)) return toSeries(saved.d);
   try {
-    const d = await fetchSeries(lat, lon, asOf);
+    if (Date.now() < blockedUntil || rest.is(key)) throw new Error('the weather service said no a moment ago');
+    let d;
+    try { d = await fetchSeries(lat, lon, asOf); rest.ok(key); } catch (e) { rest.fail(key, e); throw e; }
     idbSet('wx:' + key, { t: Date.now(), d }).catch(() => {});
     return toSeries(d);
   } catch (e) {
@@ -166,7 +170,7 @@ export async function prefetchWeather(cells) {
     u.searchParams.set('past_days', '6');
     u.searchParams.set('forecast_days', '3');
     if (Date.now() < blockedUntil) throw new Error('the weather service is busy; try again in a minute');
-    const res = await fetch(u);
+    const res = await fetchIn(30000, u);
     if (res.status === 429) { blockedUntil = Date.now() + 60e3; throw new Error('the weather service is busy; try again in a minute'); }
     if (!res.ok) throw new Error(`weather ${res.status}`);
     let j = await res.json();
@@ -197,10 +201,10 @@ async function fetchSeries(lat, lon, asOf) {
     u.searchParams.set('forecast_days', '3');
   }
   if (Date.now() < blockedUntil) throw new Error('Open-Meteo: rate limited, waiting');
-  let res = await fetch(u);
+  let res = await fetchIn(15000, u);
   if (res.status === 429) { // one short retry (per-minute limits clear quickly), then back off for a minute
     await new Promise((r) => setTimeout(r, 2000));
-    res = await fetch(u);
+    res = await fetchIn(15000, u);
     if (res.status === 429) blockedUntil = Date.now() + 60e3;
   }
   if (!res.ok) throw new Error(`Open-Meteo ${res.status}`);

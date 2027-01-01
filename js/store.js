@@ -1,6 +1,20 @@
 // Tiny IndexedDB key-value store: caches too big for localStorage (trail map tiles), the ride being recorded,
 // and what you save yourself (list entries under 'routes:<id>' and 'rides:<id>', the points apart under 'route:<id>' and 'ride:<id>').
 
+/**
+ * Put text in localStorage without ever throwing (it's small, about 5 MB, and can be off in private mode). When it's
+ * full, the soil lookups make room: they can be asked for again, your reports and settings can't. True when stored.
+ */
+export function keep(key, text) {
+  try { localStorage.setItem(key, text); return true; } catch { /* full, or not allowed */ }
+  if (key.startsWith('soil:')) return false;
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('soil:')) localStorage.removeItem(k);
+    localStorage.setItem(key, text);
+    return true;
+  } catch { return false; }
+}
+
 let dbp = null;
 function db() {
   if (!dbp) {

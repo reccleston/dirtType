@@ -195,11 +195,15 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `js/soil.js` | USDA Soil Data Access lookups |
 | `js/weather.js` | Open-Meteo weather and soil moisture, saved on the device for an hour; each cell's year of 3–9 cm soil moisture (its usual range), saved for good |
 | `js/elevation.js` | Elevation for slope and shade, from AWS Terrain Tiles (cached offline) |
+| `js/net.js` | Time limits for every outside request, and leaving a failing service alone for a while (offline check: `node tools/net-check.mjs`) |
+| `js/update.js` | Switching to a new version without interrupting anything |
 | `js/offline.js` | Save an area or a route corridor for riding without signal |
 | `js/basemap.js` | The Offline-ready background map: OpenFreeMap vector tiles drawn on the phone, and saving them |
 | `js/explore.js` | Exploring off an uploaded route: a new way through tapped points (on trails, or on the route to leave and rejoin it), cutting the stretch it replaces |
 | `js/bikeexport.js` | Bike computer exports: Garmin code and FIT course with terrain cues (`bike/FORMAT.md`) |
 | `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
+| `tools/check-all.mjs` | Runs every offline check; also runs on every pull request |
+| `tools/app-files-check.mjs` | Checks that the version matches everywhere and no file is missing from the service worker's list |
 | `tools/fit-check.mjs` | Offline check of both bike exports |
 | `privacy.html`, `terms.html`, `js/docs.js` | The privacy and terms pages, and the sheet that shows them in the app |
 | `vendor/leaflet/` | Leaflet 1.9.4 (BSD 2-Clause), unchanged, so no other site's code runs in the app |

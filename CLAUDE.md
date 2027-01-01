@@ -10,6 +10,7 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 ## Run and check
 
 - `node serve.mjs`, then http://localhost:5173. HTTPS on port 5174 is for a phone on the same Wi-Fi.
+- `node tools/check-all.mjs`: every offline check below at once. Also runs on GitHub for every pull request.
 - `node tools/surface-check.mjs`: pavement or dirt (vibration on a ride, neighbouring ways when planning). Offline.
 - `node tools/trip-check.mjs`: the ride kept on the phone while recording (saving in blocks, GPX gaps). Offline.
 - `node tools/review-check.mjs`: looking back over a recorded ride (stretches, map lines, gaps). Offline.
@@ -30,7 +31,8 @@ Start with `README.md` (what it does), then `PROJECT_LOG.md` (every decision and
 
 ## Every release
 
-- Bump `APP_VERSION` in `js/app.js` and `VERSION` in `sw.js` together. Add any new JS file to `SHELL` in `sw.js`.
+- Bump `APP_VERSION` in `js/app.js` and `VERSION` in `sw.js` together. Add any new JS file to `SHELL` in `sw.js` and to the
+  preload list in `index.html` (`node tools/app-files-check.mjs` checks both). Outside requests go through `fetchIn` in `js/net.js`.
 - Update `README.md` and add a `PROJECT_LOG.md` entry: what changed, why, and what was tested.
 - Commits use the GitHub noreply address that is already in `git config`. Pushing to `main` deploys.
 - Don't push until the owner says to. Commit locally and push in larger batches when asked, and say what isn't
