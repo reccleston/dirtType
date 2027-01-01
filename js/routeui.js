@@ -75,7 +75,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     $(which === 'A' ? 'inA' : 'inB').value = place.name;
     if (st.markers[which]) st.markers[which].setLatLng([place.lat, place.lon]);
     else {
-      st.markers[which] = L.marker([place.lat, place.lon], { icon: pinIcon(which), draggable: true, zIndexOffset: 900 }).addTo(map);
+      st.markers[which] = L.marker([place.lat, place.lon], { icon: pinIcon(which), draggable: true, zIndexOffset: 900, title: which === 'A' ? 'Start (drag to move)' : 'End (drag to move)' }).addTo(map);
       st.markers[which].on('dragend', (e) => {
         const ll = e.target.getLatLng();
         setPoint(which, { lat: ll.lat, lon: ll.lng, name: `Pin ${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)}` }, { silent: true });
@@ -685,7 +685,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function drawVias() {
     viaLayer.clearLayers();
     st.vias.forEach((v, k) => {
-      const m = L.marker([v.lat, v.lon], { icon: viaIcon(k + 1), draggable: true, zIndexOffset: 950 }).addTo(viaLayer);
+      const m = L.marker([v.lat, v.lon], { icon: viaIcon(k + 1), draggable: true, zIndexOffset: 950, title: `Stop ${k + 1} (drag to move)` }).addTo(viaLayer);
       m.bindPopup(`<b>Stop ${k + 1}</b><br><small>Drag to move it.</small><br><button class="via-remove" data-k="${k}">Remove this stop</button>`);
       m.on('dragend', (e) => {
         const ll = e.target.getLatLng();
@@ -950,7 +950,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   function pin(which, p) {
     if (st.markers[which]) { st.markers[which].setLatLng([p.lat, p.lon]); return; }
-    const m = L.marker([p.lat, p.lon], { icon: pinIcon(which), draggable: true, zIndexOffset: 900 }).addTo(map);
+    const m = L.marker([p.lat, p.lon], { icon: pinIcon(which), draggable: true, zIndexOffset: 900, title: which === 'A' ? 'Start (drag to move)' : 'End (drag to move)' }).addTo(map);
     m.on('dragend', () => {
       if (!st.seg) return;
       const prev = which === 'A' ? st.seg.d0 : st.seg.d1;

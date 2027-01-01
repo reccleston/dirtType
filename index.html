@@ -61,7 +61,8 @@
 </head>
 <body>
   <div id="app">
-    <section id="now" class="card">
+    <h1 class="sr-only">dirtType</h1>
+    <section id="now" class="card" aria-label="The ground where you are">
       <div class="now-top">
         <div id="badge" class="badge">—</div>
         <div class="now-text">
@@ -75,7 +76,7 @@
       </div>
       <div id="hazard" class="hazard hidden"></div>
       <div id="outlook" class="outlook hidden"></div>
-      <div id="dist" class="dist" aria-label="Probability of each condition"></div>
+      <div id="dist" class="dist" role="img" aria-label="Probability of each condition"></div>
       <div id="vibeLine" class="vibe-line hidden"></div>
       <div id="aheadNote" class="ahead-note hidden"></div>
       <details id="why">
@@ -104,11 +105,11 @@
           <div class="check-foot"><label><input id="checkIcy" type="checkbox"> ❄︎ Icy or frozen too</label><button id="checkUnsure">Not sure</button></div>
         </div>
       </div>
-      <div id="mapMsg" class="map-msg hidden"></div>
+      <div id="mapMsg" class="map-msg hidden" role="status"></div>
       <button id="recenter" class="fab hidden" title="Follow my position">◎</button>
     </main>
 
-    <section id="stripWrap" class="card">
+    <section id="stripWrap" class="card" aria-label="Trail ahead">
       <div class="strip-head"><span id="stripTitle">Trail ahead</span><span id="stripMeta"></span></div>
       <div id="rideBar" class="ride-bar hidden">
         <button id="simRoutes" class="hidden" title="Back to the route options, to compare them" aria-label="Back to the routes"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -118,7 +119,7 @@
         <button id="simSpeed" class="speed-chip" title="Rider speed: tap to go faster">5×</button>
         <button id="simEnd" title="End the test ride">✕</button>
       </div>
-      <canvas id="strip"></canvas>
+      <canvas id="strip" role="img" aria-label="The ground along the trail ahead"></canvas>
       <div id="legend" class="legend"></div>
       <div id="reviewBox" class="review-box hidden">
         <div class="review-head"><b id="reviewStats"></b><button id="reviewMore" title="Distance on each type of ground, and your answers">Details</button><button id="reviewDone" class="hidden" title="Close this ride and go back to the map">Close ride</button></div>
@@ -248,7 +249,7 @@
     </div>
     <div id="rpModeNote" class="mode-note hidden"></div>
     <button id="rpGo" class="primary wide">Analyze terrain</button>
-    <div id="rpStatus" class="hint hidden"></div>
+    <div id="rpStatus" class="hint hidden" role="status"></div>
     <div id="rpResults" class="hidden">
       <div id="rpAlts" class="rp-alts hidden"></div>
       <div id="rpEdit" class="rp-edit hidden">
@@ -267,9 +268,9 @@
       <div id="rpBans" class="ice-card ban-card hidden"></div>
       <div id="rpIce" class="ice-card hidden"></div>
       <div class="strip-head"><span>Along the route, when you get there</span><span id="rpStripMeta"></span></div>
-      <canvas id="rpStrip" class="rp-strip"></canvas>
+      <canvas id="rpStrip" class="rp-strip" role="img" aria-label="The ground along the route. The list under Stretches says the same in words"></canvas>
       <div class="strip-head"><span>Every point, hour by hour (white line = you)</span><span>tap an hour to leave then</span></div>
-      <canvas id="rpHeat" class="rp-heat"></canvas>
+      <canvas id="rpHeat" class="rp-heat" role="img" aria-label="The ground along the route for each hour. Use Leave above to look at another time"></canvas>
       <div id="rpHover" class="hint rp-hover"></div>
       <h4>Stretches</h4>
       <ol id="rpSegments" class="segments"></ol>
@@ -404,7 +405,7 @@
     <div class="trip-btns"><button type="button" id="helloCancel">Not now</button><button type="button" id="helloGo" class="primary" autofocus>Got it, start GPS</button></div>
   </dialog>
 
-  <div id="toast" class="toast hidden"></div>
+  <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
   <script type="module" src="js/app.js"></script>

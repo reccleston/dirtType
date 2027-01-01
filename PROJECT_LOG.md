@@ -123,6 +123,18 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v72: a calmer first screen, and better for screen readers (2027-01-01)
+
+**Last part of the overhaul.** A check with axe-core (accessibility rules) and a look at every screen on two phone sizes, sideways and wide.
+
+- **Just opened:** the empty graph, "Why?" and the empty Trail ahead strip are hidden until there's something in them, so the map is about twice as tall.
+- **Screen readers:** the map's markers and the three graphs have names, and messages and loading steps are read out. The app has a title and named parts.
+- **Thumbs:** "Why?" and the links in the ice and no-bikes cards have more room to tap. Short messages no longer wrap halfway across the screen.
+- No contrast problems were found. What's left from axe is the order of heading sizes, which changes nothing in use.
+
+**Tested:** start, live GPS, stop, save and questions, with Reduce Motion off and on; a real A→B with two routes; small, normal and sideways phones and a
+wide screen; and v67's weak-signal tests again on this version. In Chromium as an iPhone, not on a real one.
+
 ## v71: a scorecard for the predictions (2027-01-01)
 
 **Why:** the goal is a tool that can check itself without only agreeing with itself. The locked predictions and blind answers were there since v53,

@@ -58,7 +58,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v71 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v72 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -391,7 +391,7 @@ function updateHere() {
 const scrub = { active: false, lastSeek: 0, pending: null, timer: null, pointer: null };
 
 function makeYouMarker(fix) {
-  youMarker = L.marker([fix.lat, fix.lon], { icon: youIcon(fix.heading), zIndexOffset: 1000 }).addTo(map);
+  youMarker = L.marker([fix.lat, fix.lon], { icon: youIcon(fix.heading), zIndexOffset: 1000, title: 'You', keyboard: false }).addTo(map);
 }
 
 // ---------- Smooth test ride ----------
@@ -544,6 +544,7 @@ function trimHistory(d) {
 }
 
 function renderSimBar() {
+  document.body.classList.toggle('idle', !(state.live || state.sim || state.review || state.route)); // nothing to show yet
   document.body.classList.toggle('riding', !!(state.live || state.review || (state.sim && !state.source?.paused))); // the ground card and strip are in use
   const src = state.source;
   const on = state.sim && src instanceof ReplaySource;
@@ -2138,7 +2139,7 @@ function showPlace(place) {
   state.follow = false;
   if (state.live || state.sim) $('recenter').classList.remove('hidden');
   if (placeMarker) map.removeLayer(placeMarker);
-  placeMarker = L.marker([place.lat, place.lon]).addTo(map);
+  placeMarker = L.marker([place.lat, place.lon], { title: place.name, alt: place.name }).addTo(map);
   const div = document.createElement('div');
   div.className = 'place-pop';
   div.innerHTML = `<b>${esc(place.name)}</b><br><small>${esc(place.detail || '')}</small><br>` +
@@ -2300,6 +2301,7 @@ library.addTab({
 });
 
 // For debugging in the console
+renderSimBar();
 window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console
 
 initDocs();
