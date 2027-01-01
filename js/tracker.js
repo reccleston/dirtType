@@ -3,6 +3,32 @@
 
 import { haversine, bearing, cumulative, pointAt } from './geo.js';
 
+/**
+ * Distance covered from GPS fixes. Adding up the steps between fixes counts the GPS wobble too: in a test, 10 minutes
+ * standing still added 0.9 km, and a slow climb measured double. GPS's own speed comes from the radio signal and hardly wobbles,
+ * so that gives the distance when the phone has it. Without it, a step only counts once it's clearly more than
+ * the wobble. add(fix) returns the metres to add; drop() forgets where it was (after a stretch that wasn't recorded).
+ */
+export class Odometer {
+  constructor() { this.drop(); }
+  drop() { this.at = null; this.prev = null; }
+  add(fix) {
+    const { at, prev } = this;
+    this.prev = fix;
+    if (!at) { this.at = fix; return 0; }
+    const d = haversine(at, fix), dt = (fix.t - prev.t) / 1000;
+    const wobble = Math.max(8, Math.min(40, fix.accuracy || 10));
+    if (fix.measured != null && prev.measured != null && dt > 0 && dt <= 5) {
+      const v = (fix.measured + prev.measured) / 2;
+      if (v >= 0.5) { this.at = fix; return v * dt; }
+      // Standing still by its own account. Believe the position only if it has clearly moved on.
+      if (d < 3 * wobble) return 0;
+    } else if (d < wobble) return 0;
+    this.at = fix;
+    return d < 300 ? d : 0; // a jump isn't distance you covered
+  }
+}
+
 export class LiveSource {
   constructor(onFix, onError) {
     this.onFix = onFix; this.onError = onError; this.prev = null; this.id = null;
@@ -13,6 +39,7 @@ export class LiveSource {
       (pos) => {
         const c = pos.coords;
         const fix = { lat: c.latitude, lon: c.longitude, accuracy: c.accuracy, t: pos.timestamp, speed: c.speed, heading: c.heading, alt: c.altitude };
+        if (c.speed != null && c.speed >= 0) fix.measured = c.speed; // GPS's own speed (not worked out from positions): see Odometer
         // Fill in speed and heading when the browser doesn't provide them.
         if (this.prev) {
           const d = haversine(this.prev, fix), dt = (fix.t - this.prev.t) / 1000;

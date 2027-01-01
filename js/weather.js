@@ -253,9 +253,10 @@ export class Series {
   }
 
   index(t) {
-    let i = this.times.findIndex((x) => x > t) - 1;
-    if (i < 0) i = this.times[0] > t ? 0 : this.times.length - 1;
-    return i;
+    if (!(this.times[0] <= t)) return 0;
+    let lo = 0, hi = this.times.length - 1; // the last hour that has started by t
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (this.times[m] <= t) lo = m; else hi = m - 1; }
+    return lo;
   }
 
   /** Raw values for one hour, corrected for elevation */
