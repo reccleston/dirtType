@@ -18,6 +18,7 @@ import { newTrip, saveTrip, loadTrip, clearTrip, tripGpx, rideFromGpx } from './
 import { listRides, loadRide, saveRide, deleteRide } from './rides.js';
 import { dayFrom, dayText, groundText } from './journal.js';
 import { LockedPlan, mapPrediction, conditionsOf, lockedAt, pickAsks, saidOn, saidAt, learnable, conditionsAt } from './check.js';
+import { answersOf, score, words as scoreWords } from './scorecard.js';
 import { LiveSource, ReplaySource, Odometer, parseGpx } from './tracker.js';
 import { drawStrip, eleAlong } from './strip.js';
 import { drawDistWave } from './wave.js';
@@ -57,7 +58,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v70 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v71 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -2273,6 +2274,30 @@ async function routeAction(btn, r) {
   }
 }
 library.addTab({ id: 'activities', label: 'Activities', render: renderRides });
+// How often the prediction was right, from your answers after rides (js/scorecard.js)
+library.addTab({
+  id: 'score', label: 'Scorecard',
+  async render(el) {
+    const list = await listRides();
+    if (!list) { el.innerHTML = `<p class="lib-empty">Couldn't read your saved rides. Close dirtType and open it again.</p>`; return; }
+    const answers = [];
+    for (const r of list) if (r.answers) { const t = await loadRide(r.id); if (t) answers.push(...answersOf(t)); } // one at a time: rides are big
+    const s = score(answers), { head, lines } = scoreWords(s);
+    const tag = (i) => `<b style="color:${ALL[i].color}">${ALL[i].label}</b>`;
+    el.innerHTML = `<div class="score-head"><b>${esc(head)}</b><small>what it expected, against what you said before seeing it</small></div>` +
+      `<ul class="score-lines">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` +
+      (s.misses.length ? `<h4>Latest misses</h4><ul class="lib-list">${s.misses.map((m) => `<li><button type="button" class="lib-open" data-ride="${m.ride}"><span class="lib-text"><span>You said ${tag(m.said)}, it expected ${tag(m.best)} (${Math.round(m.sure * 100)}%)</span>` +
+        `<small>${esc([m.name, new Date(m.t).toLocaleDateString([], { month: 'short', day: 'numeric' })].filter(Boolean).join(' · '))}</small></span></button></li>`).join('')}</ul>` : '') +
+      '<p class="muted small">Worked out on this phone from your saved rides, and sent nowhere.</p>';
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-ride]');
+      if (!b) return;
+      const t = await loadRide(+b.dataset.ride);
+      if (!t) { toast("Couldn't open that ride"); return; }
+      openRide(t, 'saved');
+    };
+  },
+});
 
 // For debugging in the console
 window.dirtType = { state, map, routeUI, onFix }; // handles for testing from the console

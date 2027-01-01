@@ -635,6 +635,11 @@ body.exploring #stripWrap { display: none; }
 .lib-text { min-width: 0; display: grid; gap: 1px; }
 .lib-text b, .lib-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-text small { color: var(--muted); font-size: 12.5px; }
+.score-head { display: grid; gap: 2px; margin: 4px 2px 8px; }
+.score-head b { font-size: 24px; letter-spacing: -0.01em; }
+.score-head small { color: var(--muted); font-size: 12.5px; }
+.score-lines { margin: 0 0 12px; padding-left: 18px; font-size: 14px; }
+.score-lines li { margin: 5px 0; }
 .lib-more { width: 44px; height: 44px; padding: 0; flex: none; }
 /* Rename and delete fold away under their row (inert = folded). Both rows move together, so the sheet keeps its height when
    one closes as another opens. Also with Reduce Motion: it's a small move, and without it the list jumps. */

@@ -123,6 +123,20 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v71: a scorecard for the predictions (2027-01-01)
+
+**Why:** the goal is a tool that can check itself without only agreeing with itself. The locked predictions and blind answers were there since v53,
+but nothing added them up. (Planned 2026-12-21, done as part of the overhaul.)
+
+- **Scorecard** is a third tab in Saved (`js/scorecard.js`): how often the locked prediction matched what you said before seeing it.
+- **Only the stretch picked at random on each ride counts.** The others are picked for being hard, so they're listed apart.
+- **It doesn't flatter itself:** under 10 random answers there's no percentage; above, it gives the range the real figure could be in, compares with always
+  guessing your usual ground, and says when it's too sure of itself or leans wet or dry. Pavement for dirt is never "one step off".
+- Ice warnings are counted as there, missed or false. The latest misses open their ride.
+- Worked out on the phone from saved rides. Nothing is stored or sent, and no prediction changes because of it.
+
+**Tested:** `tools/score-check.mjs` and made-up rides in the app. There are no real answers in it yet.
+
 ## v70: when to go, and a bigger map while planning (2027-01-01)
 
 **Why:** the goal is planning a good day out, and the app could only answer "how is it if I leave at this hour", up to 2 days ahead.
