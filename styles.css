@@ -272,6 +272,8 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .bd-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
 .ice-card { margin: 10px 0 6px; padding: 10px 12px; border-radius: 10px; background: #12202f; border: 1px solid #2c4d6e; font-size: 13.5px; }
 .ice-card.ok { background: #18201a; border-color: #34503a; }
+.ice-card.ban-card { background: #2b1917; border-color: #6e3a33; }
+.ban-card a { color: #ffb3a8; }
 .ice-card ul { margin: 6px 0; padding-left: 18px; }
 .ice-card li { margin: 3px 0; }
 .ice-card a { color: #9fc5e8; }
@@ -310,6 +312,7 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
   grid-column: 1 / -1;
   background: repeating-linear-gradient(135deg, rgba(190,225,255,.35) 0 6px, transparent 6px 12px), #2b5f91 !important;
 }
+.pop-ban { color: #ff9a8d; }
 .pop-ice { margin: 2px 0 4px; padding: 3px 7px; border-radius: 6px; background: #142a40; color: #d9ecff; display: inline-block; }
 .ice-inline { color: #a9d4ff; font-weight: 700; }
 

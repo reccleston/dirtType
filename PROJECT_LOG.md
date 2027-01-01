@@ -123,6 +123,20 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v69: trails closed to bikes, and more surfaces (2027-01-01)
+
+**Found while overhauling:** the map's "no bikes" was loaded but never used, so Explore could suggest a loop over a closed trail.
+
+- **No bikes** (`allowed` in `js/osm.js`): `bicycle=no` or `dismount`; in Hike, `foot=no`. A trail that doesn't say counts as open, because most don't say.
+- **Explore:** closed trails are thin red dots instead of blue and are never suggested. Joining a trail to the route keeps off them unless only a
+  short bit connects it. Tapping one still adds it, as every tap does, and says the map has it closed.
+- **A route** over at least 100 m of closed trail gets a red card listing where; a tapped trail says it in its popup. Both call it what the map
+  says, since it can be wrong. Matching your position prefers the way next to it where you may ride.
+- **Surfaces:** 20 more map values are read instead of guessed (cobbles, chipseal, brick, mulch, shells…), and a mix like `dirt;gravel` is averaged.
+- **Fixed:** the quick check that skips far-away ways on an Explore tap compared the wrong number, so it never skipped its own preparation.
+
+**Tested:** `explore-check` and `surface-check` got cases for all of this. In the app, on the demo route with made-up closures.
+
 ## v68: honest distance, and long rides stay light (2027-01-01)
 
 **Found while overhauling:** the distance was the sum of every step between GPS fixes, so it counted the GPS wobble too.

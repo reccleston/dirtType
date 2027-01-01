@@ -91,6 +91,26 @@ ok(near(first.lat, at(500, 0).lat, 1e-5) && near(last.lon, at(900, 0).lon, 2e-5)
   ok(sg.length === new Set(sg.map((x) => `${Math.round(x.loop.a0 / 150)}:${Math.round(x.loop.a1 / 150)}`)).size, 'no two suggestions are the same loop');
 }
 
+// Where bikes aren't allowed: a shortcut with bicycle=no is left alone when there's another way, and never suggested
+{
+  const { allowed } = await import('../js/osm.js');
+  const can = (t) => allowed(t);
+  const pts = graph.ways.get(1).nodes.map((n) => graph.nodes.get(n)), road = { points: pts, cum: cumulative(pts) };
+  const isDirt = (t) => t.surface === 'dirt';
+  const box = { s: at(0, -500).lat, n: at(0, 2500).lat, w: at(-500, 0).lon, e: at(4000, 0).lon };
+  const top = graph.ways.get(3), was = top.tags;
+  const before = await suggestLoops(graph, road, { box, isDirt, can });
+  top.tags = { ...was, bicycle: 'no' };
+  const after = await suggestLoops(graph, road, { box, isDirt, can });
+  ok(before.some((x) => x.loop.wayIds.has(3)) && !after.some((x) => x.loop.wayIds.has(3)), 'a loop over a trail closed to bikes is no longer suggested');
+  const hike = await suggestLoops(graph, road, { box, isDirt, can: (t) => allowed(t, 'hike') });
+  ok(hike.some((x) => x.loop.wayIds.has(3)), 'on foot the same trail is still suggested');
+  const bike = findLoop(graph, road, at(500, 150), graph.ways.get(2), { can });
+  ok(!bike.error, 'a trail whose only way on is closed can still be joined (walking a bit, or out and back)');
+  top.tags = was;
+  ok(allowed({ bicycle: 'designated' }) && allowed({}) && !allowed({ bicycle: 'dismount' }) && allowed({ foot: 'no' }) && !allowed({ foot: 'no' }, 'hike'), 'only a plain "no" or "dismount" counts as closed');
+}
+
 
 // 2. The route with the loop in it
 const pts = spliceLoop(route.points, route.cum, l1);

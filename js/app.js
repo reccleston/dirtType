@@ -1,6 +1,6 @@
 // dirtType: what's the ground like here, and what's coming up?
 
-import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay, graph, mapSourceStatus } from './osm.js';
+import { ensureArea, onGraphChange, mapLoadingAt, blendOffWay, graph, allowed, mapSourceStatus } from './osm.js';
 import { onSoilArrived } from './soil.js';
 import { onSoilClimateArrived } from './weather.js';
 import { matchPosition, traceAhead, nearestWay, bestWayFor, onAnyWay, RouteFollower } from './lookahead.js';
@@ -57,7 +57,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v68 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v69 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -775,6 +775,7 @@ function popupHtml(a) {
   return `<b style="color:${s.level.color}">${s.level.label}</b> · ${Math.round(s.confidence * 100)}% sure<br>` + hz +
     `${esc([a.surface.name, a.surface.label].filter(Boolean).join(' · '))}` +
     (a.surface.difficulty ? ` · difficulty ${esc(a.surface.difficulty)}` : '') + '<br>' +
+    (a.tags && !allowed(a.tags, state.mode) ? `<b class="pop-ban">⛔︎ ${state.mode === 'hike' ? 'No walking' : 'No bikes'} here, the map says</b><br>` : '') +
     `<small>${a.prior.reasons.slice(1).map(esc).join('<br>')}</small>` +
     tagsHtml(a.tags) +
     (a.soil?.name ? `<br><small>Soil: ${esc(a.soil.name)}</small>` : '') +
@@ -785,7 +786,7 @@ function popupHtml(a) {
 /** The raw OpenStreetMap tags behind the guess, so a wrong call can be traced (and fixed on OSM). */
 function tagsHtml(tags) {
   if (!tags) return '';
-  const keys = ['highway', 'footway', 'surface', 'tracktype', 'smoothness', 'lit', 'bridge', 'tunnel'];
+  const keys = ['highway', 'footway', 'surface', 'tracktype', 'smoothness', 'lit', 'bridge', 'tunnel', 'bicycle', 'foot'];
   const kv = keys.filter((k) => tags[k]).map((k) => `${k}=${tags[k]}`);
   if (!tags.surface && tags.highway !== 'none') kv.push('surface not mapped');
   return kv.length ? `<br><small class="osm-tags">${tags._via ? 'OSM via OpenFreeMap (simplified)' : 'OSM'}: ${esc(kv.join(' · '))}</small>` : '';

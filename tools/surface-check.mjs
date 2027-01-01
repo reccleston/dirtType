@@ -115,6 +115,17 @@ ok(r.slice(30).filter((b) => b === ROAD_INDEX).length >= 10, 'starting on dirt, 
 r = ride([...rep(40, [street, PAVE]), ...rep(12, [untaggedStreet, DIRT])], 'hike');
 ok(r.every((b) => b === ROAD_INDEX), 'hike mode leaves pavement-or-not to the map');
 
+// ---------------------------------------------------------------- surface values
+{
+  const row = (surface) => surfaceInfo({ highway: 'path', surface });
+  ok(row('cobblestone').paved && row('chipseal').paved && row('bricks').paved, 'cobbles, chipseal and brick read as paved');
+  ok(!row('mulch').paved && row('shells').known, 'mulch and shells are known, and not paved');
+  const mix = row('dirt;gravel');
+  ok(mix.known && mix.label === 'Dirt and gravel' && mix.susceptibility > 0.3 && mix.susceptibility < 0.75, `a mix is averaged: ${mix.label}, ${mix.susceptibility}`);
+  ok(Math.abs(row('asphalt;dirt').pavedProb - 0.485) < 0.01, 'half asphalt, half dirt: about even');
+  ok(!row('constructor').known && !row('something new').known, 'an unknown value reads as untagged');
+}
+
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);
 

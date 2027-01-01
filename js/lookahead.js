@@ -1,6 +1,6 @@
 // Figure out which trail you're on, and trace where it goes next.
 
-import { graph, onGraphChange, wayPoints, onWayProb } from './osm.js';
+import { graph, onGraphChange, wayPoints, onWayProb, allowed } from './osm.js';
 import { projectOnSegment, bearing, angleDiff, haversine, cumulative, pointAt, nearestOnPolyline } from './geo.js';
 
 // ---- Spatial index of way segments (grid of ~100 m cells) ----
@@ -56,6 +56,7 @@ const ROADS = /^(motorway|trunk|primary|secondary|tertiary|unclassified|resident
  */
 export function classPenalty(tags, mode = 'bike') {
   const hw = tags.highway || '';
+  if (!allowed(tags, mode)) return 10; // you're more likely on the one beside it where you may ride
   if (mode === 'hike') return ROADS.test(hw) ? 3 : 0;
   if (hw === 'footway') return /^(sidewalk|crossing)$/.test(tags.footway || '') || !tags.surface ? 12 : 6;
   if (hw === 'steps') return 25;
