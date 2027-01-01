@@ -55,7 +55,9 @@ export function nearRoute(idx, points, cum, p) {
 
 const BUSY = /^(primary|secondary|trunk)(_link)?$/;
 /** Cost per meter: plain distance, but keep off busy roads when a trail or quiet street does the same job. */
-function costFactor(tags = {}) {
+const WALK = 6; // where you may not ride: only a short bit, when there's no other way
+function costFactor(tags = {}, can = null) {
+  if (can && !can(tags)) return WALK;
   if (BUSY.test(tags.highway || '')) return 1.6;
   if (tags.highway === 'tertiary') return 1.2;
   return 1;
@@ -151,7 +153,7 @@ export function gapLinks(graph) {
  * One leg: from the tapped spot through one end of its stretch of trail, out along mapped ways until it meets the route.
  * Returns the places it can meet the route: [{ node, cost, len, at: {dist, along, point}, path: [nodeIds from start] }].
  */
-function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, avoid = null } = {}) {
+function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, avoid = null, can = null } = {}) {
   const best = new Map(), len = new Map(), prev = new Map();
   const heap = new Heap();
   for (const s of starts) {
@@ -176,7 +178,7 @@ function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, a
     for (const wid of node.ways) {
       const way = graph.ways.get(wid);
       if (!way) continue;
-      const f = costFactor(way.tags);
+      const f = costFactor(way.tags, can);
       for (let i = 0; i < way.nodes.length; i++) {
         if (way.nodes[i] !== n) continue;
         for (const j of [i - 1, i + 1]) {
@@ -206,13 +208,14 @@ function leg(graph, starts, banned, hitRoute, maxLen, { max = 60, used = null, a
 /**
  * The route through the tapped way: it leaves the route, rides the way, and rejoins the route, cutting what it bypasses
  * (a small loop for a trail off the route, a shortcut for a road between two parts of it; out and back on a dead end).
+ * can(tags): may you ride there? Ways where you may not are only used for a short bit when nothing else joins up.
  * route: { points, cum, idx? }; tap: {lat, lon}; way: the mapped way under the tap (osm.js graph).
  * The loop leaves the route at `a0` (meters along it), rides the detour and rejoins at `a1` (a0 ≤ a1);
  * the route between a0 and a1 is what the loop skips.
  * Returns { detour: points from the route at a0 to the route at a1, a0, a1, length, skipped, spur, tap, wayIds, dirt }
  * or { error: 'onRoute' | 'noWay' | 'noTrail' }.
  */
-export function findLoop(graph, route, tap, way, { maxLeg = 5000, join = JOIN, onRoute = ON_ROUTE, isDirt = null } = {}) {
+export function findLoop(graph, route, tap, way, { maxLeg = 5000, join = JOIN, onRoute = ON_ROUTE, isDirt = null, can = null } = {}) {
   const { points, cum } = route;
   const idx = route.idx || routeIndex(points);
   const seg = snapToWay(graph, way, tap);
@@ -224,8 +227,8 @@ export function findLoop(graph, route, tap, way, { maxLeg = 5000, join = JOIN, o
   const hitRoute = (n) => { const r = nearRoute(idx, points, cum, n); return r && r.dist <= join ? r : null; };
   const banned = new Set([edgeKey(seg.a.id, seg.b.id)]); // each leg leaves the tapped spot its own way
   const dA = haversine(P, seg.a), dB = haversine(P, seg.b);
-  const legA = leg(graph, [{ id: seg.a.id, cost: dA * costFactor(way.tags), len: dA }], banned, hitRoute, maxLeg);
-  const legB = leg(graph, [{ id: seg.b.id, cost: dB * costFactor(way.tags), len: dB }], banned, hitRoute, maxLeg);
+  const legA = leg(graph, [{ id: seg.a.id, cost: dA * costFactor(way.tags), len: dA }], banned, hitRoute, maxLeg, { can });
+  const legB = leg(graph, [{ id: seg.b.id, cost: dB * costFactor(way.tags), len: dB }], banned, hitRoute, maxLeg, { can });
 
   // Through: out on one leg, back on the other, cutting the bit of route between where they meet it
   const total = cum[cum.length - 1];
@@ -279,7 +282,7 @@ function pathDirt(graph, ids, isDirt) {
  * smallest loop, and the loops are ranked by new dirt, less a little for each extra meter of riding.
  * Runs in slices so the map stays smooth; stop() returning true abandons it. Resolves to [{ loop, score, newDirt }].
  */
-export async function suggestLoops(graph, route, { box, isDirt, isCandidate = isDirt, max = 3, stop = () => false, slice: n = 8 } = {}) {
+export async function suggestLoops(graph, route, { box, isDirt, isCandidate = isDirt, max = 3, stop = () => false, slice: n = 8, can = () => true } = {}) {
   const { points, cum } = route;
   const idx = route.idx || (route.idx = routeIndex(points));
   // Coarse distance to the route: its points every ~60 m, in ~1 km cells
@@ -298,7 +301,7 @@ export async function suggestLoops(graph, route, { box, isDirt, isCandidate = is
   };
   const cands = [];
   for (const w of graph.ways.values()) {
-    if (!isCandidate(w.tags)) continue;
+    if (!isCandidate(w.tags) || !can(w.tags)) continue;
     const mid = graph.nodes.get(w.nodes[w.nodes.length >> 1]);
     if (!mid || mid.lat < box.s || mid.lat > box.n || mid.lon < box.w || mid.lon > box.e) continue;
     const d = routeDist(mid);
@@ -312,8 +315,8 @@ export async function suggestLoops(graph, route, { box, isDirt, isCandidate = is
     if (i % n === 0) { await new Promise((r) => setTimeout(r, 0)); if (stop()) return null; }
     const { w, mid } = cands[i];
     if (seenWays.has(w.id)) continue; // already on a loop found from another trail
-    const loop = findLoop(graph, { points, cum, idx }, mid, w, { maxLeg: 3000, isDirt });
-    if (loop.error) continue;
+    const loop = findLoop(graph, { points, cum, idx }, mid, w, { maxLeg: 3000, isDirt, can });
+    if (loop.error || [...loop.wayIds].some((id) => graph.ways.has(id) && !can(graph.ways.get(id).tags))) continue;
     for (const id of loop.wayIds) seenWays.add(id);
     const newDirt = loop.dirt;
     const extra = Math.max(0, loop.length - loop.skipped);
@@ -384,7 +387,7 @@ export function routePasses(route, p, tol = ON_ROUTE) {
  * stops: [{ p, way }]. A single point off the route is findLoop. Same result shape as findLoop.
  */
 export function findLoopVia(graph, route, stops, opts = {}) {
-  const { maxLeg = 5000, join = JOIN } = opts;
+  const { maxLeg = 5000, join = JOIN, can = null } = opts;
   const { points, cum } = route;
   const idx = route.idx || (route.idx = routeIndex(points));
   const segs = stops.map((s) => snapToWay(graph, s.way, s.p));
@@ -421,7 +424,7 @@ export function findLoopVia(graph, route, stops, opts = {}) {
     const g = segs[k], h = segs[k + 1];
     if (g.a.id === h.a.id && g.b.id === h.b.id) { middle.push([h.p]); continue; } // same stretch of trail
     const ends = new Set([h.a.id, h.b.id]);
-    const r = leg(graph, startsOf(g), new Set(), (q) => (ends.has(q.id) ? {} : null), maxLeg * 2, { max: 1, used, avoid })[0];
+    const r = leg(graph, startsOf(g), new Set(), (q) => (ends.has(q.id) ? {} : null), maxLeg * 2, { max: 1, used, avoid, can })[0];
     if (!r) return { error: 'noLink', stop: k + 1 };
     for (let i = 0; i + 1 < r.path.length; i++) used.add(edgeKey(r.path[i], r.path[i + 1]));
     middle.push([...nodePts(r.path), h.p]);
@@ -429,8 +432,8 @@ export function findLoopVia(graph, route, stops, opts = {}) {
   // The ends: on the route already, or the legs to the route that take it through the new way (see joinCost)
   const hitRoute = (q) => { const r = nearRoute(idx, points, cum, q); return r && r.dist <= join ? r : null; };
   const fixed = (pass) => [{ cost: 0, path: [], at: pass }];
-  const first = cut ? fixed(cut.x) : onFirst ? passes[0].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[0]), new Set(), hitRoute, maxLeg, { used });
-  const last = cut ? fixed(cut.y) : onLast ? passes[n - 1].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[n - 1]), new Set(), hitRoute, maxLeg, { used });
+  const first = cut ? fixed(cut.x) : onFirst ? passes[0].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[0]), new Set(), hitRoute, maxLeg, { used, can });
+  const last = cut ? fixed(cut.y) : onLast ? passes[n - 1].map((q) => fixed(q)[0]) : leg(graph, startsOf(segs[n - 1]), new Set(), hitRoute, maxLeg, { used, can });
   let pick = null;
   for (const x of first) for (const y of last) {
     const loop = cut ? 0 : joinCost(x, y, cum[cum.length - 1]);

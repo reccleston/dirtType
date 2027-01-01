@@ -271,6 +271,9 @@ export const wayPoints = (way) => way.nodes.map((id) => graph.nodes.get(id));
 const TRAIL_TYPES = new Set(['path', 'track', 'footway', 'bridleway', 'cycleway']);
 export const isTrail = (tags) => TRAIL_TYPES.has(tags.highway);
 
+/** May you ride (or walk) here, as far as the map says? Only a plain "no" counts; most trails don't say. */
+export const allowed = (tags = {}, mode = 'bike') => (mode === 'hike' ? tags.foot !== 'no' : !/^(no|dismount)$/.test(tags.bicycle || ''));
+
 /**
  * Turn OSM tags into what the condition model needs.
  * susceptibility: 0 (never muddy) .. 1 (turns to mud easily)
@@ -330,28 +333,47 @@ export function unknownLabel(kind, pavedProb) {
   return (kind ? kind + ': s' : 'S') + 'urface unknown, likely ' + likely;
 }
 
+// surface -> label, susceptibility, roughness. Every value used often in the US, and the common misspellings.
+const SURFACES = {
+  asphalt: ['Paved', 0.0, 0.15], paved: ['Paved', 0.0, 0.15], concrete: ['Concrete', 0.0, 0.15],
+  'concrete:plates': ['Concrete', 0.0, 0.2], paving_stones: ['Pavers', 0.0, 0.25], sett: ['Cobbles', 0.02, 0.5],
+  metal: ['Metal deck', 0.0, 0.2], wood: ['Boardwalk', 0.0, 0.3],
+  compacted: ['Packed gravel', 0.22, 0.35], fine_gravel: ['Fine gravel', 0.25, 0.35],
+  gravel: ['Gravel', 0.3, 0.55], pebblestone: ['Loose stone', 0.25, 0.6],
+  rock: ['Rock', 0.08, 0.9], stone: ['Rock', 0.08, 0.85],
+  dirt: ['Dirt', 0.75, 0.5], earth: ['Dirt', 0.75, 0.5], ground: ['Natural ground', 0.7, 0.5], soil: ['Dirt', 0.75, 0.5],
+  mud: ['Mud', 1.0, 0.45], clay: ['Clay', 0.95, 0.45],
+  grass: ['Grass', 0.6, 0.4], grass_paver: ['Grass pavers', 0.25, 0.4],
+  sand: ['Sand', 0.2, 0.3], woodchips: ['Wood chips', 0.3, 0.3],
+  unpaved: ['Unpaved', 0.6, 0.5],
+  chipseal: ['Paved', 0.0, 0.25], 'concrete:lanes': ['Concrete strips', 0.02, 0.35], bricks: ['Brick', 0.0, 0.3], brick: ['Brick', 0.0, 0.3],
+  cobblestone: ['Cobbles', 0.02, 0.55], unhewn_cobblestone: ['Cobbles', 0.02, 0.7], metal_grid: ['Metal deck', 0.0, 0.3],
+  rubber: ['Rubber', 0.0, 0.15], tartan: ['Rubber', 0.0, 0.15], acrylic: ['Paved', 0.0, 0.15], artificial_turf: ['Turf', 0.02, 0.2],
+  mulch: ['Wood chips', 0.3, 0.3], bark: ['Wood chips', 0.3, 0.3], wood_chips: ['Wood chips', 0.3, 0.3],
+  shells: ['Crushed shell', 0.22, 0.35], limestone: ['Packed gravel', 0.22, 0.35], crushed_limestone: ['Packed gravel', 0.22, 0.35],
+  rocks: ['Rock', 0.08, 0.9], rocky: ['Rock', 0.08, 0.9], bare_rock: ['Rock', 0.08, 0.85], stepping_stones: ['Stepping stones', 0.1, 0.8],
+  natural: ['Natural ground', 0.7, 0.5], natural_ground: ['Natural ground', 0.7, 0.5],
+};
+
+/** [label, susceptibility, roughness, pavedProb] for a surface value, or null. A mix ("dirt;gravel") is averaged. */
+function surfaceRow(s) {
+  const one = (k) => { const r = Object.hasOwn(SURFACES, k) ? SURFACES[k] : null; return r && [...r, r[1] <= 0.02 ? 0.97 : 0]; };
+  if (one(s)) return one(s);
+  const parts = s.split(/[;,/|]/).map((k) => one(k.trim())).filter(Boolean);
+  if (!parts.length) return null;
+  const mean = (i) => parts.reduce((a, r) => a + r[i], 0) / parts.length;
+  const names = [...new Set(parts.map((r) => r[0]))];
+  return [names.length > 1 ? names[0] + ' and ' + names[1].toLowerCase() : names[0], mean(1), Math.max(...parts.map((r) => r[2])), mean(3)];
+}
+
 export function surfaceInfo(tags = {}) {
-  const s = (tags.surface || '').toLowerCase();
-  const table = {
-    asphalt: ['Paved', 0.0, 0.15], paved: ['Paved', 0.0, 0.15], concrete: ['Concrete', 0.0, 0.15],
-    'concrete:plates': ['Concrete', 0.0, 0.2], paving_stones: ['Pavers', 0.0, 0.25], sett: ['Cobbles', 0.02, 0.5],
-    metal: ['Metal deck', 0.0, 0.2], wood: ['Boardwalk', 0.0, 0.3],
-    compacted: ['Packed gravel', 0.22, 0.35], fine_gravel: ['Fine gravel', 0.25, 0.35],
-    gravel: ['Gravel', 0.3, 0.55], pebblestone: ['Loose stone', 0.25, 0.6],
-    rock: ['Rock', 0.08, 0.9], stone: ['Rock', 0.08, 0.85],
-    dirt: ['Dirt', 0.75, 0.5], earth: ['Dirt', 0.75, 0.5], ground: ['Natural ground', 0.7, 0.5], soil: ['Dirt', 0.75, 0.5],
-    mud: ['Mud', 1.0, 0.45], clay: ['Clay', 0.95, 0.45],
-    grass: ['Grass', 0.6, 0.4], grass_paver: ['Grass pavers', 0.25, 0.4],
-    sand: ['Sand', 0.2, 0.3], woodchips: ['Wood chips', 0.3, 0.3],
-    unpaved: ['Unpaved', 0.6, 0.5],
-  };
+  const row = surfaceRow((tags.surface || '').toLowerCase());
   let label, susc, rough, known = true, kind = null;
   // pavedProb: how likely this is pavement (becomes the "Road" type's probability)
   let pavedProb;
   const hw = tags.highway || '';
-  if (table[s]) {
-    [label, susc, rough] = table[s];
-    pavedProb = susc <= 0.02 ? 0.97 : 0;
+  if (row) {
+    [label, susc, rough, pavedProb] = row;
   } else {
     known = false;
     const grade = { grade1: 0.2, grade2: 0.4, grade3: 0.6, grade4: 0.7, grade5: 0.8 }[tags.tracktype];

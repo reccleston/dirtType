@@ -3,7 +3,7 @@
 
 import { planRoute, gpxRoute, PROFILES } from './route.js';
 import { assessPath, evaluate } from './assess.js';
-import { ensureArea, graph, isTrail, onGraphChange, surfaceInfo } from './osm.js';
+import { ensureArea, graph, isTrail, onGraphChange, surfaceInfo, allowed } from './osm.js';
 import { findLoopVia, spliceLoop, snapToWay, suggestLoops, onRoute as nearRouteNow, MAX_POINTS } from './explore.js';
 import { attachSearch } from './search.js';
 import { drawStrip, stripDistanceAt, eleAlong } from './strip.js';
@@ -312,6 +312,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       `<div class="bd-legend">${byLevel.map((m, i) => m > 0 ? `<span><i style="background:${ALL[i].color}"></i>${ALL[i].label} ${fmtDist(m)} (${Math.round((m / total) * 100)}%)</span>` : '').join('')}` +
       (iceM > 0 ? `<span><i class="ice-swatch"></i>❄︎ icy on your trip: ${fmtDist(iceM)}</span>` : '') + '</div>';
 
+    renderBans();
     renderIce(departT);
     renderAlts();
     renderModeNote();
@@ -322,6 +323,23 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     drawRouteOnMap();
     redrawCanvases();
     renderSegments();
+  }
+
+  /** Stretches where the map says you may not ride. Short ones are usually the sidewalk or trail next to yours. */
+  function renderBans() {
+    const spots = [];
+    for (const c of st.res.chunks) {
+      if (!c.tags || can(c.tags)) continue;
+      const prev = spots.at(-1);
+      if (prev && c.d0 - prev.d1 < 150 && (!c.tags.name || c.tags.name === prev.name)) { prev.d1 = c.d1; prev.m += c.d1 - c.d0; } else spots.push({ d0: c.d0, d1: c.d1, m: c.d1 - c.d0, name: c.tags.name });
+    }
+    const long = spots.filter((s) => s.m >= 100), el = $('rpBans');
+    el.classList.toggle('hidden', !long.length);
+    if (!long.length) return;
+    el.innerHTML = `<b>⛔︎ The map says no ${banned()} on ${fmtDist(long.reduce((m, s) => m + s.m, 0))} of this route</b>` +
+      `<ul>${long.slice(0, 4).map((s) => `<li><a href="#" data-d="${s.d0}">${fmtDist(s.d0)}–${fmtDist(s.d1)}</a>${s.name ? ' on ' + esc(s.name) : ''}</li>`).join('')}</ul>` +
+      '<span class="muted">The map can be wrong or out of date: the signs on the trail decide.</span>';
+    el.querySelectorAll('a[data-d]').forEach((a) => a.onclick = (e) => { e.preventDefault(); focusAt(+a.dataset.d); });
   }
 
   function renderIce(departT) {
@@ -1220,6 +1238,10 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
 
   // One tap adds: a tap on a trail adds it at once by the smallest loop back to the route. A tap on the route starts
   // a cut: tap trails, then the route again where to rejoin, and it connects on that tap. No Connect, no Keep.
+  /** May you go here, the way you're travelling? (A car isn't checked: trails aren't for cars anyway) */
+  const can = (tags) => { const m = $('rpProfile').value; return m === 'car' || allowed(tags, m === 'hike' ? 'hike' : 'bike'); };
+  const banned = () => ($('rpProfile').value === 'hike' ? 'walking' : 'bikes');
+
   function exploreTap(p) {
     const ex = st.explore;
     if (ex.busy) { ex.queue = p; return; } // still joining the last tap: this one goes next
@@ -1256,7 +1278,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   const wayBoxes = new WeakMap();
   function nearWay(w, p, lim) {
     let bx = wayBoxes.get(w);
-    if (!bx || bx.n !== w.nodes.length) {
+    if (!bx || bx.n0 !== w.nodes.length) {
       let s = 90, n = -90, west = 180, e = -180;
       for (const id of w.nodes) { const q = graph.nodes.get(id); if (!q) continue; s = Math.min(s, q.lat); n = Math.max(n, q.lat); west = Math.min(west, q.lon); e = Math.max(e, q.lon); }
       wayBoxes.set(w, (bx = { s, n, w: west, e, n0: w.nodes.length }));
@@ -1306,7 +1328,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       await Promise.race([Promise.all(ex.pending.map((pt) => ensureArea(pt.p, 1500).catch(() => {}))), new Promise((r) => setTimeout(r, 6000))]);
       if (st.explore !== ex) return;
       const before = st.gpx.points, cum = cumulative(before);
-      const loop = findLoopVia(graph, { points: before, cum }, ex.pending);
+      const loop = findLoopVia(graph, { points: before, cum }, ex.pending, { can: ex.pending.every((pt) => can(pt.way.tags)) ? can : null }); // tapped it anyway: then ride it
       if (loop.error) {
         const msg = {
           onRoute: 'Tap trails too, or your route again further along to cut that stretch',
@@ -1351,7 +1373,8 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     syncName();
     drawPending(); drawExplore();
     showLoop(loop);
-    flash(`Added ${fmtDist(loop.length)}${name ? ` on ${name}` : ''}${loop.spur ? ' (out and back: dead end)' : ''}${loop.skipped > 20 ? `, cut ${fmtDist(loop.skipped)}` : ''}`, 4000);
+    const no = pending.some((pt) => !pt.onRoute && pt.way && !can(pt.way.tags));
+    flash(`${no ? `⛔︎ The map says no ${banned()} there. ` : ''}Added ${fmtDist(loop.length)}${name ? ` on ${name}` : ''}${loop.spur ? ' (out and back: dead end)' : ''}${loop.skipped > 20 ? `, cut ${fmtDist(loop.skipped)}` : ''}`, no ? 7000 : 4000);
     recheck();
     suggestSoon();
   }
@@ -1373,7 +1396,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
     const b = map.getBounds();
     const pts = st.gpx.points;
     const found = await suggestLoops(graph, { points: pts, cum: cumulative(pts) },
-      { box: { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, isDirt: isDirtWay, stop: () => run !== suggestRun || st.explore !== ex || st.gpx.points !== pts });
+      { box: { s: b.getSouth(), n: b.getNorth(), w: b.getWest(), e: b.getEast() }, isDirt: isDirtWay, can, stop: () => run !== suggestRun || st.explore !== ex || st.gpx.points !== pts });
     if (!found || run !== suggestRun || st.explore !== ex) return;
     ex.sugg = found;
     drawSuggestions();
@@ -1569,6 +1592,11 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       if (!inView) continue;
       // Dirt and gravel stand out; paved paths are there too, but quieter
       const paved = (surfaceInfo(w.tags).pavedProb ?? 0) >= 0.5;
+      if (!can(w.tags)) { // not for you: there, but plainly not one of the blue ones
+        L.polyline(ll, { pane: 'explorePane', color: '#ff6b5e', weight: 2, opacity: 0.8, dashArray: '2 7', interactive: false }).addTo(trailsLayer);
+        if (++n > 2500) break;
+        continue;
+      }
       L.polyline(ll, { pane: 'explorePane', color: '#0b2a36', weight: paved ? 4 : 7, opacity: paved ? 0.4 : 0.75, interactive: false }).addTo(trailsLayer);
       L.polyline(ll, { pane: 'explorePane', color: '#38c8ff', weight: paved ? 1.8 : 3.5, opacity: paved ? 0.55 : 0.95, dashArray: paved ? '5 5' : null, interactive: false }).addTo(trailsLayer);
       if (++n > 2500) break;
