@@ -123,6 +123,20 @@ See what terrain you're biking or hiking on right now, and what's coming up. For
 - chill-as is no longer published or used as the demo; it stays in `routes/` only. The HEAD check and the "pick a GPX" fallback were removed. The Duthie Hill auto-trail demo button and `?demo=duthie` were removed too: one demo is enough. "Ride from a map tap" still uses the same auto-trail code. SW cache is now v6. The default first view is the Middlesex Fells.
 - **Stale files after a push.** GitHub Pages sends `Cache-Control: max-age=600`, so the network-first SW still got the old app.js from the browser's HTTP cache for up to 10 minutes. That could mix an old index.html with a new app.js. Fix: the SW fetches its own files with `cache: 'no-cache'`, revalidating by ETag, and installs the shell with `cache: 'reload'`. A push now shows up on the next load, or the one after for the load that installs the new SW. SW cache is now v7.
 
+## v68: honest distance, and long rides stay light (2027-01-01)
+
+**Found while overhauling:** the distance was the sum of every step between GPS fixes, so it counted the GPS wobble too.
+
+- **Distance** (`Odometer` in `js/tracker.js`) comes from GPS's own speed when the phone gives it, and otherwise only counts steps clearly
+  bigger than the wobble. Simulated, before and after: 10 min ride then 10 min stop on rough GPS 6083 → 2997 m (really 3000);
+  hike with a stop 2272 → 779 (780); slow climb 1152 → 596 (600). It matters beyond the number: the share of each ground, the
+  strip and comparing rides all use it. Rides already saved keep the distance they were recorded with.
+- **The line behind you** is one shape per stretch of the same ground instead of one per 5 m (thousands on a long ride).
+- **Your reports** are read from storage once, not for every stretch and hour of a route. 200 stretches × 24 h with 300 reports: 458 → 82 ms,
+  with the same results to six decimals.
+
+**Tested:** `tools/distance-check.mjs` (made-up rides, offline) and a fed-in GPS in the app. The wobble is simulated: a real ride should confirm it.
+
 ## v67: works on a weak signal (2027-01-01)
 
 **Asked for:** an overhaul of every part of the app. This is the first part: what happens when the signal is poor.

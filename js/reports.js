@@ -8,9 +8,16 @@ import { keep } from './store.js';
 
 const KEY = 'dirttype:reports';
 
+let held = { text: null, all: [] }; // the last read, so working through a route doesn't read them thousands of times
+/** All reports. It's a shared list: change it only through the functions here. */
 export function loadReports() {
+  const text = localStorage.getItem(KEY) || '[]';
+  if (held.text !== text) held = { text, all: readReports(text) };
+  return held.all.slice();
+}
+function readReports(text) {
   let all;
-  try { all = JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; }
+  try { all = JSON.parse(text); } catch { return []; }
   // v1 saved "Frozen" as level 5. Level 5 is now Road, so convert old ones to the Icy flag.
   let changed = false;
   for (const r of all) if (!r.v) { if (r.level === 5) r.level = 'icy'; r.v = 2; changed = true; }

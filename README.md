@@ -204,6 +204,7 @@ The test tools are under **Settings** (the bottom bar) → **Test rides**:
 | `bike/` | Garmin Connect IQ data field (`bike/garmin/`) and the FIT course writer for Wahoo (`bike/wahoo/`) |
 | `tools/check-all.mjs` | Runs every offline check; also runs on every pull request |
 | `tools/app-files-check.mjs` | Checks that the version matches everywhere and no file is missing from the service worker's list |
+| `tools/distance-check.mjs` | Offline check of the distance while recording, with GPS wobble |
 | `tools/fit-check.mjs` | Offline check of both bike exports |
 | `privacy.html`, `terms.html`, `js/docs.js` | The privacy and terms pages, and the sheet that shows them in the app |
 | `vendor/leaflet/` | Leaflet 1.9.4 (BSD 2-Clause), unchanged, so no other site's code runs in the app |

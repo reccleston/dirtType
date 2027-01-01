@@ -18,7 +18,7 @@ import { newTrip, saveTrip, loadTrip, clearTrip, tripGpx, rideFromGpx } from './
 import { listRides, loadRide, saveRide, deleteRide } from './rides.js';
 import { dayFrom, dayText, groundText } from './journal.js';
 import { LockedPlan, mapPrediction, conditionsOf, lockedAt, pickAsks, saidOn, saidAt, learnable, conditionsAt } from './check.js';
-import { LiveSource, ReplaySource, parseGpx } from './tracker.js';
+import { LiveSource, ReplaySource, Odometer, parseGpx } from './tracker.js';
 import { drawStrip, eleAlong } from './strip.js';
 import { drawDistWave } from './wave.js';
 import { reviewTrack, summaryAt, indexAt } from './review.js';
@@ -57,7 +57,7 @@ fitScreen();
 window.addEventListener('resize', fitScreen);
 window.addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 
-const APP_VERSION = 'v67 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
+const APP_VERSION = 'v68 · 2027-01-01'; // shown in the tools panel, so you can tell which version the phone runs
 
 const state = {
   mode: localStorage.getItem('dirttype:mode') || 'bike',
@@ -189,6 +189,7 @@ onGraphChange(dataArrived);
 onSoilArrived(dataArrived);
 onSoilClimateArrived(dataArrived); // this spot's soil moisture range (a year of history) arrived
 
+const odometer = new Odometer();
 function onFix(fix) {
   if (state.review) { reviewFix(fix); return; }
   if (state.live && !fix.simulated && !liveFix(fix)) return;
@@ -201,9 +202,8 @@ function onFix(fix) {
       r.lastIndex = Math.max(0, state.source.cum.findIndex((c) => c > fix.along) - 1);
     }
   } else if (state.fix) {
-    const d = haversine(state.fix, fix);
-    if (d < 300) state.traveled += d;
-  }
+    state.traveled += odometer.add(fix);
+  } else { odometer.drop(); odometer.add(fix); }
   state.prevFix = state.fix;
   state.fix = fix;
 
@@ -369,10 +369,15 @@ function updateHere() {
       if (state.live && state.trip && !state.fix.simulated) recordTrip(last, summary, gap);
       if (gap) drawGap(last, state.fix);
       else if (last && state.traveled - last.traveled < 300) { // a big scrub jump leaves a gap, not a straight line
-        const seg = [[last.lat, last.lon], [state.fix.lat, state.fix.lon]];
-        const entry = state.history[state.history.length - 1];
-        entry.lines = [L.polyline(seg, { color: summary.level.color, weight: 5, opacity: 0.9 }).addTo(historyLayer)];
-        if (hasHazard(summary.hazard)) entry.lines.push(L.polyline(seg, iceLineStyle(3)).addTo(historyLayer));
+        // The same ground goes on as one line: a line for every 5 m made a long ride thousands of shapes, and the map slow
+        const color = summary.level.color, ice = hasHazard(summary.hazard), seg = [[last.lat, last.lon], [state.fix.lat, state.fix.lon]];
+        let run = last.run;
+        if (run && run.color === color && run.ice === ice && run.n < 200) { run.n++; for (const l of run.lines) l.addLatLng(seg[1]); }
+        else {
+          run = { color, ice, n: 1, lines: [L.polyline(seg, { color, weight: 5, opacity: 0.9 }).addTo(historyLayer)] };
+          if (ice) run.lines.push(L.polyline(seg, iceLineStyle(3)).addTo(historyLayer));
+        }
+        state.history[state.history.length - 1].run = run;
       }
       if (state.history.length > 5000) state.history.shift();
     }
@@ -529,7 +534,10 @@ function setRideLabel(d, len) {
 /** Going backwards: drop the trail you "haven't ridden yet" from history and the map. */
 function trimHistory(d) {
   while (state.history.length && state.history[state.history.length - 1].traveled > d) {
-    for (const l of state.history.pop().lines || []) historyLayer.removeLayer(l);
+    const { run } = state.history.pop();
+    if (!run) continue;
+    if (--run.n) for (const l of run.lines) l.setLatLngs(l.getLatLngs().slice(0, -1));
+    else for (const l of run.lines) historyLayer.removeLayer(l);
   }
   state.vibe.analyzer.reset(); state.vibe.sense.reset();
 }
