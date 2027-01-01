@@ -191,7 +191,7 @@ dialog .cancel { width: 100%; margin-top: 10px; }
 .toast {
   position: fixed; left: 50%; bottom: calc(160px + var(--safe-b)); transform: translateX(-50%); z-index: 2000;
   background: var(--machined); color: #121416; padding: 9px 18px; border-radius: 22px; font-weight: 650; font-size: 14px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 8px 24px rgba(0,0,0,.5); max-width: 90vw; text-align: center;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 8px 24px rgba(0,0,0,.5); width: max-content; max-width: 90vw; text-align: center;
   pointer-events: none; /* a tap goes to the map under it */
 }
 .toast.tappable { pointer-events: auto; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -270,6 +270,17 @@ button.wide { width: 100%; margin: 6px 0; padding: 12px; }
 .bd-bar i { display: block; height: 100%; }
 .bd-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--muted); }
 .bd-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+.rp-best { margin: 4px 0 8px; }
+.best-days { display: flex; gap: 6px; margin: 6px 0; }
+.best-days button { flex: 1 1 0; min-width: 0; padding: 7px 2px 6px; display: grid; gap: 3px; justify-items: center; font-weight: 500; font-size: 12px; line-height: 1.2; }
+.best-days b { font-size: 12.5px; white-space: nowrap; }
+.best-days small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.best-days .on small { color: inherit; }
+.best-days button { position: relative; }
+.best-days .top { border-color: #7fc98a; }
+.best-days .top::after { content: '★'; position: absolute; top: -9px; right: -3px; font-size: 14px; color: #7fc98a; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.best-days .on { outline: 2px solid #f1f3f5; outline-offset: -1px; }
+.best-bar { display: flex; width: calc(100% - 12px); height: 8px; border-radius: 4px; overflow: hidden; }
 .ice-card { margin: 10px 0 6px; padding: 10px 12px; border-radius: 10px; background: #12202f; border: 1px solid #2c4d6e; font-size: 13.5px; }
 .ice-card.ok { background: #18201a; border-color: #34503a; }
 .ice-card.ban-card { background: #2b1917; border-color: #6e3a33; }
@@ -599,6 +610,12 @@ body.looking-back .leaflet-overlay-pane, body.looking-back .leaflet-popup-pane {
 .ex-orange { color: #ffb020; font-size: inherit !important; }
 /* Exploring: the map gets the room the trail-ahead strip had (it's back on Done) */
 body.exploring #stripWrap { display: none; }
+/* Planning on a phone, not riding: the ground card and the strip have nothing to say about the route, so the map gets their room */
+@media (max-width: 899px) and (orientation: portrait) {
+  body.planning:not(.riding) #now, body.planning:not(.riding) #stripWrap, body.exploring:not(.riding) #now { display: none; }
+  body.planning:not(.riding) .leaflet-bottom { bottom: 30px; } /* the map's credits stay clear of the swiped-down sheet */
+  body.planning:not(.riding):has(#routePanel.has-news) .leaflet-bottom { bottom: 80px; }
+}
 
 /* ---- The Saved sheet (js/library.js) ---- */
 #btnLibrary { display: grid; place-items: center; flex: none; padding: 0 11px !important; }

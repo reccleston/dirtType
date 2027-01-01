@@ -10,6 +10,7 @@ const LAPSE = 0.0065; // °C per meter
 const FRESH = 3600e3; // live weather is reused for an hour (it's hourly data), on this device across visits
 const STALE_OK = 24 * 3600e3; // if Open-Meteo refuses (e.g. 429), day-old data beats none
 const STALE_FORECAST = 60 * 3600e3; // ...and a saved forecast that still covers the next few hours is fine for 2.5 days (saved for a ride with no signal)
+export const FORECAST_DAYS = 7; // for "When to go" in the route panel
 const cache = new Map(); // key -> { t, job }
 // After Open-Meteo says "too many requests", don't ask again for a minute: fail fast so the estimate
 // goes ahead without weather (it says so and widens its spread) instead of every check waiting ~30 s.
@@ -168,7 +169,7 @@ export async function prefetchWeather(cells) {
     u.searchParams.set('hourly', VARS);
     u.searchParams.set('timezone', 'GMT');
     u.searchParams.set('past_days', '6');
-    u.searchParams.set('forecast_days', '3');
+    u.searchParams.set('forecast_days', String(FORECAST_DAYS));
     if (Date.now() < blockedUntil) throw new Error('the weather service is busy; try again in a minute');
     const res = await fetchIn(30000, u);
     if (res.status === 429) { blockedUntil = Date.now() + 60e3; throw new Error('the weather service is busy; try again in a minute'); }
@@ -198,7 +199,7 @@ async function fetchSeries(lat, lon, asOf) {
     u.searchParams.set('end_date', ymd(new Date(+asOf + 2 * 864e5)));
   } else {
     u.searchParams.set('past_days', '6');
-    u.searchParams.set('forecast_days', '3');
+    u.searchParams.set('forecast_days', String(FORECAST_DAYS));
   }
   if (Date.now() < blockedUntil) throw new Error('Open-Meteo: rate limited, waiting');
   let res = await fetchIn(15000, u);

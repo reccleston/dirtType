@@ -30,6 +30,7 @@
   <link rel="modulepreload" href="js/geo.js">
   <link rel="modulepreload" href="js/lookahead.js">
   <link rel="modulepreload" href="js/model.js">
+  <link rel="modulepreload" href="js/besttime.js">
   <link rel="modulepreload" href="js/net.js">
   <link rel="modulepreload" href="js/osm.js">
   <link rel="modulepreload" href="js/reports.js">
@@ -261,11 +262,12 @@
       <div id="rpSummary" class="rp-summary"></div>
       <div class="rp-go"><button id="rpRide" class="primary wide">▶ Ride this route</button><button id="rpSave">☆ Save</button></div>
       <div id="rpBreakdown"></div>
+      <div id="rpBest" class="rp-best hidden"></div>
       <div id="rpBans" class="ice-card ban-card hidden"></div>
       <div id="rpIce" class="ice-card hidden"></div>
       <div class="strip-head"><span>Along the route, when you get there</span><span id="rpStripMeta"></span></div>
       <canvas id="rpStrip" class="rp-strip"></canvas>
-      <div class="strip-head"><span>Every point, next 24 h (white line = you)</span><span>tap an hour to leave then</span></div>
+      <div class="strip-head"><span>Every point, hour by hour (white line = you)</span><span>tap an hour to leave then</span></div>
       <canvas id="rpHeat" class="rp-heat"></canvas>
       <div id="rpHover" class="hint rp-hover"></div>
       <h4>Stretches</h4>

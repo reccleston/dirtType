@@ -2,7 +2,8 @@
 // and over the next 24 hours.
 
 import { planRoute, gpxRoute, PROFILES } from './route.js';
-import { assessPath, evaluate } from './assess.js';
+import { assessPath, evaluate, timeline } from './assess.js';
+import { bestTimes, verdict } from './besttime.js';
 import { ensureArea, graph, isTrail, onGraphChange, surfaceInfo, allowed } from './osm.js';
 import { findLoopVia, spliceLoop, snapToWay, suggestLoops, onRoute as nearRouteNow, MAX_POINTS } from './explore.js';
 import { attachSearch } from './search.js';
@@ -136,7 +137,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   let pastPicked = false; // you chose a time gone by on purpose ("what would it have said")
   /** Keep the leave time sensible in an app that stays open for days: one that has gone by moves to the next hour. */
   function departNow({ past = false } = {}) {
-    $('rpDepart').max = localIso(Date.now() + 2 * 864e5);
+    $('rpDepart').max = localIso(Date.now() + 6 * 864e5); // about what the forecast covers
     $('rpDepart').min = localIso(Date.now() - 80 * 864e5);
     if (!past) pastPicked = false;
     if (!pastPicked && !(new Date($('rpDepart').value).getTime() > Date.now() - 60e3)) $('rpDepart').value = nextHour();
@@ -191,6 +192,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       });
       // Other ways round (A→B on a routed profile): BRouter's alternatives, one request at a time.
       // With the rider's own stops, their route is compared with the original options (kept from before, if still valid).
+      withinForecast(chunks);
       st.alts = [{ route, chunks, mine: st.vias.length > 0 }];
       if (!st.gpx && PROFILES[profile]?.brouter) {
         const terr = terrainOn() ? st.terrain : null;
@@ -205,7 +207,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
               time: depart, asOf, chunk: Math.max(50, Math.ceil(r.length / 200 / 10) * 10), tagsAt: r.tagsAt, etaAt: r.etaAt,
               hours: HOURS, timelineStart: start, mode: profile === 'hike' ? 'hike' : 'bike', soilWait: 25000,
             });
-            have.push({ route: r, chunks: ch });
+            have.push({ route: r, chunks: withinForecast(ch) });
           } catch (e) {
             if (e.name === 'AbortError') throw e;
             if (e.busy) st.altsBusy++;
@@ -312,6 +314,7 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
       `<div class="bd-legend">${byLevel.map((m, i) => m > 0 ? `<span><i style="background:${ALL[i].color}"></i>${ALL[i].label} ${fmtDist(m)} (${Math.round((m / total) * 100)}%)</span>` : '').join('')}` +
       (iceM > 0 ? `<span><i class="ice-swatch"></i>❄︎ icy on your trip: ${fmtDist(iceM)}</span>` : '') + '</div>';
 
+    renderBest();
     renderBans();
     renderIce(departT);
     renderAlts();
@@ -551,6 +554,69 @@ export function initRoutePanel({ map, toast, mapMsg, getBias, getMyPosition, pop
   function altTip(i) {
     const ranked = rankAlts(), a = st.alts[i];
     return `<b>${altName(i, ranked)}</b> · ${fmtDist(a.route.length)} · ~${fmtDur(a.route.duration)}<br><span class="muted">Tap to show this route</span>`;
+  }
+
+  // ---- When to go: the best hour of each day the forecast covers ----
+  let bestRun = 0;
+  const bestCache = new WeakMap(); // chunks -> { from, days }
+  function renderBest() {
+    const el = $('rpBest'), { chunks, route, asOf } = st.res, run = ++bestRun;
+    if (asOf || !chunks.length) { el.classList.add('hidden'); return; }
+    const from = Math.ceil(Date.now() / 3600e3) * 3600e3, have = bestCache.get(chunks);
+    if (have?.from === from) { drawBest(have.days); return; }
+    setTimeout(() => { // after the route itself is on screen
+      if (run !== bestRun || st.res?.chunks !== chunks) return;
+      const days = bestTimes(chunks, { from, duration: route.duration });
+      bestCache.set(chunks, { from, days });
+      drawBest(days);
+    }, 60);
+  }
+  function drawBest(days) {
+    const el = $('rpBest');
+    el.classList.toggle('hidden', days.length < 2);
+    if (days.length < 2) return;
+    const top = days.reduce((a, b) => (b.score < a.score - 0.02 ? b : a)); // equally good: the sooner one
+    const leave = st.res.start + st.departRow * 3600e3, dayOf = (t) => new Date(t).toDateString();
+    const name = (t) => (dayOf(t) === dayOf(Date.now()) ? 'Today' : new Date(t).toLocaleDateString([], { weekday: 'short' }));
+    const L0 = top.length, mud = top.byLevel[3] + top.byLevel[4];
+    const why = [mud > 0.02 * L0 ? `${Math.round((mud / L0) * 100)}% muddy` : 'no mud expected', top.ice > 0.02 * L0 && `${Math.round((top.ice / L0) * 100)}% icy`, top.rain >= 0.5 && `${top.rain.toFixed(top.rain < 10 ? 1 : 0)} mm of rain while you're out`].filter(Boolean).join(', ');
+    el.innerHTML = `<div class="strip-head"><span>When to go</span><span>tap a day to leave then</span></div><div class="best-days">` + days.map((d) => {
+      const on = leave === d.t, word = verdict(d);
+      const bar = d.byLevel.map((m, i) => (m > 0 ? `<i style="flex:${m};background:${ALL[i].color}"></i>` : '')).join('');
+      return `<button data-t="${d.t}" class="${d === top ? 'top ' : ''}${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${name(d.t)} at ${fmtHour(d.t)}: ${word}${d === top ? ', the best day' : ''}">` +
+        `<b>${name(d.t)}</b><span>${fmtHour(d.t)}</span><span class="best-bar">${bar}</span><small>${word}</small></button>`;
+    }).join('') + `</div><p class="muted small">Best: <b>${name(top.t)}${top.until > top.t ? `, leaving ${fmtHour(top.t)} to ${fmtHour(top.until)}` : ` at ${fmtHour(top.t)}`}</b> (${why}). In daylight, from the forecast: less sure after 2 or 3 days.</p>`;
+  }
+  $('rpBest').addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) leaveAt(+b.dataset.t); });
+
+  /** The hour-by-hour rows end where the forecast does, instead of repeating its last hour. */
+  function withinForecast(chunks) {
+    const n = Math.min(...chunks.map((c) => (c.wxSeries ? c.timeline.filter((h) => h.t <= c.wxSeries.end).length : HOURS)));
+    if (n < HOURS) for (const c of chunks) c.timeline.length = Math.max(1, n);
+    return chunks;
+  }
+
+  /** Leave at another time: the same ground, looked at again. No requests, unlike Analyze. */
+  function leaveAt(t) {
+    const row = (t - st.res.start) / 3600e3;
+    if (row >= 0 && row < st.res.chunks[0].timeline.length) st.departRow = Math.floor(row);
+    else {
+      const start = Math.floor(t / 3600e3) * 3600e3;
+      // Copies: the ones kept for "seen these routes before" stay as they were
+      const redo = (chunks) => withinForecast(chunks.map((c) => ({ ...c, trip: null, timeline: timeline(c, start, HOURS) })));
+      const keepBest = (from, to) => { const b = bestCache.get(from); if (b) bestCache.set(to, b); return to; };
+      if (st.alts) st.alts = st.alts.map((a) => ({ ...a, chunks: keepBest(a.chunks, redo(a.chunks)) }));
+      const was = st.res, full = st.full;
+      const moved = (r, chunks) => ({ ...r, start, depart: t, chunks });
+      if (full) st.full = moved(full, keepBest(full.chunks, redo(full.chunks)));
+      st.res = full ? (was === full ? st.full : moved(was, keepBest(was.chunks, redo(was.chunks)))) : moved(was, st.alts ? st.alts[st.altSel].chunks : redo(was.chunks));
+      st.departRow = 0;
+    }
+    $('rpDepart').value = localIso(t);
+    pastPicked = false;
+    render();
+    const word = new Date(t).toLocaleDateString([], { weekday: 'long' });
+    toast(`Leaving ${new Date(t).toDateString() === new Date().toDateString() ? 'today' : word} at ${fmtHour(t)}`);
   }
 
   function renderAlts() {
